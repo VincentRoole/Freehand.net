@@ -8,25 +8,37 @@ using Microsoft.Agents.AI;
 using Serilog;
 using Serilog.Events;
 
-// freehand-agents — Freehand как агент Microsoft Agent Framework: задача -p, активность в stderr, итог в stdout.
+// freehand-agents — Freehand как агент Microsoft Agent Framework. С -p — одна задача: активность в stderr, итог в stdout.
+// Без -p — диалог: задача на строку, разговор в одной сессии.
 // Работает только через API AIAgent (сессия, стриминг, сериализация сессии) — так же агента примет любой потребитель фреймворка.
 
 Console.OutputEncoding = Encoding.UTF8;
+// Набранное в консоли Windows читается через UTF-16: при UTF-8 консоль может терять нелатинские буквы.
+if (Console.IsInputRedirected)
+{
+    Console.InputEncoding = Encoding.UTF8;
+}
+else if (OperatingSystem.IsWindows())
+{
+    Console.InputEncoding = Encoding.Unicode;
+}
 
 const string Help = """
     freehand-agents — Freehand как агент Microsoft Agent Framework (AIAgent).
 
     Использование:
-      freehand-agents -p "задача" [параметры]
+      freehand-agents -p "задача" [параметры]   одна задача: активность — в stderr, итог — в stdout
+      freehand-agents [параметры]               диалог: задача — строка ввода, разговор общий;
+                                                Ctrl+C прерывает задачу, exit или Ctrl+Z/Ctrl+D — выход
 
     Параметры:
-      -p, --prompt <текст>      задача (обязательно); активность — в stderr, итог — в stdout
+      -p, --prompt <текст>      задача без диалога
           --provider <имя>      подключение из Freehand:Providers (Freehand:Provider)
       -m, --model <id>          модель подключения (Freehand:Model)
           --base-url <url>      свой endpoint (Freehand:BaseUrl), например http://localhost:11434/v1
       -C, --workdir <каталог>   где выполняются команды (по умолчанию текущий)
           --session <файл.json> сериализованная сессия агента: существующий файл — продолжить разговор,
-                                после задачи сессия записывается в него (каталоги сессий — ~/.freehand/sessions)
+                                после каждой задачи сессия записывается в него (каталоги сессий — ~/.freehand/sessions)
           --timeout <сек>       таймаут команды по умолчанию (120)
           --context-window <n>  окно контекста вместо ContextLimit модели — для строки счётчика
       -h, --help                эта справка
@@ -76,9 +88,9 @@ try
         }
     }
 
-    if (string.IsNullOrWhiteSpace(prompt))
+    if (prompt is not null && string.IsNullOrWhiteSpace(prompt))
     {
-        throw new ArgumentException("не задана задача: -p \"...\"");
+        throw new ArgumentException("пустая задача: -p \"...\"");
     }
 }
 catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
@@ -141,20 +153,20 @@ catch (Exception ex)
 
 // Dispose при любом выходе сбрасывает журнал на диск.
 using var log = logger;
+
+// Без -p и без ввода (запуск без консоли) диалогу нечего читать.
+if (prompt is null && Console.IsInputRedirected && Console.In.Peek() == -1)
+{
+    Console.Error.WriteLine("freehand-agents: не задана задача: -p \"...\". Справка: freehand-agents --help");
+    return 2;
+}
+
 var journal = new Journal(log, selection.Connection.ApiKey);
 AIAgent agent = new FreehandAgent(
     selection.Provider.CreateChatClient(selection.Connection),
     Path.Combine(home, "sessions"),
     directory => selection.CreateAgentOptions(
         directory, Path.GetFullPath(workdir ?? Environment.CurrentDirectory), timeout ?? 120));
-
-using var cts = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) =>
-{
-    // Ctrl+C прерывает задачу (и идущую команду), а сессия успевает записаться.
-    e.Cancel = true;
-    cts.Cancel();
-};
 
 AgentSession session;
 try
@@ -181,45 +193,19 @@ if (!selection.ModelListed)
         + "лимиты модели не заданы.");
 }
 
-var exitCode = 0;
-try
+var conversation = new Conversation(agent, session, journal, sessionFile);
+Console.CancelKeyPress += (_, e) =>
 {
-    await foreach (var update in agent.RunStreamingAsync(prompt, session, cancellationToken: cts.Token))
-    {
-        switch (update.RawRepresentation)
-        {
-            case AgentEvent e:
-                journal.Write(e);
-                break;
-            case FreehandAgent.FinalReply final:
-                Console.WriteLine(final.Text);
-                break;
-        }
-    }
-}
-catch (OperationCanceledException) when (cts.IsCancellationRequested)
+    // Ctrl+C во время задачи прерывает её (и идущую команду); в ожидании ввода — завершает программу.
+    e.Cancel = conversation.CancelCurrent();
+};
+
+if (prompt is not null)
 {
-    journal.Write(LogEventLevel.Warning, "freehand-agents: прервано.");
-    exitCode = 130;
-}
-catch (Exception ex)
-{
-    journal.Error(ex);
-    exitCode = 1;
+    return await conversation.RunTaskAsync(prompt, Console.Out);
 }
 
-if (sessionFile is not null)
-{
-    try
-    {
-        await File.WriteAllTextAsync(sessionFile, (await agent.SerializeSessionAsync(session)).GetRawText());
-        journal.Write(LogEventLevel.Information, $"freehand-agents: сессия записана в {sessionFile}");
-    }
-    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-    {
-        journal.Write(LogEventLevel.Error, $"freehand-agents: не удалось записать сессию в {sessionFile}: {ex.Message}");
-        exitCode = exitCode == 0 ? 1 : exitCode;
-    }
-}
-
-return exitCode;
+Console.Error.WriteLine(
+    $"Введите задачу. Команды выполняются в {Path.GetFullPath(workdir ?? Environment.CurrentDirectory)}; "
+    + "Ctrl+C — прервать задачу, exit — выход.");
+return await conversation.RunDialogAsync(Console.In, Console.Error);

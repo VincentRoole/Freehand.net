@@ -13,6 +13,9 @@ namespace Freehand.Agents.Host;
 /// <param name="apiKey">Ключ API, который не должен попасть в журнал.</param>
 public sealed class Journal(ILogger log, string apiKey)
 {
+    /// <summary>Пишет ли журнал обычную активность (уровень Information), в том числе текст модели.</summary>
+    public bool ShowsInformation => log.IsEnabled(LogEventLevel.Information);
+
     /// <summary>Пишет строку, заменяя ключ на <c>***</c>.</summary>
     public void Write(LogEventLevel level, string text)
     {

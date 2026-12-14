@@ -140,14 +140,18 @@ await foreach (var update in agent.RunStreamingAsync("Найди самый бо
 var saved = await agent.SerializeSessionAsync(session);   // позже: DeserializeSessionAsync(saved) — продолжение
 ```
 
-Программа `freehand-agents` — то же через API `AIAgent`, с выбором провайдера и журналом:
+Программа `freehand-agents` — то же через API `AIAgent`, с выбором провайдера и журналом. Запуск без `-p` (в том
+числе просто `freehand-agents.exe` или F5 в Visual Studio) открывает диалог: каждая строка — задача, разговор общий,
+Ctrl+C прерывает задачу, `exit` или Ctrl+Z/Ctrl+D — выход. Команды выполняются в текущем каталоге (или `-C`); при
+запуске из Visual Studio это каталог сборки `bin/`.
 
 ```powershell
+dotnet run --project src/Freehand.Agents.Host
 dotnet run --project src/Freehand.Agents.Host -- -p "Найди в этом каталоге самый большой файл" --session s.json
 ```
 
 Активность — в stderr, итог — в stdout; `--session <файл.json>` — сериализованная сессия: существующий файл
-продолжает разговор, после задачи сессия записывается в него. Все параметры: `freehand-agents --help`.
+продолжает разговор, после каждой задачи сессия записывается в него. Все параметры: `freehand-agents --help`.
 
 ## Настройки `freehand-agents`
 
