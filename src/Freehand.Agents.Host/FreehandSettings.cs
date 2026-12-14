@@ -83,7 +83,7 @@ public sealed class FreehandSettings
     /// <summary>Подключения по имени.</summary>
     public Dictionary<string, ProviderConnection> Providers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Перекрытие ключа выбранного подключения (<c>FREEHAND_APIKEY</c>).</summary>
+    /// <summary>Ключ из <c>FREEHAND_APIKEY</c>: для облачного подключения или вместе с перекрытым endpoint.</summary>
     public string? ApiKey { get; set; }
 
     /// <summary>Перекрытие endpoint выбранного подключения (<c>--base-url</c>, <c>FREEHAND_BASE_URL</c>).</summary>
@@ -143,14 +143,17 @@ public sealed class FreehandSettings
                 settings.Model = string.Empty;
             }
 
-            // Прежние переменные OpenAI — только для облачного OpenAI: на чужой endpoint ключ из них не уходит.
+            // Прежние переменные OpenAI — только для облачного OpenAI без своего ключа: ключ и endpoint берутся из них
+            // парой, чтобы ни ключ из окружения, ни ключ из файла не ушёл на чужой адрес.
             if (string.Equals(selected.Type, "OpenAI", StringComparison.OrdinalIgnoreCase)
                 && string.IsNullOrWhiteSpace(selected.BaseUrl) && string.IsNullOrWhiteSpace(settings.BaseUrl))
             {
-                selected.ApiKey = string.IsNullOrWhiteSpace(selected.ApiKey)
-                    ? environment["OPENAI_API_KEY"] as string ?? string.Empty
-                    : selected.ApiKey;
-                selected.BaseUrl = environment["OPENAI_BASE_URL"] as string;
+                if (string.IsNullOrWhiteSpace(selected.ApiKey))
+                {
+                    selected.ApiKey = environment["OPENAI_API_KEY"] as string ?? string.Empty;
+                    selected.BaseUrl = environment["OPENAI_BASE_URL"] as string;
+                }
+
                 settings.Model = string.IsNullOrWhiteSpace(settings.Model)
                     ? environment["OPENAI_MODEL"] as string ?? string.Empty
                     : settings.Model;
@@ -185,7 +188,12 @@ public sealed class FreehandSettings
             throw new ArgumentException($"неверный BaseUrl «{baseUrl}»: нужен адрес http или https");
         }
 
-        var apiKey = string.IsNullOrWhiteSpace(this.ApiKey) ? connection.ApiKey : this.ApiKey;
+        // Ключ уходит только туда, для чего задан. Перекрытый извне endpoint получает только внешний ключ, а не ключ
+        // подключения; свой endpoint подключения — только ключ подключения (общий FREEHAND_APIKEY там не нужен и мог
+        // быть задан для облака); облачное подключение — любой из двух.
+        var apiKey = !string.IsNullOrWhiteSpace(this.BaseUrl) ? this.ApiKey
+            : !string.IsNullOrWhiteSpace(connection.BaseUrl) || string.IsNullOrWhiteSpace(this.ApiKey) ? connection.ApiKey
+            : this.ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             // Локальному серверу ключ не нужен, а SDK без него не работают — уходит заглушка.
