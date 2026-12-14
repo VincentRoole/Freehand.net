@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Freehand.Cli/Freehand.Cli.csproj" />
+    <Project Path="src/Freehand.Core/Freehand.Core.csproj" />
+  </Folder>
+</Solution>
