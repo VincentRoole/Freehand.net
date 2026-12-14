@@ -1,13 +1,12 @@
-using System.ClientModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Freehand.Agents;
+using Freehand.Agents.Host;
 using Freehand.Core;
 using Microsoft.Agents.AI;
-using Microsoft.Extensions.AI;
-using OpenAI;
-using OpenAI.Chat;
+using Serilog;
+using Serilog.Events;
 
 // freehand-agents — Freehand как агент Microsoft Agent Framework: задача -p, активность в stderr, итог в stdout.
 // Работает только через API AIAgent (сессия, стриминг, сериализация сессии) — так же агента примет любой потребитель фреймворка.
@@ -22,18 +21,20 @@ const string Help = """
 
     Параметры:
       -p, --prompt <текст>      задача (обязательно); активность — в stderr, итог — в stdout
-      -m, --model <id>          модель (или FREEHAND_MODEL / OPENAI_MODEL)
-          --base-url <url>      OpenAI-совместимый endpoint, например http://localhost:11434/v1
-                                (или FREEHAND_BASE_URL / OPENAI_BASE_URL; по умолчанию api.openai.com)
+      -m, --model <id>          модель (Freehand:Model)
+          --base-url <url>      свой endpoint (Freehand:BaseUrl), например http://localhost:11434/v1
       -C, --workdir <каталог>   где выполняются команды (по умолчанию текущий)
           --session <файл.json> сериализованная сессия агента: существующий файл — продолжить разговор,
                                 после задачи сессия записывается в него (каталоги сессий — ~/.freehand/sessions)
           --timeout <сек>       таймаут команды по умолчанию (120)
-          --context-window <n>  окно контекста модели — для строки счётчика
+          --context-window <n>  лимит токенов контекста (Freehand:ContextTokenLimit) — для строки счётчика
       -h, --help                эта справка
 
-    Ключ API — только из переменной окружения FREEHAND_API_KEY или OPENAI_API_KEY
-    (для локального сервера без ключа задайте любое значение).
+    Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (OpenAI или Anthropic),
+    ApiKey, Model, BaseUrl, ContextTokenLimit, ResponseTokenLimit. Их перекрывают по порядку:
+    appsettings.Local.json, переменные FREEHAND_* (FREEHAND_APIKEY, FREEHAND_MODEL, ...), параметры выше.
+    Ключ API кладите в appsettings.Local.json или FREEHAND_APIKEY (для локального сервера без ключа —
+    любое значение). Журнал настраивается разделом Serilog: по умолчанию stderr и ~/.freehand/logs.
 
     Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
     """;
@@ -84,44 +85,55 @@ catch (Exception ex) when (ex is ArgumentException or FormatException or Overflo
     return 2;
 }
 
-model ??= Environment.GetEnvironmentVariable("FREEHAND_MODEL") ?? Environment.GetEnvironmentVariable("OPENAI_MODEL");
-baseUrl ??= Environment.GetEnvironmentVariable("FREEHAND_BASE_URL") ?? Environment.GetEnvironmentVariable("OPENAI_BASE_URL");
-var key = Environment.GetEnvironmentVariable("FREEHAND_API_KEY") ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY");
-if (string.IsNullOrWhiteSpace(key))
+// Каталог журнала в appsettings.json задан как %FREEHAND_HOME%/logs, чтобы не писать в рабочий каталог модели.
+var home = Environment.GetEnvironmentVariable("FREEHAND_HOME");
+if (string.IsNullOrWhiteSpace(home))
 {
-    Console.Error.WriteLine(
-        "freehand-agents: не задан ключ API. Задайте переменную окружения FREEHAND_API_KEY или OPENAI_API_KEY "
-        + "(для локального сервера без ключа — любое значение). Справка: freehand-agents --help");
+    home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".freehand");
+    Environment.SetEnvironmentVariable("FREEHAND_HOME", home);
+}
+
+var arguments = new Dictionary<string, string?>();
+if (model is not null)
+{
+    arguments["Model"] = model;
+}
+
+if (baseUrl is not null)
+{
+    arguments["BaseUrl"] = baseUrl;
+}
+
+if (contextWindow is not null)
+{
+    arguments["ContextTokenLimit"] = contextWindow.Value.ToString(CultureInfo.InvariantCulture);
+}
+
+FreehandSettings settings;
+IChatClientProvider provider;
+ChatProviderSettings connection;
+Serilog.Core.Logger logger;
+try
+{
+    (settings, var configuration) = FreehandSettings.Load(AppContext.BaseDirectory, arguments, Environment.GetEnvironmentVariables());
+    (provider, connection) = settings.Resolve();
+    logger = new LoggerConfiguration().ReadFrom.Configuration(configuration).CreateLogger();
+}
+catch (Exception ex)
+{
+    // Ошибка настроек (значения, формат JSON, раздел Serilog) — понятное сообщение без трассировки стека.
+    Console.Error.WriteLine($"freehand-agents: {ex.Message}{(ex.InnerException is { } inner ? " " + inner.Message : "")}. Справка: freehand-agents --help");
     return 2;
 }
 
-if (string.IsNullOrWhiteSpace(model))
-{
-    Console.Error.WriteLine("freehand-agents: не задана модель: --model <id> или переменная FREEHAND_MODEL. Справка: freehand-agents --help");
-    return 2;
-}
-
-Uri? endpoint = null;
-if (!string.IsNullOrWhiteSpace(baseUrl) && !Uri.TryCreate(baseUrl, UriKind.Absolute, out endpoint))
-{
-    Console.Error.WriteLine($"freehand-agents: неверный --base-url «{baseUrl}».");
-    return 2;
-}
-
-var chat = new ChatClient(
-    model,
-    new ApiKeyCredential(key),
-    endpoint is null ? new OpenAIClientOptions() : new OpenAIClientOptions { Endpoint = endpoint });
+// Dispose при любом выходе сбрасывает журнал на диск.
+using var log = logger;
+var journal = new Journal(log, connection.ApiKey);
 AIAgent agent = new FreehandAgent(
-    chat.AsIChatClient(),
-    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".freehand", "sessions"),
-    directory => new AgentOptions
-    {
-        SessionDirectory = directory,
-        WorkingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory),
-        DefaultTimeoutSeconds = timeout ?? 120,
-        ContextWindow = contextWindow,
-    });
+    provider.CreateChatClient(connection),
+    Path.Combine(home, "sessions"),
+    directory => settings.CreateAgentOptions(
+        directory, Path.GetFullPath(workdir ?? Environment.CurrentDirectory), timeout ?? 120));
 
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
@@ -138,41 +150,26 @@ try
         ? await agent.DeserializeSessionAsync(JsonDocument.Parse(await File.ReadAllBytesAsync(sessionFile)).RootElement)
         : await agent.CreateSessionAsync();
 }
-catch (Exception ex) when (ex is JsonException or ArgumentException or IOException or UnauthorizedAccessException)
+catch (Exception ex)
 {
-    Console.Error.WriteLine($"freehand-agents: не удалось прочитать сессию {sessionFile}: {ex.Message}");
+    journal.Write(LogEventLevel.Error, $"freehand-agents: не удалось прочитать сессию {sessionFile}: {ex.Message}");
     return 2;
 }
 
-Console.Error.WriteLine($"freehand-agents: модель {model}, сессия {((FreehandSession)session).Directory}");
+journal.Write(LogEventLevel.Information,
+    $"freehand-agents: провайдер {provider.Name}, модель {connection.Model}, "
+    + $"лимит контекста {settings.ContextTokenLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
+    + $"лимит ответа {settings.ResponseTokenLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
+    + $"сессия {((FreehandSession)session).Directory}");
 var exitCode = 0;
 try
 {
     await foreach (var update in agent.RunStreamingAsync(prompt, session, cancellationToken: cts.Token))
     {
-        foreach (var content in update.Contents)
-        {
-            var line = content switch
-            {
-                TextContent text => text.Text,
-                FunctionCallContent call => $"$ {Convert.ToString(call.Arguments?["command"], CultureInfo.InvariantCulture)?.ReplaceLineEndings(" ↵ ")}"
-                                            + (call.Arguments?["description"] is { } d ? $"   # {d}" : ""),
-                FunctionResultContent result when result.Result?.ToString() is { } r => "  " + r[(r.LastIndexOf('\n') + 1)..],
-                _ => null,
-            };
-            if (line is not null)
-            {
-                Console.Error.WriteLine(line);
-            }
-        }
-
         switch (update.RawRepresentation)
         {
-            case MeterEvent meter:
-                Console.Error.WriteLine(meter.Line);
-                break;
-            case ContextEditedEvent edited:
-                Console.Error.WriteLine($"[контекст изменён: {edited.MessagesBefore} -> {edited.MessagesAfter} сообщений]");
+            case AgentEvent e:
+                journal.Write(e);
                 break;
             case FreehandAgent.FinalReply final:
                 Console.WriteLine(final.Text);
@@ -180,15 +177,14 @@ try
         }
     }
 }
-catch (OperationCanceledException)
+catch (OperationCanceledException) when (cts.IsCancellationRequested)
 {
-    Console.Error.WriteLine("freehand-agents: прервано.");
+    journal.Write(LogEventLevel.Warning, "freehand-agents: прервано.");
     exitCode = 130;
 }
 catch (Exception ex)
 {
-    // Сбой запроса к модели или ввода-вывода — сообщение без трассировки стека.
-    Console.Error.WriteLine($"freehand-agents: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
+    journal.Error(ex);
     exitCode = 1;
 }
 
@@ -197,11 +193,11 @@ if (sessionFile is not null)
     try
     {
         await File.WriteAllTextAsync(sessionFile, (await agent.SerializeSessionAsync(session)).GetRawText());
-        Console.Error.WriteLine($"freehand-agents: сессия записана в {sessionFile}");
+        journal.Write(LogEventLevel.Information, $"freehand-agents: сессия записана в {sessionFile}");
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
     {
-        Console.Error.WriteLine($"freehand-agents: не удалось записать сессию в {sessionFile}: {ex.Message}");
+        journal.Write(LogEventLevel.Error, $"freehand-agents: не удалось записать сессию в {sessionFile}: {ex.Message}");
         exitCode = exitCode == 0 ? 1 : exitCode;
     }
 }

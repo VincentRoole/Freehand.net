@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Freehand.Anthropic</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Официальный SDK Anthropic: в нём же адаптер AsIChatClient к Microsoft.Extensions.AI -->
+    <PackageReference Include="Anthropic" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
+  </ItemGroup>
+</Project>

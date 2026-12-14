@@ -26,8 +26,8 @@
 
 Перенесена суть, а не продукт:
 
-- провайдер подключается через `Microsoft.Extensions.AI` (`IChatClient`); ядро от провайдера не зависит, CLI умеет
-  OpenAI-совместимый endpoint (Chat Completions);
+- провайдер подключается через `Microsoft.Extensions.AI` (`IChatClient`); ядро от провайдера не зависит: `freehand`
+  умеет OpenAI-совместимый endpoint (Chat Completions), `freehand-agents` — ещё и Anthropic;
 - формат `context.json` — сериализация `ChatMessage` из `Microsoft.Extensions.AI`, а не родной формат API
   провайдера: `{"items": [{"role": "...", "contents": [{"$type": "text", "text": "..."}]}]}`;
 - на Windows дерево процессов команды убивается через job object, а не через группу процессов POSIX;
@@ -40,7 +40,8 @@
 - `src/Freehand.Core/` — библиотека: `Agent` (цикл, файл контекста, счётчик, события), `Shell` (средство оболочки).
 - `src/Freehand.Cli/` — программа `freehand`.
 - `src/Freehand.Agents/` — harness: Freehand как агент Microsoft Agent Framework.
-- `src/Freehand.Agents.Host/` — программа `freehand-agents` поверх harness.
+- `src/Freehand.Agents.Host/` — программа `freehand-agents` поверх harness: настройки и журнал.
+- `src/Freehand.OpenAI/`, `src/Freehand.Anthropic/` — провайдеры модели (`IChatClientProvider` из ядра).
 - `tests/Freehand.Tests/` — модульные тесты ядра и harness.
 
 ## Запуск
@@ -139,15 +140,83 @@ await foreach (var update in agent.RunStreamingAsync("Найди самый бо
 var saved = await agent.SerializeSessionAsync(session);   // позже: DeserializeSessionAsync(saved) — продолжение
 ```
 
-Программа `freehand-agents` — то же через API `AIAgent`, с теми же переменными окружения, что у `freehand`:
+Программа `freehand-agents` — то же через API `AIAgent`, с выбором провайдера и журналом:
 
 ```powershell
-$env:OPENAI_API_KEY = "<ключ>"
-dotnet run --project src/Freehand.Agents.Host -- -m gpt-5 -p "Найди в этом каталоге самый большой файл" --session s.json
+dotnet run --project src/Freehand.Agents.Host -- -p "Найди в этом каталоге самый большой файл" --session s.json
 ```
 
 Активность — в stderr, итог — в stdout; `--session <файл.json>` — сериализованная сессия: существующий файл
 продолжает разговор, после задачи сессия записывается в него. Все параметры: `freehand-agents --help`.
+
+## Настройки `freehand-agents`
+
+Файл `appsettings.json` лежит рядом с программой (в исходниках — `src/Freehand.Agents.Host/`):
+
+```json
+{
+  "Freehand": {
+    "Provider": "OpenAI",
+    "ApiKey": "",
+    "Model": "",
+    "BaseUrl": "",
+    "ContextTokenLimit": 200000,
+    "ResponseTokenLimit": 16000
+  },
+  "Serilog": {
+    "Using": [ "Serilog.Sinks.Console", "Serilog.Sinks.File" ],
+    "MinimumLevel": "Information",
+    "WriteTo": [
+      {
+        "Name": "Console",
+        "Args": { "standardErrorFromLevel": "Verbose", "outputTemplate": "{Message:lj}{NewLine}" }
+      },
+      {
+        "Name": "File",
+        "Args": {
+          "path": "%FREEHAND_HOME%/logs/freehand-.log",
+          "rollingInterval": "Day",
+          "outputTemplate": "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}"
+        }
+      }
+    ]
+  }
+}
+```
+
+| Ключ | Что задаёт |
+|---|---|
+| `Provider` | `OpenAI` (и любой OpenAI-совместимый endpoint) или `Anthropic`, регистр не важен |
+| `ApiKey` | ключ API; в закоммиченном файле всегда пуст |
+| `Model` | идентификатор модели у выбранного провайдера |
+| `BaseUrl` | свой endpoint; пусто — стандартный адрес провайдера |
+| `ContextTokenLimit` | окно контекста для строки счётчика |
+| `ResponseTokenLimit` | лимит токенов ответа модели |
+
+Источники по возрастанию приоритета: `appsettings.json` → `appsettings.Local.json` → переменные окружения
+`FREEHAND_*` (`FREEHAND_PROVIDER`, `FREEHAND_APIKEY` или `FREEHAND_API_KEY`, `FREEHAND_MODEL`, …) → параметры
+`-m`, `--base-url`, `--context-window`. Для провайдера `OpenAI` незаданные ключ, модель и endpoint берутся из
+`OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`.
+
+**Сменить провайдера** — поменять `Provider`, `Model`, `ApiKey` (и `BaseUrl`, если он задан); настройки читаются
+при каждом запуске. Разговор из `--session` продолжается и у другого провайдера, но это не проверено на живых моделях.
+
+**Ключ** кладите в `src/Freehand.Agents.Host/appsettings.Local.json` (он в `.gitignore` и при сборке копируется к
+программе) или в `FREEHAND_APIKEY`:
+
+```json
+{ "Freehand": { "Provider": "Anthropic", "ApiKey": "<ключ>", "Model": "claude-sonnet-5-5" } }
+```
+
+Удалив локальный файл из исходников, удалите и его копию в `bin/`. Команды модели выполняются с вашими правами и
+могут прочитать и этот файл, и переменные окружения.
+
+**Журнал** настраивается разделом `Serilog` ([Serilog.Settings.Configuration](https://github.com/serilog/serilog-settings-configuration)):
+по умолчанию stderr и `~/.freehand/logs/freehand-<дата>.log`. Пишутся запуск, текст модели, команды с описанием,
+код выхода и длительность, правки контекста, строка счётчика, ошибки и отмена; вывод команд не пишется.
+Ключ API в записях заменяется на `***`.
+
+Программа `freehand` этих файлов не читает: она настраивается переменными окружения и параметрами.
 
 ## Лицензия оригинала
 
