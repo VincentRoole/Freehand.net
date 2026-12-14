@@ -49,9 +49,9 @@ public sealed class FreehandSession : AgentSession
 /// </remarks>
 public sealed class FreehandAgent : AIAgent
 {
-    private readonly IChatClient client;
+    private IChatClient client;
     private readonly string sessionsRoot;
-    private readonly Func<string, AgentOptions> configure;
+    private Func<string, AgentOptions> configure;
 
     /// <summary>Создаёт агента.</summary>
     /// <param name="client">Модель; провайдера выбирает вызывающий.</param>
@@ -81,6 +81,27 @@ public sealed class FreehandAgent : AIAgent
         state.SetValue(FreehandSession.DirectoryKey, Path.GetFullPath(directory));
         return new FreehandSession(state);
     }
+
+    /// <summary>Переключает модель и её лимиты на лету, включая уже открытую сессию (без потери контекста).</summary>
+    public void SwitchModel(
+        IChatClient newClient,
+        Func<string, AgentOptions> newConfigure,
+        int? contextWindow = null,
+        int? maxOutputTokens = null,
+        ModelPricing? pricing = null,
+        FreehandSession? session = null)
+    {
+        this.client = newClient;
+        this.configure = newConfigure;
+        session?.Core?.SwitchClient(newClient, contextWindow, maxOutputTokens, pricing);
+    }
+
+    /// <summary>Возвращает текущую статистику токенов сессии, если агент уже запускался.</summary>
+    public UsageSnapshot? GetUsage(FreehandSession session) => session.Core?.Usage;
+
+    /// <summary>Включает или отключает режим рассуждений (thinking) для текущей сессии.</summary>
+    public void SetReasoning(ReasoningOptions? reasoning, FreehandSession? session = null) =>
+        session?.Core?.SetReasoning(reasoning);
 
     /// <inheritdoc/>
     protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) =>
@@ -158,15 +179,31 @@ public sealed class FreehandAgent : AIAgent
         {
             var update = e switch
             {
+                ModelThinkingEvent thinking => new AgentResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(thinking.Text)]),
                 ModelTextEvent text => new AgentResponseUpdate(ChatRole.Assistant, text.Text),
                 CommandStartedEvent started => new AgentResponseUpdate(ChatRole.Assistant, [Call(callId = NewId(), started.Command, started.Description)]),
                 // Без CommandStartedEvent команда не запускалась (неверный вызов) — вызов и отказ идут вместе.
                 CommandFinishedEvent finished when callId is null => new AgentResponseUpdate(
                     ChatRole.Tool, [Call(callId = NewId(), finished.Command, null), new FunctionResultContent(callId, finished.ModelText)]),
                 CommandFinishedEvent finished => new AgentResponseUpdate(ChatRole.Tool, [new FunctionResultContent(callId, finished.ModelText)]),
+                ToolStartedEvent started => new AgentResponseUpdate(
+                    ChatRole.Assistant,
+                    [new FunctionCallContent(
+                        callId = NewId(),
+                        started.ToolName,
+                        started.ArgumentsSummary is null
+                            ? null
+                            : new Dictionary<string, object?> { ["arguments"] = started.ArgumentsSummary })
+                    {
+                        InformationalOnly = true,
+                    }]),
+                ToolFinishedEvent finished when callId is null => new AgentResponseUpdate(
+                    ChatRole.Tool, [new FunctionResultContent(NewId(), finished.ModelText)]),
+                ToolFinishedEvent finished => new AgentResponseUpdate(
+                    ChatRole.Tool, [new FunctionResultContent(callId, finished.ModelText)]),
                 _ => new AgentResponseUpdate { Role = ChatRole.Assistant },
             };
-            if (e is CommandFinishedEvent)
+            if (e is CommandFinishedEvent or ToolFinishedEvent)
             {
                 callId = null;
             }

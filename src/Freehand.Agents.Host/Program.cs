@@ -5,6 +5,7 @@ using Freehand.Agents;
 using Freehand.Agents.Host;
 using Freehand.Core;
 using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using Serilog;
 using Serilog.Events;
 
@@ -45,6 +46,9 @@ internal class Program
                                 после каждой задачи сессия записывается в него (каталоги сессий — ~/.freehand/sessions)
           --timeout <сек>       таймаут команды по умолчанию (120)
           --context-window <n>  окно контекста вместо ContextLimit модели — для строки счётчика
+          --thinking <уровень>  рассуждения модели (off, low, medium, high, extrahigh)
+          --plain, --no-tui     простой линейный режим ввода без TUI OpenCode
+          --no-mcp              запуск без подключения MCP-серверов
       -h, --help                эта справка
 
     Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (имя подключения), Model и
@@ -57,8 +61,9 @@ internal class Program
     Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
     """;
 
-        string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null;
+        string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null, thinking = null;
         int? timeout = null, contextWindow = null;
+        bool plain = false, noMcp = false;
         string? current = null, currentValue = null;
         try
         {
@@ -69,6 +74,18 @@ internal class Program
                 {
                     Console.WriteLine(Help);
                     return 0;
+                }
+
+                if (name is "--plain" or "--no-tui")
+                {
+                    plain = true;
+                    continue;
+                }
+
+                if (name is "--no-mcp")
+                {
+                    noMcp = true;
+                    continue;
                 }
 
                 if (i + 1 >= args.Length)
@@ -88,6 +105,7 @@ internal class Program
                     case "--session": sessionFile = value; break;
                     case "--timeout": timeout = int.Parse(value, CultureInfo.InvariantCulture); break;
                     case "--context-window": contextWindow = int.Parse(value, CultureInfo.InvariantCulture); break;
+                    case "--thinking": thinking = value; break;
                     default: throw new ArgumentException($"неизвестный параметр {name}");
                 }
             }
@@ -140,13 +158,31 @@ internal class Program
             arguments["ContextTokenLimit"] = contextWindow.Value.ToString(CultureInfo.InvariantCulture);
         }
 
+        if (thinking is not null)
+        {
+            arguments["ReasoningEffort"] = thinking;
+        }
+
+        var useTui = prompt is null && !plain && !Console.IsInputRedirected && !Console.IsOutputRedirected;
+
+        FreehandSettings settings;
         ModelSelection selection;
         Serilog.Core.Logger logger;
         try
         {
-            var (settings, configuration) = FreehandSettings.Load(AppContext.BaseDirectory, arguments, Environment.GetEnvironmentVariables());
+            var (loadedSettings, configuration) = FreehandSettings.Load(
+                AppContext.BaseDirectory, arguments, Environment.GetEnvironmentVariables());
+            settings = loadedSettings;
             selection = settings.Resolve();
-            logger = new LoggerConfiguration().ReadFrom.Configuration(configuration).CreateLogger();
+            logger = useTui
+                ? new LoggerConfiguration()
+                    .MinimumLevel.Information()
+                    .WriteTo.File(
+                        Path.Combine(home, "logs", "freehand-.log"),
+                        rollingInterval: RollingInterval.Day,
+                        outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}")
+                    .CreateLogger()
+                : new LoggerConfiguration().ReadFrom.Configuration(configuration).CreateLogger();
         }
         catch (Exception ex)
         {
@@ -165,12 +201,43 @@ internal class Program
             return 2;
         }
 
+        var workingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory);
+        var commandTimeout = timeout ?? 120;
+
+        // Скиллы (SKILL.md) и MCP-серверы
+        var skills = SkillRegistry.Discover(workingDirectory, home, settings.SkillDirectories);
+        var skillPrompt = skills.BuildSystemPromptSection();
+        var skillTool = skills.Skills.Count > 0 ? skills.CreateLoadTool() : null;
+
+        var mcpConfigs = noMcp
+            ? new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase)
+            : McpManager.LoadConfigurations(settings.McpServers, workingDirectory, home);
+        await using var mcp = new McpManager(mcpConfigs, workingDirectory);
+        if (!noMcp && mcpConfigs.Count > 0)
+        {
+            await mcp.ConnectAllAsync(
+                new HashSet<string>(["bash", "pwsh", "load_skill"], StringComparer.OrdinalIgnoreCase));
+        }
+
+        IReadOnlyList<AIFunction> BuildAdditionalTools()
+        {
+            var list = new List<AIFunction>();
+            if (skillTool is not null)
+            {
+                list.Add(skillTool);
+            }
+
+            list.AddRange(mcp.Tools);
+            return list;
+        }
+
         var journal = new Journal(log, selection.Connection.ApiKey);
-        AIAgent agent = new FreehandAgent(
+        var freehandAgent = new FreehandAgent(
             selection.Provider.CreateChatClient(selection.Connection),
             Path.Combine(home, "sessions"),
             directory => selection.CreateAgentOptions(
-                directory, Path.GetFullPath(workdir ?? Environment.CurrentDirectory), timeout ?? 120));
+                directory, workingDirectory, commandTimeout, BuildAdditionalTools(), skillPrompt));
+        AIAgent agent = freehandAgent;
 
         AgentSession session;
         try
@@ -189,12 +256,35 @@ internal class Program
             $"freehand-agents: подключение {selection.Name} ({selection.Provider.Name}), модель {selection.Connection.Model}, "
             + $"лимит контекста {selection.ContextLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
+            + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
             + $"сессия {((FreehandSession)session).Directory}");
         if (!selection.ModelListed)
         {
             journal.Write(LogEventLevel.Warning,
                 $"freehand-agents: модели {selection.Connection.Model} нет в списке Models подключения {selection.Name} — "
                 + "лимиты модели не заданы.");
+        }
+
+        if (useTui)
+        {
+            var tui = new OpenCodeConsole(
+                settings,
+                selection,
+                freehandAgent,
+                (FreehandSession)session,
+                journal,
+                mcp,
+                skills,
+                workingDirectory,
+                commandTimeout,
+                sessionFile,
+                BuildAdditionalTools,
+                skillPrompt);
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = tui.CancelCurrent();
+            };
+            return await tui.RunAsync();
         }
 
         var conversation = new Conversation(agent, session, journal, sessionFile);
@@ -210,7 +300,7 @@ internal class Program
         }
 
         Console.Error.WriteLine(
-            $"Введите задачу. Команды выполняются в {Path.GetFullPath(workdir ?? Environment.CurrentDirectory)}; "
+            $"Введите задачу. Команды выполняются в {workingDirectory}; "
             + "Ctrl+C — прервать задачу, exit — выход.");
         return await conversation.RunDialogAsync(Console.In, Console.Error);
     }

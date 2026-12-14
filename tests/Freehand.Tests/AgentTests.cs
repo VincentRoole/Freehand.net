@@ -229,4 +229,104 @@ public sealed class AgentTests : IDisposable
         Assert.Contains(agent.ContextPath, agent.SystemPrompt);
         Assert.DoesNotContain("{", agent.SystemPrompt.Replace("{\"$type\"", string.Empty));
     }
+
+    [Fact]
+    public async Task MeterEvent_IncludesStructuredUsageSnapshot()
+    {
+        var agent = this.NewAgent(new ModelPricing(2000m, 8000m, 500m));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+
+        await agent.RunAsync("привет", TestContext.Current.CancellationToken);
+
+        var meter = Assert.Single(this.events.OfType<MeterEvent>());
+        Assert.NotNull(meter.Usage);
+        Assert.Equal(1, meter.Usage.Turn);
+        Assert.Equal(100, meter.Usage.ContextTokens);
+        Assert.Equal(128_000, meter.Usage.ContextWindow);
+        Assert.Equal(100, meter.Usage.InputTokens);
+        Assert.Equal(0, meter.Usage.CachedTokens);
+        Assert.Equal(10, meter.Usage.OutputTokens);
+        Assert.NotNull(meter.Usage.Cost);
+        Assert.Equal(0.28m, meter.Usage.Cost.Value);
+    }
+
+    [Fact]
+    public async Task AdditionalTools_AreInvokedAndErrorsAreCaptured()
+    {
+        var okTool = AIFunctionFactory.Create((string text) => $"echo:{text}", name: "mcp_echo", description: "Echo tool");
+        var badTool = AIFunctionFactory.Create(() => { throw new InvalidOperationException("boom"); }, name: "mcp_fail", description: "Failing tool");
+        var agent = new Agent(this.model, new AgentOptions
+        {
+            WorkingDirectory = Path.Combine(this.root, "work"),
+            SessionDirectory = Path.Combine(this.root, "session"),
+            AdditionalTools = [okTool, badTool],
+            AdditionalSystemPrompt = "Extra prompt section",
+        });
+        agent.Event += this.events.Add;
+
+        this.model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant,
+        [
+            new FunctionCallContent("c1", "mcp_echo", new Dictionary<string, object?> { ["text"] = "hello" }),
+            new FunctionCallContent("c2", "mcp_fail", new Dictionary<string, object?>()),
+        ])));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("done"));
+
+        var reply = await agent.RunAsync("проверь инструменты", TestContext.Current.CancellationToken);
+
+        Assert.Equal("done", reply);
+        Assert.Contains("Extra prompt section", agent.SystemPrompt);
+        var started = this.events.OfType<ToolStartedEvent>().ToList();
+        var finished = this.events.OfType<ToolFinishedEvent>().ToList();
+        Assert.Equal(["mcp_echo", "mcp_fail"], started.Select(s => s.ToolName));
+        Assert.Equal("echo:hello", finished[0].ModelText);
+        Assert.False(finished[0].IsError);
+        Assert.Contains("boom", finished[1].ModelText);
+        Assert.True(finished[1].IsError);
+    }
+
+    [Fact]
+    public async Task SwitchClient_PreservesConversationHistoryAndUpdatesLimits()
+    {
+        var agent = this.NewAgent();
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ первой модели"));
+        await agent.RunAsync("первый вопрос", TestContext.Current.CancellationToken);
+
+        var secondModel = new FakeChatClient();
+        secondModel.Script.Enqueue(_ => FakeChatClient.Reply("ответ второй модели"));
+        agent.SwitchClient(secondModel, contextWindow: 200_000, maxOutputTokens: 16_000);
+
+        var secondReply = await agent.RunAsync("второй вопрос", TestContext.Current.CancellationToken);
+
+        Assert.Equal("ответ второй модели", secondReply);
+        Assert.Single(secondModel.Requests);
+        var sentTexts = secondModel.Requests[0].Messages.Select(m => m.Text).ToList();
+        Assert.Contains("первый вопрос", sentTexts);
+        Assert.Contains("ответ первой модели", sentTexts);
+        Assert.Equal("второй вопрос", sentTexts[^1]);
+        Assert.Equal(200_000, agent.Usage.ContextWindow);
+        Assert.Equal(2, agent.Usage.Turn);
+    }
+
+    [Fact]
+    public async Task ReasoningContent_AndThinkTags_EmitModelThinkingEvent()
+    {
+        var agent = this.NewAgent();
+        agent.SetReasoning(new ReasoningOptions { Effort = ReasoningEffort.Low, Output = ReasoningOutput.Full });
+
+        this.model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant,
+        [
+            new TextReasoningContent("Сначала подумаю о задаче."),
+            new TextContent("<think>Дополнительная мысль</think>\nИтоговый ответ."),
+        ])));
+
+        var reply = await agent.RunAsync("подумай", TestContext.Current.CancellationToken);
+
+        Assert.Equal("Итоговый ответ.", reply);
+        Assert.Equal(ReasoningEffort.Low, this.model.Requests[0].Options?.Reasoning?.Effort);
+        var thinking = Assert.Single(this.events.OfType<ModelThinkingEvent>());
+        Assert.Contains("Сначала подумаю о задаче.", thinking.Text);
+        Assert.Contains("Дополнительная мысль", thinking.Text);
+        var textEvent = Assert.Single(this.events.OfType<ModelTextEvent>());
+        Assert.Equal("Итоговый ответ.", textEvent.Text);
+    }
 }

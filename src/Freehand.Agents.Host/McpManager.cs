@@ -1,0 +1,394 @@
+using System.Text.Json;
+using Microsoft.Extensions.AI;
+using ModelContextProtocol.Client;
+
+namespace Freehand.Agents.Host;
+
+/// <summary>Настройки одного MCP-сервера (из <c>Freehand:McpServers</c> или <c>.mcp.json</c>).</summary>
+public sealed class McpServerSettings
+{
+    /// <summary>Транспорт: <c>stdio</c> или <c>http</c> (<c>sse</c>). Если пусто — определяется по Command/Url.</summary>
+    public string? Transport { get; set; }
+
+    /// <summary>Команда запуска для stdio-сервера (например, <c>npx</c>, <c>dotnet</c>, <c>python</c>).</summary>
+    public string? Command { get; set; }
+
+    /// <summary>Аргументы команды для stdio-сервера.</summary>
+    public List<string> Args { get; set; } = [];
+
+    /// <summary>Дополнительные переменные окружения для stdio-сервера.</summary>
+    public Dictionary<string, string?> Env { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Рабочий каталог stdio-сервера; пусто — текущий рабочий каталог агента.</summary>
+    public string? WorkingDirectory { get; set; }
+
+    /// <summary>URL удалённого MCP-сервера (Streamable HTTP / SSE).</summary>
+    public string? Url { get; set; }
+
+    /// <summary>Дополнительные HTTP-заголовки для удалённого сервера.</summary>
+    public Dictionary<string, string> Headers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Включён ли сервер (по умолчанию <see langword="true"/>).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Таймаут подключения в секундах (по умолчанию 30).</summary>
+    public int TimeoutSeconds { get; set; } = 30;
+}
+
+/// <summary>Состояние подключения одного MCP-сервера.</summary>
+/// <param name="Name">Имя сервера из конфигурации.</param>
+/// <param name="Transport">Использованный транспорт (<c>stdio</c> или <c>http</c>).</param>
+/// <param name="Connected">Удалось ли подключиться.</param>
+/// <param name="ToolNames">Имена зарегистрированных инструментов сервера.</param>
+/// <param name="Error">Сообщение об ошибке, если подключиться не удалось.</param>
+public sealed record McpServerStatus(
+    string Name,
+    string Transport,
+    bool Connected,
+    IReadOnlyList<string> ToolNames,
+    string? Error = null);
+
+/// <summary>
+/// Менеджер подключений к MCP-серверам: читает конфигурацию из <c>appsettings.json</c> и <c>.mcp.json</c>,
+/// подключается по stdio/HTTP, экспортирует инструменты как <see cref="AIFunction"/> и безопасно закрывает клиенты.
+/// </summary>
+public sealed class McpManager : IAsyncDisposable
+{
+    private readonly Dictionary<string, McpServerSettings> configs;
+    private readonly string workingDirectory;
+    private readonly List<McpClient> clients = [];
+    private readonly List<AIFunction> tools = [];
+    private readonly List<McpServerStatus> statuses = [];
+
+    /// <summary>Создаёт менеджер по объединённому словарю настроек MCP-серверов.</summary>
+    public McpManager(IReadOnlyDictionary<string, McpServerSettings> configs, string workingDirectory)
+    {
+        this.configs = new Dictionary<string, McpServerSettings>(configs, StringComparer.OrdinalIgnoreCase);
+        this.workingDirectory = Path.GetFullPath(workingDirectory);
+    }
+
+    /// <summary>Настроенные серверы.</summary>
+    public IReadOnlyDictionary<string, McpServerSettings> Configs => this.configs;
+
+    /// <summary>Инструменты всех подключённых MCP-серверов.</summary>
+    public IReadOnlyList<AIFunction> Tools => this.tools;
+
+    /// <summary>Статус каждого настроенного сервера.</summary>
+    public IReadOnlyList<McpServerStatus> Statuses => this.statuses;
+
+    /// <summary>Количество успешно подключённых серверов.</summary>
+    public int ConnectedCount => this.statuses.Count(s => s.Connected);
+
+    /// <summary>
+    /// Собирает конфигурацию MCP-серверов из <c>Freehand:McpServers</c>, <c>~/.freehand/mcp.json</c>,
+    /// <c>&lt;workdir&gt;/.mcp.json</c> и <c>&lt;workdir&gt;/mcp.json</c> (локальные перекрывают глобальные).
+    /// </summary>
+    public static Dictionary<string, McpServerSettings> LoadConfigurations(
+        IReadOnlyDictionary<string, McpServerSettings>? fromSettings,
+        string workingDirectory,
+        string? freehandHome)
+    {
+        var merged = new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(freehandHome))
+        {
+            MergeJsonFile(merged, Path.Combine(freehandHome, "mcp.json"));
+        }
+
+        if (fromSettings is not null)
+        {
+            foreach (var (name, cfg) in fromSettings)
+            {
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    merged[name] = cfg;
+                }
+            }
+        }
+
+        MergeJsonFile(merged, Path.Combine(workingDirectory, ".mcp.json"));
+        MergeJsonFile(merged, Path.Combine(workingDirectory, "mcp.json"));
+        return merged;
+    }
+
+    /// <summary>Подключается ко всем включённым MCP-серверам; ошибки отдельных серверов изолируются.</summary>
+    public async Task ConnectAllAsync(
+        IReadOnlySet<string>? reservedToolNames = null,
+        CancellationToken cancellationToken = default)
+    {
+        await this.DisposeClientsAsync();
+        this.tools.Clear();
+        this.statuses.Clear();
+
+        var usedNames = new HashSet<string>(reservedToolNames ?? new HashSet<string>(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (name, cfg) in this.configs.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!cfg.Enabled)
+            {
+                continue;
+            }
+
+            var transportKind = DetermineTransport(cfg);
+            if (transportKind is null)
+            {
+                this.statuses.Add(new McpServerStatus(
+                    name, "unknown", false, [], "Не заданы ни Command (stdio), ни Url (http/sse)."));
+                continue;
+            }
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(cfg.TimeoutSeconds, 1, 300)));
+
+            try
+            {
+                IClientTransport transport;
+                if (transportKind == "stdio")
+                {
+                    var env = new Dictionary<string, string?>(cfg.Env, StringComparer.Ordinal);
+                    transport = new StdioClientTransport(new StdioClientTransportOptions
+                    {
+                        Name = name,
+                        Command = cfg.Command!,
+                        Arguments = cfg.Args,
+                        WorkingDirectory = string.IsNullOrWhiteSpace(cfg.WorkingDirectory)
+                            ? this.workingDirectory
+                            : Path.IsPathRooted(cfg.WorkingDirectory)
+                                ? cfg.WorkingDirectory
+                                : Path.Combine(this.workingDirectory, cfg.WorkingDirectory),
+                        EnvironmentVariables = env.Count > 0 ? env : null,
+                    });
+                }
+                else
+                {
+                    if (!Uri.TryCreate(cfg.Url, UriKind.Absolute, out var endpoint)
+                        || endpoint.Scheme is not ("http" or "https"))
+                    {
+                        this.statuses.Add(new McpServerStatus(
+                            name, "http", false, [], $"Неверный Url «{cfg.Url}»: требуется http или https."));
+                        continue;
+                    }
+
+                    transport = new HttpClientTransport(new HttpClientTransportOptions
+                    {
+                        Name = name,
+                        Endpoint = endpoint,
+                        AdditionalHeaders = cfg.Headers.Count > 0 ? cfg.Headers : null,
+                        ConnectionTimeout = TimeSpan.FromSeconds(Math.Clamp(cfg.TimeoutSeconds, 1, 300)),
+                    });
+                }
+
+                var client = await McpClient.CreateAsync(transport, cancellationToken: timeoutCts.Token);
+                this.clients.Add(client);
+
+                var serverTools = await client.ListToolsAsync(cancellationToken: timeoutCts.Token);
+                var registeredNames = new List<string>(serverTools.Count);
+
+                foreach (var tool in serverTools)
+                {
+                    AIFunction exposed = tool;
+                    var finalName = tool.Name;
+                    if (!usedNames.Add(finalName))
+                    {
+                        var prefixed = $"{SanitizePrefix(name)}__{tool.Name}";
+                        var candidate = prefixed;
+                        var suffix = 2;
+                        while (!usedNames.Add(candidate))
+                        {
+                            candidate = $"{prefixed}_{suffix++}";
+                        }
+
+                        finalName = candidate;
+                        exposed = tool.WithName(finalName);
+                    }
+
+                    this.tools.Add(exposed);
+                    registeredNames.Add(finalName);
+                }
+
+                this.statuses.Add(new McpServerStatus(name, transportKind, true, registeredNames));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                var message = ex is OperationCanceledException
+                    ? $"Таймаут подключения ({cfg.TimeoutSeconds}с)."
+                    : ex.Message;
+                this.statuses.Add(new McpServerStatus(name, transportKind, false, [], message));
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        await this.DisposeClientsAsync();
+        this.tools.Clear();
+    }
+
+    private async Task DisposeClientsAsync()
+    {
+        foreach (var client in this.clients)
+        {
+            try
+            {
+                await client.DisposeAsync();
+            }
+            catch
+            {
+                // Игнорируем ошибки закрытия дочерних MCP-процессов при выходе.
+            }
+        }
+
+        this.clients.Clear();
+    }
+
+    private static string? DetermineTransport(McpServerSettings cfg)
+    {
+        if (!string.IsNullOrWhiteSpace(cfg.Transport))
+        {
+            var t = cfg.Transport.Trim().ToLowerInvariant();
+            if (t is "stdio" && !string.IsNullOrWhiteSpace(cfg.Command))
+            {
+                return "stdio";
+            }
+
+            if (t is "http" or "sse" or "streamable-http" && !string.IsNullOrWhiteSpace(cfg.Url))
+            {
+                return "http";
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(cfg.Command))
+        {
+            return "stdio";
+        }
+
+        if (!string.IsNullOrWhiteSpace(cfg.Url))
+        {
+            return "http";
+        }
+
+        return null;
+    }
+
+    private static string SanitizePrefix(string serverName)
+    {
+        var chars = serverName.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_').ToArray();
+        return new string(chars);
+    }
+
+    private static void MergeJsonFile(Dictionary<string, McpServerSettings> target, string filePath)
+    {
+        if (!File.Exists(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(filePath));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            JsonElement serversElement;
+            if (!doc.RootElement.TryGetProperty("mcpServers", out serversElement)
+                && !doc.RootElement.TryGetProperty("McpServers", out serversElement))
+            {
+                return;
+            }
+
+            if (serversElement.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            foreach (var prop in serversElement.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var cfg = new McpServerSettings();
+                foreach (var field in prop.Value.EnumerateObject())
+                {
+                    if (field.Name.Equals("command", StringComparison.OrdinalIgnoreCase) && field.Value.ValueKind == JsonValueKind.String)
+                    {
+                        cfg.Command = field.Value.GetString();
+                    }
+                    else if (field.Name.Equals("args", StringComparison.OrdinalIgnoreCase) && field.Value.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in field.Value.EnumerateArray())
+                        {
+                            if (item.ValueKind == JsonValueKind.String && item.GetString() is { } s)
+                            {
+                                cfg.Args.Add(s);
+                            }
+                        }
+                    }
+                    else if (field.Name.Equals("env", StringComparison.OrdinalIgnoreCase) && field.Value.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var envItem in field.Value.EnumerateObject())
+                        {
+                            cfg.Env[envItem.Name] = envItem.Value.ValueKind == JsonValueKind.String
+                                ? envItem.Value.GetString()
+                                : envItem.Value.ToString();
+                        }
+                    }
+                    else if ((field.Name.Equals("cwd", StringComparison.OrdinalIgnoreCase)
+                              || field.Name.Equals("workingDirectory", StringComparison.OrdinalIgnoreCase))
+                             && field.Value.ValueKind == JsonValueKind.String)
+                    {
+                        cfg.WorkingDirectory = field.Value.GetString();
+                    }
+                    else if ((field.Name.Equals("url", StringComparison.OrdinalIgnoreCase)
+                              || field.Name.Equals("serverUrl", StringComparison.OrdinalIgnoreCase))
+                             && field.Value.ValueKind == JsonValueKind.String)
+                    {
+                        cfg.Url = field.Value.GetString();
+                    }
+                    else if (field.Name.Equals("headers", StringComparison.OrdinalIgnoreCase) && field.Value.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var h in field.Value.EnumerateObject())
+                        {
+                            if (h.Value.ValueKind == JsonValueKind.String && h.Value.GetString() is { } hv)
+                            {
+                                cfg.Headers[h.Name] = hv;
+                            }
+                        }
+                    }
+                    else if ((field.Name.Equals("transport", StringComparison.OrdinalIgnoreCase)
+                              || field.Name.Equals("type", StringComparison.OrdinalIgnoreCase))
+                             && field.Value.ValueKind == JsonValueKind.String)
+                    {
+                        cfg.Transport = field.Value.GetString();
+                    }
+                    else if (field.Name.Equals("disabled", StringComparison.OrdinalIgnoreCase) && field.Value.ValueKind == JsonValueKind.True)
+                    {
+                        cfg.Enabled = false;
+                    }
+                    else if (field.Name.Equals("enabled", StringComparison.OrdinalIgnoreCase) && field.Value.ValueKind == JsonValueKind.False)
+                    {
+                        cfg.Enabled = false;
+                    }
+                    else if (field.Name.Equals("timeoutSeconds", StringComparison.OrdinalIgnoreCase) && field.Value.TryGetInt32(out var timeout))
+                    {
+                        cfg.TimeoutSeconds = timeout;
+                    }
+                }
+
+                target[prop.Name] = cfg;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Битый или недоступный .mcp.json не роняет приложение.
+        }
+    }
+}

@@ -43,7 +43,32 @@ public sealed class AgentOptions
 
     /// <summary>Параметры запроса (модель, температура и т. п.). Средство оболочки агент добавляет сам.</summary>
     public ChatOptions? ChatOptions { get; init; }
+
+    /// <summary>Дополнительные инструменты (например, MCP-инструменты и загрузка скиллов).</summary>
+    public IReadOnlyList<AIFunction>? AdditionalTools { get; init; }
+
+    /// <summary>Дополнение к системному промпту (например, каталог доступных скиллов).</summary>
+    public string? AdditionalSystemPrompt { get; init; }
 }
+
+/// <summary>Снимок статистики использования токенов и стоимости текущей сессии.</summary>
+/// <param name="Turn">Номер последнего завершённого хода.</param>
+/// <param name="ContextTokens">Размер контекста на последнем ходе (входные токены).</param>
+/// <param name="ContextWindow">Окно контекста модели, если задано.</param>
+/// <param name="InputTokens">Суммарные входные токены за сессию.</param>
+/// <param name="CachedTokens">Суммарные кэшированные входные токены за сессию.</param>
+/// <param name="OutputTokens">Суммарные выходные токены за сессию.</param>
+/// <param name="Cost">Суммарная стоимость, если заданы цены модели.</param>
+/// <param name="Elapsed">Суммарное время работы агента в сессии.</param>
+public sealed record UsageSnapshot(
+    int Turn,
+    long ContextTokens,
+    int? ContextWindow,
+    long InputTokens,
+    long CachedTokens,
+    long OutputTokens,
+    decimal? Cost,
+    TimeSpan Elapsed);
 
 /// <summary>Событие хода, которое агент сообщает наружу.</summary>
 public abstract record AgentEvent;
@@ -51,17 +76,26 @@ public abstract record AgentEvent;
 /// <summary>Текст модели (ответ или пояснение перед вызовом средства).</summary>
 public sealed record ModelTextEvent(string Text) : AgentEvent;
 
+/// <summary>Рассуждения (thinking / reasoning) модели перед ответом или вызовом инструмента.</summary>
+public sealed record ModelThinkingEvent(string Text) : AgentEvent;
+
 /// <summary>Модель вызвала команду.</summary>
 public sealed record CommandStartedEvent(string Command, string? Description, int TimeoutSeconds) : AgentEvent;
 
 /// <summary>Команда завершилась; <paramref name="ModelText"/> — то, что увидит модель.</summary>
 public sealed record CommandFinishedEvent(string Command, ShellResult? Result, string ModelText) : AgentEvent;
 
+/// <summary>Модель вызвала дополнительный инструмент (MCP или скилл).</summary>
+public sealed record ToolStartedEvent(string ToolName, string? ArgumentsSummary) : AgentEvent;
+
+/// <summary>Дополнительный инструмент завершился; <paramref name="ModelText"/> — то, что увидит модель.</summary>
+public sealed record ToolFinishedEvent(string ToolName, string ModelText, TimeSpan Duration, bool IsError) : AgentEvent;
+
 /// <summary>Агент подхватил файл контекста, изменённый моделью или человеком.</summary>
 public sealed record ContextEditedEvent(int MessagesBefore, int MessagesAfter) : AgentEvent;
 
-/// <summary>Строка счётчика, дописанная после хода.</summary>
-public sealed record MeterEvent(string Line) : AgentEvent;
+/// <summary>Строка счётчика, дописанная после хода, со структурированной статистикой токенов.</summary>
+public sealed record MeterEvent(string Line, UsageSnapshot? Usage = null) : AgentEvent;
 
 /// <summary>
 /// Цикл агента: отправить разговор модели, выполнить её команды, дописать результаты и повторять, пока модель не
@@ -75,11 +109,14 @@ public sealed class Agent
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private readonly IChatClient client;
+    private IChatClient client;
     private readonly AgentOptions options;
     private readonly string systemPrompt;
     private readonly ChatOptions chatOptions;
+    private readonly Dictionary<string, AIFunction> additionalTools = new(StringComparer.Ordinal);
     private readonly Stopwatch clock = new();
+    private int? contextWindow;
+    private ModelPricing? pricing;
     private List<ChatMessage> messages = [];
     private string savedHash = string.Empty;
     private int savedCount;
@@ -95,6 +132,8 @@ public sealed class Agent
     {
         this.client = client;
         this.options = options;
+        this.contextWindow = options.ContextWindow;
+        this.pricing = options.Pricing;
         this.Shell = options.Shell ?? Shell.Detect();
         // В контексте — вывод команд, а в нём могут оказаться секреты: на Unix каталог сессии доступен только владельцу.
         if (OperatingSystem.IsWindows())
@@ -112,10 +151,13 @@ public sealed class Agent
             ?? throw new InvalidOperationException("В сборке нет ресурса prompt.md."))
         using (var reader = new StreamReader(stream, Encoding.UTF8))
         {
-            this.systemPrompt = reader.ReadToEnd()
+            var basePrompt = reader.ReadToEnd()
                 .Replace("{tool_name}", this.Shell.Name)
                 .Replace("{transcript_path}", this.ContextPath)
                 .Replace("{image_part}", """{"$type": "data", "uri": "data:image/png;base64,..."}""");
+            this.systemPrompt = string.IsNullOrWhiteSpace(options.AdditionalSystemPrompt)
+                ? basePrompt
+                : basePrompt.TrimEnd() + "\n\n" + options.AdditionalSystemPrompt.Trim();
         }
 
         var how = this.Shell.Name == "bash"
@@ -155,7 +197,19 @@ public sealed class Agent
             schema);
 
         this.chatOptions = options.ChatOptions?.Clone() ?? new ChatOptions();
-        this.chatOptions.Tools = [tool];
+        var tools = new List<AITool> { tool };
+        if (options.AdditionalTools is { Count: > 0 })
+        {
+            foreach (var extra in options.AdditionalTools)
+            {
+                if (extra.Name != this.Shell.Name && this.additionalTools.TryAdd(extra.Name, extra))
+                {
+                    tools.Add(extra);
+                }
+            }
+        }
+
+        this.chatOptions.Tools = tools;
     }
 
     /// <summary>Событие хода: текст модели, команда, её вывод, строка счётчика.</summary>
@@ -172,6 +226,33 @@ public sealed class Agent
 
     /// <summary>Разговор в памяти (без системного промпта).</summary>
     public IReadOnlyList<ChatMessage> Messages => this.messages;
+
+    /// <summary>Текущая статистика использования токенов и стоимости сессии.</summary>
+    public UsageSnapshot Usage => new(
+        this.turn,
+        this.lastContextTokens,
+        this.contextWindow,
+        this.inputTokens,
+        this.cachedTokens,
+        this.outputTokens,
+        this.pricing is null ? null : this.cost,
+        this.clock.Elapsed);
+
+    /// <summary>Переключает модель и её лимиты на лету, сохраняя историю разговора и счётчики.</summary>
+    public void SwitchClient(
+        IChatClient newClient,
+        int? contextWindow = null,
+        int? maxOutputTokens = null,
+        ModelPricing? pricing = null)
+    {
+        this.client = newClient;
+        this.contextWindow = contextWindow;
+        this.chatOptions.MaxOutputTokens = maxOutputTokens;
+        this.pricing = pricing;
+    }
+
+    /// <summary>Включает или отключает режим рассуждений (thinking / reasoning) для следующих запросов.</summary>
+    public void SetReasoning(ReasoningOptions? reasoning) => this.chatOptions.Reasoning = reasoning;
 
     /// <summary>
     /// Выполняет задачу: дописывает её в разговор и крутит ходы, пока модель не ответит без вызова средства.
@@ -269,7 +350,7 @@ public sealed class Agent
                     this.inputTokens += input;
                     this.cachedTokens += cached;
                     this.outputTokens += output;
-                    if (this.options.Pricing is { } price)
+                    if (this.pricing is { } price)
                     {
                         this.cost += ((input - cached) * price.InputPerMillion
                                       + cached * (price.CachedInputPerMillion ?? price.InputPerMillion)
@@ -278,7 +359,59 @@ public sealed class Agent
                 }
 
                 this.messages.AddRange(response.Messages);
+                var thinkingParts = response.Messages
+                    .SelectMany(m => m.Contents)
+                    .OfType<TextReasoningContent>()
+                    .Select(c => c.Text)
+                    .Where(t => !string.IsNullOrWhiteSpace(t))
+                    .ToList();
+
                 var reply = response.Text;
+                // Локальные модели (например, Qwen через llama.cpp/vLLM) часто отдают рассуждения в тегах <think>...</think>.
+                if (!string.IsNullOrWhiteSpace(reply) && reply.Contains("<think>", StringComparison.OrdinalIgnoreCase))
+                {
+                    var cleaned = new StringBuilder(reply.Length);
+                    var pos = 0;
+                    while (pos < reply.Length)
+                    {
+                        var open = reply.IndexOf("<think>", pos, StringComparison.OrdinalIgnoreCase);
+                        if (open < 0)
+                        {
+                            cleaned.Append(reply, pos, reply.Length - pos);
+                            break;
+                        }
+
+                        cleaned.Append(reply, pos, open - pos);
+                        var contentStart = open + "<think>".Length;
+                        var close = reply.IndexOf("</think>", contentStart, StringComparison.OrdinalIgnoreCase);
+                        if (close < 0)
+                        {
+                            var rest = reply[contentStart..].Trim();
+                            if (rest.Length > 0)
+                            {
+                                thinkingParts.Add(rest);
+                            }
+
+                            break;
+                        }
+
+                        var block = reply[contentStart..close].Trim();
+                        if (block.Length > 0)
+                        {
+                            thinkingParts.Add(block);
+                        }
+
+                        pos = close + "</think>".Length;
+                    }
+
+                    reply = cleaned.ToString().Trim();
+                }
+
+                if (thinkingParts.Count > 0)
+                {
+                    this.Event?.Invoke(new ModelThinkingEvent(string.Join("\n\n", thinkingParts)));
+                }
+
                 if (!string.IsNullOrWhiteSpace(reply))
                 {
                     this.Event?.Invoke(new ModelTextEvent(reply));
@@ -288,6 +421,59 @@ public sealed class Agent
                 while (pending.Count > 0)
                 {
                     var call = pending[0];
+                    if (call.Name != this.Shell.Name && this.additionalTools.TryGetValue(call.Name, out var extraTool))
+                    {
+                        var argsSummary = call.Arguments is { Count: > 0 }
+                            ? JsonSerializer.Serialize(call.Arguments, JsonOptions).ReplaceLineEndings(" ")
+                            : null;
+                        if (argsSummary is { Length: > 160 })
+                        {
+                            argsSummary = argsSummary[..160] + "…";
+                        }
+
+                        this.Event?.Invoke(new ToolStartedEvent(call.Name, argsSummary));
+                        var toolWatch = Stopwatch.StartNew();
+                        var isError = false;
+                        string toolText;
+                        try
+                        {
+                            var rawResult = await extraTool.InvokeAsync(
+                                new AIFunctionArguments(call.Arguments), cancellationToken);
+                            toolText = rawResult switch
+                            {
+                                null => string.Empty,
+                                string s => s,
+                                JsonElement je when je.ValueKind == JsonValueKind.String => je.GetString() ?? string.Empty,
+                                JsonElement je => je.GetRawText(),
+                                _ => JsonSerializer.Serialize(rawResult, JsonOptions),
+                            };
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            throw;
+                        }
+                        catch (Exception ex)
+                        {
+                            isError = true;
+                            toolText = $"[tool {call.Name} error] {ex.Message}";
+                        }
+
+                        toolWatch.Stop();
+                        var toolLimit = this.options.ToolOutputMaxChars;
+                        if (toolLimit > 0 && toolText.Length > toolLimit)
+                        {
+                            var head = toolLimit / 2;
+                            toolText = toolText[..head]
+                                       + $"\n…[{toolText.Length - toolLimit} chars truncated]…\n"
+                                       + toolText[^(toolLimit - head)..];
+                        }
+
+                        this.messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, toolText)]));
+                        pending.RemoveAt(0);
+                        this.Event?.Invoke(new ToolFinishedEvent(call.Name, toolText, toolWatch.Elapsed, isError));
+                        continue;
+                    }
+
                     var args = call.Arguments ?? new Dictionary<string, object?>();
                     var command = args.TryGetValue("command", out var c) && c is not null
                         ? Convert.ToString(c, CultureInfo.InvariantCulture) ?? string.Empty
@@ -299,7 +485,9 @@ public sealed class Agent
                     string? error = null;
                     if (call.Name != this.Shell.Name)
                     {
-                        error = $"unknown tool {call.Name}; the only tool is {this.Shell.Name}";
+                        error = this.additionalTools.Count == 0
+                            ? $"unknown tool {call.Name}; the only tool is {this.Shell.Name}"
+                            : $"unknown tool {call.Name}; available tools: {string.Join(", ", new[] { this.Shell.Name }.Concat(this.additionalTools.Keys))}";
                     }
                     else if (string.IsNullOrWhiteSpace(command))
                     {
@@ -353,15 +541,16 @@ public sealed class Agent
 
                 // Модель могла поправить файл контекста своей командой в этом ходе — её версия идёт дальше.
                 LoadIfEdited();
+                var snapshot = this.Usage;
                 var context = this.lastContextTokens.ToString("N0", CultureInfo.InvariantCulture)
-                              + (this.options.ContextWindow is { } window
+                              + (this.contextWindow is { } window
                                   ? " / " + window.ToString("N0", CultureInfo.InvariantCulture)
                                   : string.Empty);
                 var line = $"[harness] turn {this.turn} | context {context} tokens"
                            + $" | total in {this.inputTokens.ToString("N0", CultureInfo.InvariantCulture)}"
                            + $" (cached {this.cachedTokens.ToString("N0", CultureInfo.InvariantCulture)})"
                            + $" out {this.outputTokens.ToString("N0", CultureInfo.InvariantCulture)}"
-                           + (this.options.Pricing is null
+                           + (this.pricing is null
                                ? string.Empty
                                : $" | ${this.cost.ToString("0.00", CultureInfo.InvariantCulture)}")
                            + $" | {(this.clock.Elapsed.TotalMinutes).ToString("0.0", CultureInfo.InvariantCulture)} min elapsed";
@@ -369,7 +558,7 @@ public sealed class Agent
                 this.messages.Add(new ChatMessage(ChatRole.User, string.Join("\n", notes)));
                 notes.Clear();
                 Save();
-                this.Event?.Invoke(new MeterEvent(line));
+                this.Event?.Invoke(new MeterEvent(line, snapshot));
 
                 var hasCalls = response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Any();
                 // Ответ, обрезанный по лимиту вывода, — не решение модели остановиться: она получает ещё ход.
