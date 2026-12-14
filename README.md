@@ -243,10 +243,15 @@ dotnet run --project src/Freehand.Agents.Host -- --provider anthropic -p "Выв
 `FREEHAND_*` → параметры `--provider`, `-m`, `--base-url`, `--context-window`.
 
 - `FREEHAND_PROVIDER`, `FREEHAND_MODEL` — подключение и модель;
-- `FREEHAND_APIKEY` (или `FREEHAND_API_KEY`), `FREEHAND_BASE_URL` — ключ и endpoint выбранного подключения, какое бы
-  оно ни было;
+- `FREEHAND_BASE_URL` — endpoint вместо адреса выбранного подключения;
+- `FREEHAND_APIKEY` (или `FREEHAND_API_KEY`) — ключ для облачного подключения (без своего `BaseUrl`) или для адреса из
+  `FREEHAND_BASE_URL` / `--base-url`;
 - `FREEHAND_Providers__<имя>__ApiKey` — ключ конкретного подключения;
-- `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` — только для подключения типа `OpenAI` без своего `BaseUrl`.
+- `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` — только для подключения типа `OpenAI` без своего `BaseUrl`
+  (ключ и адрес — только если у него нет своего `ApiKey`).
+
+Ключ не уходит туда, для чего его не задавали: при `--base-url` или `FREEHAND_BASE_URL` ключ из файла не
+отправляется, а подключение со своим `BaseUrl` получает только свой `ApiKey`.
 
 Если `--provider` задан без `-m`, а модель из файла к этому подключению не относится, берётся первая из его списка.
 Настройки читаются при каждом запуске. Разговор из `--session` продолжается и у другого провайдера, но это не

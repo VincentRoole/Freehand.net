@@ -70,7 +70,7 @@ public sealed class SettingsTests : IDisposable
         var selection = this.Load(new() { ["Model"] = "arg-model" }, environment).Resolve();
 
         Assert.Equal("local-ai", selection.Name);                                    // пустая переменная не затирает файл
-        Assert.Equal("local-key", selection.Connection.ApiKey);                      // Local перекрывает appsettings.json
+        Assert.Equal("no-key", selection.Connection.ApiKey);                         // ключ подключения — не на чужой адрес
         Assert.Equal("http://env.example/", selection.Connection.BaseUrl!.ToString()); // окружение перекрывает Local
         Assert.Equal("arg-model", selection.Connection.Model);                       // аргумент перекрывает всё
         Assert.False(selection.ModelListed);
@@ -78,14 +78,38 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("FREEHAND_APIKEY")]
-    [InlineData("FREEHAND_API_KEY")]
-    [InlineData("FREEHAND_Providers__local-ai__ApiKey")]
-    public void Load_ApiKeyFromEnvironment(string name)
+    [InlineData("openai", "FREEHAND_APIKEY", "env-key")]
+    [InlineData("openai", "FREEHAND_API_KEY", "env-key")]
+    [InlineData("local-ai", "FREEHAND_Providers__local-ai__ApiKey", "env-key")]
+    [InlineData("local-ai", "FREEHAND_APIKEY", "no-key")]   // общий ключ не уходит на свой endpoint подключения
+    public void Load_ApiKeyFromEnvironment(string provider, string variable, string expected)
     {
-        var selection = this.Load(environment: new() { [name] = "env-key" }).Resolve();
+        var selection = this.Load(new() { ["Provider"] = provider }, new() { [variable] = "env-key" }).Resolve();
 
-        Assert.Equal("env-key", selection.Connection.ApiKey);
+        Assert.Equal(expected, selection.Connection.ApiKey);
+    }
+
+    [Theory]
+    [InlineData(null, "no-key")]        // ключ из файла не уходит на перекрытый адрес
+    [InlineData("env-key", "env-key")]  // ключ и адрес, заданные извне, — пара
+    public void Resolve_OverriddenBaseUrl_GetsOnlyExternalKey(string? externalKey, string expected)
+    {
+        var environment = new Hashtable { ["FREEHAND_BASE_URL"] = "http://other.example", ["FREEHAND_APIKEY"] = externalKey };
+
+        var selection = this.Load(new() { ["Provider"] = "openai" }, environment).Resolve();
+
+        Assert.Equal(expected, selection.Connection.ApiKey);
+    }
+
+    [Fact]
+    public void Load_OpenAIBaseUrl_IsNotAppliedToConnectionWithItsOwnKey()
+    {
+        var environment = new Hashtable { ["OPENAI_BASE_URL"] = "http://other.example" };
+
+        var selection = this.Load(new() { ["Provider"] = "openai" }, environment).Resolve();
+
+        Assert.Equal("file-key", selection.Connection.ApiKey);
+        Assert.Null(selection.Connection.BaseUrl);
     }
 
     [Theory]
