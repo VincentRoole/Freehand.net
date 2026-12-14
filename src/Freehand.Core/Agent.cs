@@ -96,7 +96,16 @@ public sealed class Agent
         this.client = client;
         this.options = options;
         this.Shell = options.Shell ?? Shell.Detect();
-        Directory.CreateDirectory(options.SessionDirectory);
+        // В контексте — вывод команд, а в нём могут оказаться секреты: на Unix каталог сессии доступен только владельцу.
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(options.SessionDirectory);
+        }
+        else
+        {
+            Directory.CreateDirectory(
+                options.SessionDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
         this.ContextPath = Path.GetFullPath(Path.Combine(options.SessionDirectory, "context.json"));
 
         using (var stream = typeof(Agent).Assembly.GetManifestResourceStream("Freehand.Core.prompt.md")
@@ -238,6 +247,7 @@ public sealed class Agent
         }
 
         this.messages.Add(new ChatMessage(ChatRole.User, task));
+        Save();   // файл с самого начала совпадает с тем, что видит модель: её правка в первом ходе не потеряет задачу
         var pending = new List<FunctionCallContent>();
         try
         {

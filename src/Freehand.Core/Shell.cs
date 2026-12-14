@@ -101,7 +101,16 @@ public sealed partial class Shell
             ? command.ReplaceLineEndings("\n")
             : "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$OutputEncoding = [System.Text.Encoding]::UTF8\n$PSStyle.OutputRendering = 'PlainText'\n"
               + command + "\nexit $LASTEXITCODE\n";
-        await File.WriteAllTextAsync(script, body, new UTF8Encoding(false), cancellationToken);
+        var create = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            create.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;   // текст команды — только владельцу
+        }
+
+        await using (var writer = new StreamWriter(script, new UTF8Encoding(false), create))
+        {
+            await writer.WriteAsync(body.AsMemory(), cancellationToken);
+        }
 
         var info = new ProcessStartInfo(this.ExecutablePath)
         {

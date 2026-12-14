@@ -3,4 +3,7 @@
     <Project Path="src/Freehand.Cli/Freehand.Cli.csproj" />
     <Project Path="src/Freehand.Core/Freehand.Core.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Freehand.Tests/Freehand.Tests.csproj" />
+  </Folder>
 </Solution>

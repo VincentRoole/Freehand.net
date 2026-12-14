@@ -39,6 +39,7 @@
 
 - `src/Freehand.Core/` — библиотека: `Agent` (цикл, файл контекста, счётчик, события), `Shell` (средство оболочки).
 - `src/Freehand.Cli/` — программа `freehand`.
+- `tests/Freehand.Tests/` — модульные тесты ядра.
 
 ## Запуск
 
@@ -69,6 +70,16 @@ dotnet run --project src/Freehand.Cli -- --base-url http://localhost:11434/v1 -m
 Стоимость в строке счётчика появляется, если задать цены за миллион токенов:
 `--price-in 1.25 --price-out 10 --price-cached 0.125`. Сессии по умолчанию лежат в `~/.freehand/sessions/`;
 `--session <каталог>` с существующим `context.json` продолжает разговор. Все параметры: `freehand --help`.
+
+## Тесты
+
+`tests/Freehand.Tests/` — xUnit v3 на Microsoft.Testing.Platform (включено в `global.json`). Модель в тестах —
+подставной `IChatClient`, без сети и ключей; команды выполняет настоящая оболочка (тесты bash пропускаются, если
+bash не найден, тесты pwsh — если нет pwsh).
+
+```powershell
+dotnet test --solution Freehand.slnx
+```
 
 ## Использование ядра
 
