@@ -5,6 +5,7 @@ using Freehand.Agents;
 using Freehand.Agents.Host;
 using Freehand.Core;
 using Microsoft.Agents.AI;
+using Microsoft.Agents.AI.Hyperlight;
 using Microsoft.Extensions.AI;
 using Serilog;
 using Serilog.Events;
@@ -49,6 +50,12 @@ internal class Program
           --thinking <уровень>  рассуждения модели (off, low, medium, high, extrahigh)
           --plain, --no-tui     простой линейный режим ввода без TUI OpenCode
           --no-mcp              запуск без подключения MCP-серверов
+          --harness             режим Microsoft.Agents.AI.Harness (компакция, файловый доступ, подтверждения)
+          --hyperlight          включить микро-ВМ песочницу Microsoft.Agents.AI.Hyperlight (execute_code)
+          --hyperlight-backend  гостевой бэкенд Hyperlight: python (по умолчанию), js, wasm
+          --hyperlight-module   путь к .wasm/.aot модулю для --hyperlight-backend wasm
+          --mcp-skills          загружать удалённые скиллы (SEP-2640) с подключённых MCP-серверов в режиме --harness
+          --auto-approve        автоматически одобрять вызовы инструментов в режиме --harness
       -h, --help                эта справка
 
     Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (имя подключения), Model и
@@ -62,8 +69,9 @@ internal class Program
     """;
 
         string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null, thinking = null;
+        string? hyperlightBackend = null, hyperlightModule = null;
         int? timeout = null, contextWindow = null;
-        bool plain = false, noMcp = false;
+        bool plain = false, noMcp = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false;
         string? current = null, currentValue = null;
         try
         {
@@ -88,6 +96,30 @@ internal class Program
                     continue;
                 }
 
+                if (name is "--harness")
+                {
+                    useHarness = true;
+                    continue;
+                }
+
+                if (name is "--hyperlight")
+                {
+                    useHyperlight = true;
+                    continue;
+                }
+
+                if (name is "--mcp-skills")
+                {
+                    useMcpSkills = true;
+                    continue;
+                }
+
+                if (name is "--auto-approve")
+                {
+                    autoApprove = true;
+                    continue;
+                }
+
                 if (i + 1 >= args.Length)
                 {
                     throw new ArgumentException($"после {name} нужно значение");
@@ -106,6 +138,8 @@ internal class Program
                     case "--timeout": timeout = int.Parse(value, CultureInfo.InvariantCulture); break;
                     case "--context-window": contextWindow = int.Parse(value, CultureInfo.InvariantCulture); break;
                     case "--thinking": thinking = value; break;
+                    case "--hyperlight-backend": hyperlightBackend = value; break;
+                    case "--hyperlight-module": hyperlightModule = value; break;
                     default: throw new ArgumentException($"неизвестный параметр {name}");
                 }
             }
@@ -163,6 +197,36 @@ internal class Program
             arguments["ReasoningEffort"] = thinking;
         }
 
+        if (useHarness)
+        {
+            arguments["Harness:Enabled"] = "true";
+        }
+
+        if (useHyperlight)
+        {
+            arguments["Hyperlight:Enabled"] = "true";
+        }
+
+        if (hyperlightBackend is not null)
+        {
+            arguments["Hyperlight:Backend"] = hyperlightBackend;
+        }
+
+        if (hyperlightModule is not null)
+        {
+            arguments["Hyperlight:ModulePath"] = hyperlightModule;
+        }
+
+        if (autoApprove)
+        {
+            arguments["Harness:AutoApproveAllTools"] = "true";
+        }
+
+        if (useMcpSkills)
+        {
+            arguments["Harness:EnableMcpSkills"] = "true";
+        }
+
         var useTui = prompt is null && !plain && !Console.IsInputRedirected && !Console.IsOutputRedirected;
 
         FreehandSettings settings;
@@ -204,40 +268,103 @@ internal class Program
         var workingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory);
         var commandTimeout = timeout ?? 120;
 
-        // Скиллы (SKILL.md) и MCP-серверы
+        // Скиллы (SKILL.md + индекс index.json) и MCP-серверы
         var skills = SkillRegistry.Discover(workingDirectory, home, settings.SkillDirectories);
         var skillPrompt = skills.BuildSystemPromptSection();
-        var skillTool = skills.Skills.Count > 0 ? skills.CreateLoadTool() : null;
+        var skillTools = skills.CreateTools();
 
         var mcpConfigs = noMcp
             ? new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase)
             : McpManager.LoadConfigurations(settings.McpServers, workingDirectory, home);
-        await using var mcp = new McpManager(mcpConfigs, workingDirectory);
-        if (!noMcp && mcpConfigs.Count > 0)
+        await using var mcp = new McpManager(mcpConfigs, workingDirectory, noMcp ? null : settings.McpProviders);
+        if (!noMcp && (mcpConfigs.Count > 0 || settings.McpProviders.Count > 0))
         {
             await mcp.ConnectAllAsync(
-                new HashSet<string>(["bash", "pwsh", "load_skill"], StringComparer.OrdinalIgnoreCase));
+                new HashSet<string>(["bash", "pwsh", "load_skill", "search_skills", "save_skill"], StringComparer.OrdinalIgnoreCase));
+        }
+
+        FreehandHyperlightOptions? hyperlightOptions = null;
+        HyperlightExecuteCodeFunction? standaloneHyperlight = null;
+        if (settings.Hyperlight.Enabled)
+        {
+            try
+            {
+                var sandboxTools = settings.Hyperlight.ExposeMcpToolsInSandbox && mcp.Tools.Count > 0
+                    ? mcp.Tools
+                    : null;
+                hyperlightOptions = settings.Hyperlight.ToFreehandOptions(sandboxTools);
+                if (!settings.Harness.Enabled)
+                {
+                    standaloneHyperlight = new HyperlightExecuteCodeFunction(hyperlightOptions.ToProviderOptions(workingDirectory));
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"freehand-agents: ошибка инициализации Hyperlight: {ex.Message}");
+                return 2;
+            }
+        }
+
+        using var standaloneHyperlightScope = standaloneHyperlight;
+
+        var combinedSystemPrompt = skillPrompt;
+        if (standaloneHyperlight is not null)
+        {
+            var codeActPrompt = standaloneHyperlight.BuildInstructions(
+                toolsVisibleToModel: !settings.Hyperlight.ExposeMcpToolsInSandbox);
+            combinedSystemPrompt = string.IsNullOrWhiteSpace(combinedSystemPrompt)
+                ? codeActPrompt
+                : combinedSystemPrompt.TrimEnd() + "\n\n" + codeActPrompt;
         }
 
         IReadOnlyList<AIFunction> BuildAdditionalTools()
         {
-            var list = new List<AIFunction>();
-            if (skillTool is not null)
+            var list = new List<AIFunction>(skillTools);
+
+            if (standaloneHyperlight is not null)
             {
-                list.Add(skillTool);
+                list.Add(standaloneHyperlight);
             }
 
-            list.AddRange(mcp.Tools);
+            if (!(settings.Hyperlight.Enabled && settings.Hyperlight.ExposeMcpToolsInSandbox))
+            {
+                list.AddRange(mcp.Tools);
+            }
+
             return list;
         }
 
         var journal = new Journal(log, selection.Connection.ApiKey);
-        var freehandAgent = new FreehandAgent(
-            selection.Provider.CreateChatClient(selection.Connection),
-            Path.Combine(home, "sessions"),
-            directory => selection.CreateAgentOptions(
-                directory, workingDirectory, commandTimeout, BuildAdditionalTools(), skillPrompt));
-        AIAgent agent = freehandAgent;
+        foreach (var provider in settings.McpProviders.Values)
+        {
+            journal.AddSecret(provider.ApiKey);
+        }
+        FreehandHarnessAgent? harnessAgent = null;
+        AIAgent agent;
+        if (settings.Harness.Enabled)
+        {
+            harnessAgent = new FreehandHarnessAgent(
+                selection.Provider.CreateChatClient(selection.Connection),
+                selection.CreateHarnessOptions(
+                    workingDirectory,
+                    settings.Harness,
+                    hyperlightOptions,
+                    BuildAdditionalTools(),
+                    skillPrompt,
+                    autoApproveOverride: prompt is not null && settings.Harness.AutoApproveAllTools ? true : null,
+                    mcpSkillClients: mcp.Clients));
+            agent = harnessAgent;
+        }
+        else
+        {
+            agent = new FreehandAgent(
+                selection.Provider.CreateChatClient(selection.Connection),
+                Path.Combine(home, "sessions"),
+                directory => selection.CreateAgentOptions(
+                    directory, workingDirectory, commandTimeout, BuildAdditionalTools(), combinedSystemPrompt));
+        }
+
+        using var harnessAgentScope = harnessAgent;
 
         AgentSession session;
         try
@@ -252,12 +379,15 @@ internal class Program
             return 2;
         }
 
+        var sessionInfo = session is FreehandSession fs ? fs.Directory : "HarnessAgent";
+        var hyperlightInfo = settings.Hyperlight.Enabled ? $", Hyperlight ({settings.Hyperlight.Backend})" : string.Empty;
         journal.Write(LogEventLevel.Information,
-            $"freehand-agents: подключение {selection.Name} ({selection.Provider.Name}), модель {selection.Connection.Model}, "
+            $"freehand-agents: режим {(settings.Harness.Enabled ? "Harness" : "Freehand")}{hyperlightInfo}, "
+            + $"подключение {selection.Name} ({selection.Provider.Name}), модель {selection.Connection.Model}, "
             + $"лимит контекста {selection.ContextLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
-            + $"сессия {((FreehandSession)session).Directory}");
+            + $"сессия {sessionInfo}");
         if (!selection.ModelListed)
         {
             journal.Write(LogEventLevel.Warning,
@@ -270,8 +400,8 @@ internal class Program
             var tui = new OpenCodeConsole(
                 settings,
                 selection,
-                freehandAgent,
-                (FreehandSession)session,
+                agent,
+                session,
                 journal,
                 mcp,
                 skills,
@@ -279,7 +409,7 @@ internal class Program
                 commandTimeout,
                 sessionFile,
                 BuildAdditionalTools,
-                skillPrompt);
+                combinedSystemPrompt);
             Console.CancelKeyPress += (_, e) =>
             {
                 e.Cancel = tui.CancelCurrent();
@@ -287,7 +417,12 @@ internal class Program
             return await tui.RunAsync();
         }
 
-        var conversation = new Conversation(agent, session, journal, sessionFile);
+        var conversation = new Conversation(
+            agent,
+            session,
+            journal,
+            sessionFile,
+            autoApproveTools: settings.Harness.AutoApproveAllTools);
         Console.CancelKeyPress += (_, e) =>
         {
             // Ctrl+C во время задачи прерывает её (и идущую команду); в ожидании ввода — завершает программу.

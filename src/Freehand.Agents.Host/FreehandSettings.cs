@@ -1,9 +1,12 @@
 using System.Collections;
+using Freehand.Agents;
 using Freehand.Anthropic;
 using Freehand.Core;
 using Freehand.OpenAI;
+using Microsoft.Agents.AI.Hyperlight;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
+using ModelContextProtocol.Client;
 
 namespace Freehand.Agents.Host;
 
@@ -68,6 +71,152 @@ public sealed class ProviderConnection
     public List<ModelSettings> Models { get; set; } = [];
 }
 
+/// <summary>Настройки встроенного MCP-провайдера в разделе <c>Freehand:McpProviders:&lt;имя&gt;</c> (например, <c>serper</c>).</summary>
+public sealed class McpProviderSettings
+{
+    /// <summary>Включён ли MCP-провайдер (по умолчанию <see langword="true"/>).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Ключ API провайдера. Храните в <c>appsettings.Local.json</c> или переменных окружения (<c>FREEHAND_McpProviders__serper__ApiKey</c>, <c>SERPER_API_KEY</c>).</summary>
+    public string ApiKey { get; set; } = string.Empty;
+
+    /// <summary>Опциональный переопределённый URL API (пусто — адрес по умолчанию провайдера).</summary>
+    public string? BaseUrl { get; set; }
+}
+
+/// <summary>Настройки режима <c>Microsoft.Agents.AI.Harness</c> в разделе <c>Freehand:Harness</c>.</summary>
+public sealed class HarnessSettings
+{
+    /// <summary>Использовать ли <see cref="FreehandHarnessAgent"/> вместо классического цикла ядра.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Подключить ли <c>FileAccessProvider</c> для работы с файлами в рабочем каталоге.</summary>
+    public bool EnableFileAccess { get; set; } = true;
+
+    /// <summary>Включить ли <c>FileMemoryProvider</c>.</summary>
+    public bool EnableFileMemory { get; set; }
+
+    /// <summary>Включить ли <c>TodoProvider</c>.</summary>
+    public bool EnableTodoProvider { get; set; } = true;
+
+    /// <summary>Включить ли <c>AgentModeProvider</c>.</summary>
+    public bool EnableAgentModeProvider { get; set; }
+
+    /// <summary>Включить ли <c>HostedWebSearchTool</c>.</summary>
+    public bool EnableWebSearch { get; set; }
+
+    /// <summary>Включить ли трассировку <c>OpenTelemetryAgent</c>.</summary>
+    public bool EnableOpenTelemetry { get; set; }
+
+    /// <summary>Автоматически одобрять все инструменты без подтверждения пользователя.</summary>
+    public bool AutoApproveAllTools { get; set; }
+
+    /// <summary>Загружать ли удалённые Agent Skills (SEP-2640) с подключённых MCP-серверов через <c>Microsoft.Agents.AI.Mcp</c>.</summary>
+    public bool EnableMcpSkills { get; set; }
+
+    /// <summary>Максимальное число итераций вызова инструментов на один запрос.</summary>
+    public int MaximumIterationsPerRequest { get; set; } = 100;
+}
+
+/// <summary>Элемент монтирования файла/каталога хоста в песочницу Hyperlight.</summary>
+public sealed class HyperlightFileMountSettings
+{
+    /// <summary>Путь на хосте.</summary>
+    public string HostPath { get; set; } = string.Empty;
+
+    /// <summary>Путь внутри песочницы (например, <c>/input/data.csv</c>).</summary>
+    public string MountPath { get; set; } = string.Empty;
+}
+
+/// <summary>Разрешённый исходящий домен и HTTP-методы для песочницы Hyperlight.</summary>
+public sealed class HyperlightAllowedDomainSettings
+{
+    /// <summary>Домен или URL (например, <c>https://api.github.com</c>).</summary>
+    public string Target { get; set; } = string.Empty;
+
+    /// <summary>Разрешённые HTTP-методы (пусто — все поддерживаемые).</summary>
+    public List<string>? Methods { get; set; }
+}
+
+/// <summary>Настройки микро-ВМ песочницы <c>Microsoft.Agents.AI.Hyperlight</c> в разделе <c>Freehand:Hyperlight</c>.</summary>
+public sealed class HyperlightSettings
+{
+    /// <summary>Включить ли изолированное исполнение кода через Hyperlight (<c>execute_code</c>).</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Гостевой бэкенд: <c>python</c>, <c>js</c> (<c>javascript</c>) или <c>wasm</c>.</summary>
+    public string Backend { get; set; } = "python";
+
+    /// <summary>Путь к <c>.wasm</c>/<c>.aot</c> модулю (для <c>Backend = wasm</c>).</summary>
+    public string? ModulePath { get; set; }
+
+    /// <summary>Размер кучи гостя (например, <c>128Mi</c>).</summary>
+    public string? HeapSize { get; set; }
+
+    /// <summary>Размер стека гостя (например, <c>35Mi</c>).</summary>
+    public string? StackSize { get; set; }
+
+    /// <summary>Таймаут одного вызова <c>execute_code</c> в секундах.</summary>
+    public int? ExecutionTimeoutSeconds { get; set; }
+
+    /// <summary>Монтировать ли рабочий каталог агента как <c>/input</c>.</summary>
+    public bool MountWorkingDirectory { get; set; } = true;
+
+    /// <summary>Пробрасывать ли MCP-инструменты внутрь песочницы через <c>call_tool(...)</c> вместо прямого вызова моделью.</summary>
+    public bool ExposeMcpToolsInSandbox { get; set; }
+
+    /// <summary>Требовать ли подтверждения пользователя перед каждым вызовом <c>execute_code</c>.</summary>
+    public bool RequireApproval { get; set; }
+
+    /// <summary>Дополнительные файловые монтирования.</summary>
+    public List<HyperlightFileMountSettings> FileMounts { get; set; } = [];
+
+    /// <summary>Разрешённые исходящие домены.</summary>
+    public List<HyperlightAllowedDomainSettings> AllowedDomains { get; set; } = [];
+
+    /// <summary>Преобразует настройки конфигурации в <see cref="FreehandHyperlightOptions"/>.</summary>
+    public FreehandHyperlightOptions ToFreehandOptions(IReadOnlyList<AIFunction>? sandboxTools = null)
+    {
+        var backend = (this.Backend ?? "python").Trim().ToLowerInvariant() switch
+        {
+            "python" or "py" => HyperlightBackendKind.Python,
+            "js" or "javascript" => HyperlightBackendKind.JavaScript,
+            "wasm" or "aot" => HyperlightBackendKind.Wasm,
+            var unknown => throw new ArgumentException(
+                $"неверный бэкенд Hyperlight «{unknown}»: допустимы python, js, wasm"),
+        };
+
+        if (this.ExecutionTimeoutSeconds is <= 0)
+        {
+            throw new ArgumentException("Hyperlight:ExecutionTimeoutSeconds должен быть больше нуля");
+        }
+
+        var mounts = this.FileMounts
+            .Where(m => !string.IsNullOrWhiteSpace(m.HostPath) && !string.IsNullOrWhiteSpace(m.MountPath))
+            .Select(m => new FileMount(m.HostPath, m.MountPath))
+            .ToList();
+        var domains = this.AllowedDomains
+            .Where(d => !string.IsNullOrWhiteSpace(d.Target))
+            .Select(d => new AllowedDomain(d.Target, d.Methods is { Count: > 0 } ? d.Methods : null))
+            .ToList();
+
+        return new FreehandHyperlightOptions
+        {
+            Enabled = this.Enabled,
+            Backend = backend,
+            ModulePath = this.ModulePath,
+            HeapSize = this.HeapSize,
+            StackSize = this.StackSize,
+            ExecutionTimeout = this.ExecutionTimeoutSeconds is { } sec ? TimeSpan.FromSeconds(sec) : null,
+            MountWorkingDirectory = this.MountWorkingDirectory,
+            FileMounts = mounts.Count > 0 ? mounts : null,
+            AllowedDomains = domains.Count > 0 ? domains : null,
+            SandboxTools = sandboxTools,
+            ApprovalMode = this.RequireApproval ? CodeActApprovalMode.AlwaysRequire : CodeActApprovalMode.NeverRequire,
+        };
+    }
+}
+
 /// <summary>Выбранные подключение и модель, проверенные и готовые к работе.</summary>
 /// <param name="Name">Имя подключения в <c>Freehand:Providers</c>.</param>
 /// <param name="Provider">Сборка провайдера.</param>
@@ -102,6 +251,38 @@ public sealed record ModelSelection(
         AdditionalTools = additionalTools,
         AdditionalSystemPrompt = additionalSystemPrompt,
     };
+
+    /// <summary>Настройки <see cref="FreehandHarnessAgent"/> (<c>Microsoft.Agents.AI.Harness</c> + <c>Hyperlight</c> + <c>Mcp</c>).</summary>
+    public FreehandHarnessOptions CreateHarnessOptions(
+        string workingDirectory,
+        HarnessSettings harnessSettings,
+        FreehandHyperlightOptions? hyperlightOptions = null,
+        IReadOnlyList<AIFunction>? additionalTools = null,
+        string? instructions = null,
+        ReasoningOptions? reasoningOverride = null,
+        bool? autoApproveOverride = null,
+        IReadOnlyList<McpClient>? mcpSkillClients = null) => new()
+    {
+        WorkingDirectory = workingDirectory,
+        Instructions = instructions,
+        ContextWindow = this.ContextLimit,
+        MaxOutputTokens = this.OutputLimit,
+        Pricing = this.Pricing,
+        Reasoning = reasoningOverride ?? this.Reasoning,
+        MaximumIterationsPerRequest = harnessSettings.MaximumIterationsPerRequest > 0
+            ? harnessSettings.MaximumIterationsPerRequest
+            : null,
+        EnableFileAccess = harnessSettings.EnableFileAccess,
+        EnableFileMemory = harnessSettings.EnableFileMemory,
+        EnableTodoProvider = harnessSettings.EnableTodoProvider,
+        EnableAgentModeProvider = harnessSettings.EnableAgentModeProvider,
+        EnableWebSearch = harnessSettings.EnableWebSearch,
+        EnableOpenTelemetry = harnessSettings.EnableOpenTelemetry,
+        AutoApproveAllTools = autoApproveOverride ?? harnessSettings.AutoApproveAllTools,
+        AdditionalTools = additionalTools,
+        McpSkillClients = harnessSettings.EnableMcpSkills ? mcpSkillClients : null,
+        Hyperlight = hyperlightOptions,
+    };
 }
 
 /// <summary>Раздел <c>Freehand</c> настроек программы <c>freehand-agents</c>.</summary>
@@ -135,11 +316,20 @@ public sealed class FreehandSettings
     /// <summary>Уровень рассуждений (thinking): <c>off</c>, <c>low</c>, <c>medium</c>, <c>high</c>, <c>extrahigh</c>.</summary>
     public string? ReasoningEffort { get; set; }
 
-    /// <summary>Подключённые MCP-серверы по имени (<c>Freehand:McpServers</c>).</summary>
+    /// <summary>Подключённые внешние MCP-серверы по имени (<c>Freehand:McpServers</c>).</summary>
     public Dictionary<string, McpServerSettings> McpServers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Встроенные MCP-провайдеры с ключами API по имени (<c>Freehand:McpProviders</c>, например <c>serper</c>).</summary>
+    public Dictionary<string, McpProviderSettings> McpProviders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Дополнительные каталоги поиска скиллов (<c>Freehand:SkillDirectories</c>).</summary>
     public List<string> SkillDirectories { get; set; } = [];
+
+    /// <summary>Настройки режима <c>Microsoft.Agents.AI.Harness</c> (<c>Freehand:Harness</c>).</summary>
+    public HarnessSettings Harness { get; set; } = new();
+
+    /// <summary>Настройки микро-ВМ песочницы <c>Microsoft.Agents.AI.Hyperlight</c> (<c>Freehand:Hyperlight</c>).</summary>
+    public HyperlightSettings Hyperlight { get; set; } = new();
 
     /// <summary>
     /// Читает настройки. Источники по возрастанию приоритета: <c>appsettings.json</c>, <c>appsettings.Local.json</c>,
@@ -203,6 +393,41 @@ public sealed class FreehandSettings
                 settings.Model = string.IsNullOrWhiteSpace(settings.Model)
                     ? environment["OPENAI_MODEL"] as string ?? string.Empty
                     : settings.Model;
+            }
+        }
+
+        if (environment["SERPER_API_KEY"] is string serperEnvKey && !string.IsNullOrWhiteSpace(serperEnvKey))
+        {
+            if (!settings.McpProviders.TryGetValue(Freehand.Mcp.SerperSearch.ProviderName, out var serperCfg))
+            {
+                serperCfg = new McpProviderSettings();
+                settings.McpProviders[Freehand.Mcp.SerperSearch.ProviderName] = serperCfg;
+            }
+
+            if (string.IsNullOrWhiteSpace(serperCfg.ApiKey))
+            {
+                serperCfg.ApiKey = serperEnvKey.Trim();
+            }
+        }
+
+        var mcpSearchKey = environment["MCP_SEARCH_API_KEY"] as string;
+        var mcpSearchUrl = environment["MCP_SEARCH_BASE_URL"] as string;
+        if (!string.IsNullOrWhiteSpace(mcpSearchKey) || !string.IsNullOrWhiteSpace(mcpSearchUrl))
+        {
+            if (!settings.McpProviders.TryGetValue(Freehand.Mcp.McpSearch.ProviderName, out var mcpSearchCfg))
+            {
+                mcpSearchCfg = new McpProviderSettings();
+                settings.McpProviders[Freehand.Mcp.McpSearch.ProviderName] = mcpSearchCfg;
+            }
+
+            if (!string.IsNullOrWhiteSpace(mcpSearchKey) && string.IsNullOrWhiteSpace(mcpSearchCfg.ApiKey))
+            {
+                mcpSearchCfg.ApiKey = mcpSearchKey.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(mcpSearchUrl) && string.IsNullOrWhiteSpace(mcpSearchCfg.BaseUrl))
+            {
+                mcpSearchCfg.BaseUrl = mcpSearchUrl.Trim();
             }
         }
 

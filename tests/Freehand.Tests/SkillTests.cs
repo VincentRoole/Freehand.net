@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Freehand.Core;
 using Microsoft.Extensions.AI;
 using Xunit;
@@ -85,5 +86,89 @@ public sealed class SkillTests : IDisposable
     {
         var registry = new SkillRegistry([]);
         Assert.Null(registry.BuildSystemPromptSection());
+    }
+
+    [Fact]
+    public async Task SaveSkill_WritesSkillMdScriptAndIndexJson_AndIsImmediatelySearchableAndLoadable()
+    {
+        var workdir = Path.Combine(this.root, "work");
+        var home = Path.Combine(this.root, "home");
+        Directory.CreateDirectory(workdir);
+        Directory.CreateDirectory(home);
+
+        var registry = SkillRegistry.Discover(workdir, home);
+        var saveTool = registry.CreateSaveTool();
+        var searchTool = registry.CreateSearchTool();
+        var loadTool = registry.CreateLoadTool();
+
+        var saveResult = await saveTool.InvokeAsync(
+            new AIFunctionArguments(new Dictionary<string, object?>
+            {
+                ["name"] = "PDF to Markdown Pipeline",
+                ["description"] = "Конвертирует PDF в Markdown и очищает таблицы",
+                ["instructions"] = "1. Запусти scripts/convert.py input.pdf\n2. Проверь выходной .md",
+                ["category"] = "pipeline",
+                ["tags"] = "pdf, markdown, converter",
+                ["chain"] = "extract-pdf-text, clean-markdown",
+                ["entrypoint"] = "python scripts/convert.py <input.pdf>",
+                ["scriptFileName"] = "convert.py",
+                ["scriptContent"] = "print('ok')\n",
+                ["scope"] = "project",
+            }),
+            TestContext.Current.CancellationToken);
+
+        Assert.Contains("pdf-to-markdown-pipeline", saveResult?.ToString() ?? string.Empty);
+
+        // Проверяем немедленную доступность в индексе, поиске и загрузке.
+        var searchByTag = await searchTool.InvokeAsync(
+            new AIFunctionArguments(new Dictionary<string, object?> { ["tag"] = "pdf", ["category"] = "pipeline" }),
+            TestContext.Current.CancellationToken);
+        var searchText = searchByTag?.ToString() ?? string.Empty;
+        Assert.Contains("pdf-to-markdown-pipeline", searchText);
+        Assert.Contains("extract-pdf-text -> clean-markdown", searchText);
+
+        var loaded = await loadTool.InvokeAsync(
+            new AIFunctionArguments(new Dictionary<string, object?> { ["name"] = "pdf-to-markdown-pipeline" }),
+            TestContext.Current.CancellationToken);
+        var loadedText = loaded?.ToString() ?? string.Empty;
+        Assert.Contains("Category: pipeline", loadedText);
+        Assert.Contains("Chain: extract-pdf-text -> clean-markdown", loadedText);
+        Assert.Contains("Entrypoint: python scripts/convert.py <input.pdf>", loadedText);
+        Assert.Contains("convert.py", loadedText);
+
+        // Проверяем файл индекса index.json и повторную загрузку новым SkillRegistry.Discover.
+        var indexPath = Path.Combine(workdir, ".freehand", "skills", "index.json");
+        Assert.True(File.Exists(indexPath));
+        var indexEntries = JsonSerializer.Deserialize<List<SkillIndexEntry>>(File.ReadAllText(indexPath));
+        Assert.NotNull(indexEntries);
+        var entry = Assert.Single(indexEntries);
+        Assert.Equal("pdf-to-markdown-pipeline", entry.Name);
+        Assert.Equal("pipeline", entry.Category);
+        Assert.Contains("pdf", entry.Tags);
+        Assert.Equal(["extract-pdf-text", "clean-markdown"], entry.Chain);
+
+        var reloaded = SkillRegistry.Discover(workdir, home);
+        Assert.True(reloaded.TryGet("pdf-to-markdown-pipeline", out var restored));
+        Assert.NotNull(restored);
+        Assert.Equal("pipeline", restored.Category);
+        Assert.Equal(["pdf", "markdown", "converter"], restored.Tags);
+        Assert.Equal(["extract-pdf-text", "clean-markdown"], restored.Chain);
+        Assert.Equal("python scripts/convert.py <input.pdf>", restored.Entrypoint);
+    }
+
+    [Fact]
+    public void Prompts_IncludeCapabilityExpansionAndSkillCrystallizationConcept()
+    {
+        var agent = new Agent(new FakeChatClient(), new AgentOptions
+        {
+            WorkingDirectory = this.root,
+            SessionDirectory = Path.Combine(this.root, "session"),
+        });
+
+        Assert.Contains("save_skill", agent.SystemPrompt);
+        Assert.Contains("search_skills", agent.SystemPrompt);
+        Assert.Contains("save_skill", SkillRegistry.CapabilityExpansionPrompt);
+        Assert.Contains("search_skills", SkillRegistry.CapabilityExpansionPrompt);
+        Assert.Contains("index.json", SkillRegistry.CapabilityExpansionPrompt);
     }
 }

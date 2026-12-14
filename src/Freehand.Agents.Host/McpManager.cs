@@ -1,4 +1,8 @@
+#pragma warning disable MAAI001
+
 using System.Text.Json;
+using Freehand.Mcp;
+using Microsoft.Agents.AI.Mcp;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
 
@@ -55,22 +59,33 @@ public sealed record McpServerStatus(
 public sealed class McpManager : IAsyncDisposable
 {
     private readonly Dictionary<string, McpServerSettings> configs;
+    private readonly Dictionary<string, McpProviderSettings> builtInProviders;
     private readonly string workingDirectory;
     private readonly List<McpClient> clients = [];
+    private readonly List<IDisposable> builtInDisposables = [];
     private readonly List<AIFunction> tools = [];
     private readonly List<McpServerStatus> statuses = [];
 
-    /// <summary>Создаёт менеджер по объединённому словарю настроек MCP-серверов.</summary>
-    public McpManager(IReadOnlyDictionary<string, McpServerSettings> configs, string workingDirectory)
+    /// <summary>Создаёт менеджер по объединённому словарю настроек внешних MCP-серверов и встроенных MCP-провайдеров.</summary>
+    public McpManager(
+        IReadOnlyDictionary<string, McpServerSettings> configs,
+        string workingDirectory,
+        IReadOnlyDictionary<string, McpProviderSettings>? builtInProviders = null)
     {
         this.configs = new Dictionary<string, McpServerSettings>(configs, StringComparer.OrdinalIgnoreCase);
+        this.builtInProviders = builtInProviders is null
+            ? new Dictionary<string, McpProviderSettings>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, McpProviderSettings>(builtInProviders, StringComparer.OrdinalIgnoreCase);
         this.workingDirectory = Path.GetFullPath(workingDirectory);
     }
 
     /// <summary>Настроенные серверы.</summary>
     public IReadOnlyDictionary<string, McpServerSettings> Configs => this.configs;
 
-    /// <summary>Инструменты всех подключённых MCP-серверов.</summary>
+    /// <summary>Подключённые клиенты MCP-серверов (для <c>Microsoft.Agents.AI.Mcp</c> и MCP-скиллов).</summary>
+    public IReadOnlyList<McpClient> Clients => this.clients;
+
+    /// <summary>Инструменты всех подключённых MCP-серверов (с поддержкой долгих MCP-задач SEP-2663).</summary>
     public IReadOnlyList<AIFunction> Tools => this.tools;
 
     /// <summary>Статус каждого настроенного сервера.</summary>
@@ -121,6 +136,110 @@ public sealed class McpManager : IAsyncDisposable
         this.statuses.Clear();
 
         var usedNames = new HashSet<string>(reservedToolNames ?? new HashSet<string>(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (providerName, providerCfg) in this.builtInProviders.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!providerCfg.Enabled)
+            {
+                continue;
+            }
+
+            if (providerName.Equals(SerperSearch.ProviderName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(providerCfg.ApiKey))
+                {
+                    this.statuses.Add(new McpServerStatus(
+                        providerName,
+                        "builtin",
+                        false,
+                        [],
+                        "Не задан ключ API (Freehand:McpProviders:serper:ApiKey в appsettings.Local.json или SERPER_API_KEY)."));
+                    continue;
+                }
+
+                try
+                {
+                    var serper = new SerperSearch(providerCfg.ApiKey, providerCfg.BaseUrl);
+                    this.builtInDisposables.Add(serper);
+                    var tool = serper.CreateTool();
+                    AIFunction exposed = tool;
+                    var finalName = tool.Name;
+                    if (!usedNames.Add(finalName))
+                    {
+                        var prefixed = $"{SanitizePrefix(providerName)}__{tool.Name}";
+                        var candidate = prefixed;
+                        var suffix = 2;
+                        while (!usedNames.Add(candidate))
+                        {
+                            candidate = $"{prefixed}_{suffix++}";
+                        }
+
+                        finalName = candidate;
+                        exposed = new RenamedAIFunction(tool, finalName);
+                    }
+
+                    this.tools.Add(exposed);
+                    this.statuses.Add(new McpServerStatus(providerName, "builtin", true, [finalName]));
+                }
+                catch (Exception ex)
+                {
+                    this.statuses.Add(new McpServerStatus(providerName, "builtin", false, [], ex.Message));
+                }
+            }
+            else if (providerName.Equals(McpSearch.ProviderName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(providerCfg.ApiKey))
+                {
+                    this.statuses.Add(new McpServerStatus(
+                        providerName,
+                        "builtin",
+                        false,
+                        [],
+                        "Не задан ключ API (Freehand:McpProviders:mcp-search:ApiKey в appsettings.Local.json или MCP_SEARCH_API_KEY)."));
+                    continue;
+                }
+
+                try
+                {
+                    var mcpSearch = new McpSearch(providerCfg.ApiKey, providerCfg.BaseUrl);
+                    this.builtInDisposables.Add(mcpSearch);
+                    var providerTools = mcpSearch.CreateTools();
+                    var registeredNames = new List<string>(providerTools.Count);
+                    foreach (var tool in providerTools)
+                    {
+                        AIFunction exposed = tool;
+                        var finalName = tool.Name;
+                        if (!usedNames.Add(finalName))
+                        {
+                            var prefixed = $"{SanitizePrefix(providerName)}__{tool.Name}";
+                            var candidate = prefixed;
+                            var suffix = 2;
+                            while (!usedNames.Add(candidate))
+                            {
+                                candidate = $"{prefixed}_{suffix++}";
+                            }
+
+                            finalName = candidate;
+                            exposed = new RenamedAIFunction(tool, finalName);
+                        }
+
+                        this.tools.Add(exposed);
+                        registeredNames.Add(finalName);
+                    }
+
+                    this.statuses.Add(new McpServerStatus(providerName, "builtin", true, registeredNames));
+                }
+                catch (Exception ex)
+                {
+                    this.statuses.Add(new McpServerStatus(providerName, "builtin", false, [], ex.Message));
+                }
+            }
+            else
+            {
+                this.statuses.Add(new McpServerStatus(
+                    providerName, "builtin", false, [], $"Неизвестный встроенный MCP-провайдер «{providerName}»."));
+            }
+        }
 
         foreach (var (name, cfg) in this.configs.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
         {
@@ -181,7 +300,9 @@ public sealed class McpManager : IAsyncDisposable
                 var client = await McpClient.CreateAsync(transport, cancellationToken: timeoutCts.Token);
                 this.clients.Add(client);
 
-                var serverTools = await client.ListToolsAsync(cancellationToken: timeoutCts.Token);
+                var serverTools = await client.ListAgentToolsWithTasksAsync(
+                    new McpTaskOptions { CancelRemoteTaskOnLocalCancellation = true },
+                    timeoutCts.Token);
                 var registeredNames = new List<string>(serverTools.Count);
 
                 foreach (var tool in serverTools)
@@ -199,7 +320,9 @@ public sealed class McpManager : IAsyncDisposable
                         }
 
                         finalName = candidate;
-                        exposed = tool.WithName(finalName);
+                        exposed = tool is McpClientTool mcpTool
+                            ? mcpTool.WithName(finalName)
+                            : new RenamedAIFunction(tool, finalName);
                     }
 
                     this.tools.Add(exposed);
@@ -244,6 +367,20 @@ public sealed class McpManager : IAsyncDisposable
         }
 
         this.clients.Clear();
+
+        foreach (var resource in this.builtInDisposables)
+        {
+            try
+            {
+                resource.Dispose();
+            }
+            catch
+            {
+                // Игнорируем ошибки освобождения встроенных MCP-провайдеров при выходе.
+            }
+        }
+
+        this.builtInDisposables.Clear();
     }
 
     private static string? DetermineTransport(McpServerSettings cfg)
@@ -390,5 +527,11 @@ public sealed class McpManager : IAsyncDisposable
         {
             // Битый или недоступный .mcp.json не роняет приложение.
         }
+    }
+
+    /// <summary>Обёртка для переименования <see cref="AIFunction"/> (например, <c>TaskAwareMcpClientAIFunction</c>) при коллизии имён.</summary>
+    private sealed class RenamedAIFunction(AIFunction inner, string name) : DelegatingAIFunction(inner)
+    {
+        public override string Name => name;
     }
 }

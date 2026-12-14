@@ -1,5 +1,7 @@
+using System.Text;
 using Freehand.Core;
 using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
 using Serilog.Events;
 
 namespace Freehand.Agents.Host;
@@ -9,7 +11,15 @@ namespace Freehand.Agents.Host;
 /// <param name="session">Сессия, общая для всех задач разговора.</param>
 /// <param name="journal">Журнал: в него идёт активность агента, в том числе текст модели.</param>
 /// <param name="sessionFile">Файл для сериализованной сессии; пишется после каждой задачи.</param>
-public sealed class Conversation(AIAgent agent, AgentSession session, Journal journal, string? sessionFile)
+/// <param name="approvalHandler">Обработчик подтверждений <see cref="ToolApprovalRequestContent"/> для <c>HarnessAgent</c>; если <see langword="null"/> — применяется <paramref name="autoApproveTools"/>.</param>
+/// <param name="autoApproveTools">Автоматически одобрять запросы инструментов, если <paramref name="approvalHandler"/> не задан.</param>
+public sealed class Conversation(
+    AIAgent agent,
+    AgentSession session,
+    Journal journal,
+    string? sessionFile,
+    Func<ToolApprovalRequestContent, bool>? approvalHandler = null,
+    bool autoApproveTools = false)
 {
     private readonly Lock gate = new();
     private CancellationTokenSource? running;
@@ -65,17 +75,77 @@ public sealed class Conversation(AIAgent agent, AgentSession session, Journal jo
 
         try
         {
-            await foreach (var update in agent.RunStreamingAsync(task, session, cancellationToken: cts.Token))
+            var nextMessages = new List<ChatMessage> { new(ChatRole.User, task) };
+            while (true)
             {
-                switch (update.RawRepresentation)
+                var sawFreehandEvent = false;
+                var textBuffer = new StringBuilder();
+                var approvalRequests = new List<ToolApprovalRequestContent>();
+
+                await foreach (var update in agent.RunStreamingAsync(nextMessages, session, cancellationToken: cts.Token))
                 {
-                    case AgentEvent e:
-                        journal.Write(e);
-                        break;
-                    case FreehandAgent.FinalReply final:
-                        result?.WriteLine(final.Text);
-                        break;
+                    switch (update.RawRepresentation)
+                    {
+                        case AgentEvent e:
+                            sawFreehandEvent = true;
+                            journal.Write(e);
+                            continue;
+                        case FreehandAgent.FinalReply final:
+                            sawFreehandEvent = true;
+                            result?.WriteLine(final.Text);
+                            continue;
+                    }
+
+                    // Стандартный поток Microsoft Agent Framework (HarnessAgent / ChatClientAgent).
+                    foreach (var content in update.Contents)
+                    {
+                        switch (content)
+                        {
+                            case TextReasoningContent reasoning when !string.IsNullOrWhiteSpace(reasoning.Text):
+                                journal.Write(LogEventLevel.Information, $"[thinking]\n{reasoning.Text}");
+                                break;
+                            case TextContent text when !string.IsNullOrEmpty(text.Text):
+                                textBuffer.Append(text.Text);
+                                break;
+                            case FunctionCallContent call:
+                                journal.Write(LogEventLevel.Information, $"⚙ {call.Name}");
+                                break;
+                            case FunctionResultContent fnResult:
+                                journal.Write(LogEventLevel.Information, $"  [инструмент завершён: {fnResult.CallId}]");
+                                break;
+                            case ToolApprovalRequestContent approval:
+                                approvalRequests.Add(approval);
+                                break;
+                        }
+                    }
                 }
+
+                if (!sawFreehandEvent && textBuffer.Length > 0)
+                {
+                    var reply = textBuffer.ToString();
+                    journal.Write(LogEventLevel.Information, reply);
+                    if (approvalRequests.Count == 0)
+                    {
+                        result?.WriteLine(reply);
+                    }
+                }
+
+                if (approvalRequests.Count == 0)
+                {
+                    break;
+                }
+
+                var responses = new List<AIContent>(approvalRequests.Count);
+                foreach (var request in approvalRequests)
+                {
+                    var approved = approvalHandler is not null ? approvalHandler(request) : autoApproveTools;
+                    journal.Write(
+                        LogEventLevel.Information,
+                        $"  [подтверждение {request.ToolCall.CallId}: {(approved ? "разрешено" : "отклонено")}]");
+                    responses.Add(request.CreateResponse(approved));
+                }
+
+                nextMessages = [new ChatMessage(ChatRole.User, responses)];
             }
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)

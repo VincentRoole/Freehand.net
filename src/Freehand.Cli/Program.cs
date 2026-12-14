@@ -1,4 +1,4 @@
-using System.ClientModel;
+﻿using System.ClientModel;
 using System.Globalization;
 using System.Text;
 using Freehand.Core;
@@ -9,10 +9,14 @@ using OpenAI.Chat;
 // freehand — консольная программа поверх Freehand.Core.
 // Headless: freehand -p "задача" — активность в stderr, итог в stdout. Без -p — интерактивный цикл чтения строк.
 
-Console.OutputEncoding = Encoding.UTF8;
-Console.InputEncoding = Encoding.UTF8;
+internal class Program
+{
+    private static async Task<int> Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        Console.InputEncoding = Encoding.UTF8;
 
-const string Help = """
+        const string Help = """
     freehand — агент с одним средством оболочки, собственным файлом контекста и счётчиком.
 
     Использование:
@@ -40,187 +44,189 @@ const string Help = """
     Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
     """;
 
-string? prompt = null, model = null, baseUrl = null, workdir = null, session = null;
-int? timeout = null, contextWindow = null;
-decimal? priceIn = null, priceOut = null, priceCached = null;
-string? current = null, currentValue = null;
-try
-{
-    for (var i = 0; i < args.Length; i++)
-    {
-        var name = args[i];
-        if (name is "-h" or "--help" or "/?")
+        string? prompt = null, model = null, baseUrl = null, workdir = null, session = null;
+        int? timeout = null, contextWindow = null;
+        decimal? priceIn = null, priceOut = null, priceCached = null;
+        string? current = null, currentValue = null;
+        try
         {
-            Console.WriteLine(Help);
-            return 0;
+            for (var i = 0; i < args.Length; i++)
+            {
+                var name = args[i];
+                if (name is "-h" or "--help" or "/?")
+                {
+                    Console.WriteLine(Help);
+                    return 0;
+                }
+
+                if (i + 1 >= args.Length)
+                {
+                    throw new ArgumentException($"после {name} нужно значение");
+                }
+
+                var value = args[++i];
+                (current, currentValue) = (name, value);
+                switch (name)
+                {
+                    case "-p" or "--prompt": prompt = value; break;
+                    case "-m" or "--model": model = value; break;
+                    case "--base-url": baseUrl = value; break;
+                    case "-C" or "--workdir": workdir = value; break;
+                    case "--session": session = value; break;
+                    case "--timeout": timeout = int.Parse(value, CultureInfo.InvariantCulture); break;
+                    case "--context-window": contextWindow = int.Parse(value, CultureInfo.InvariantCulture); break;
+                    case "--price-in": priceIn = decimal.Parse(value, CultureInfo.InvariantCulture); break;
+                    case "--price-out": priceOut = decimal.Parse(value, CultureInfo.InvariantCulture); break;
+                    case "--price-cached": priceCached = decimal.Parse(value, CultureInfo.InvariantCulture); break;
+                    default: throw new ArgumentException($"неизвестный параметр {name}");
+                }
+            }
+
+            if (priceIn is null != priceOut is null)
+            {
+                throw new ArgumentException("цены задаются парой: --price-in и --price-out");
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
+        {
+            var message = ex is ArgumentException ? ex.Message : $"неверное значение «{currentValue}» для {current}";
+            Console.Error.WriteLine($"freehand: {message}. Справка: freehand --help");
+            return 2;
         }
 
-        if (i + 1 >= args.Length)
+        model ??= Environment.GetEnvironmentVariable("FREEHAND_MODEL") ?? Environment.GetEnvironmentVariable("OPENAI_MODEL");
+        baseUrl ??= Environment.GetEnvironmentVariable("FREEHAND_BASE_URL") ?? Environment.GetEnvironmentVariable("OPENAI_BASE_URL");
+        var key = Environment.GetEnvironmentVariable("FREEHAND_API_KEY") ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        if (string.IsNullOrWhiteSpace(key))
         {
-            throw new ArgumentException($"после {name} нужно значение");
+            Console.Error.WriteLine(
+                "freehand: не задан ключ API. Задайте переменную окружения FREEHAND_API_KEY или OPENAI_API_KEY "
+                + "(для локального сервера без ключа — любое значение). Справка: freehand --help");
+            return 2;
         }
 
-        var value = args[++i];
-        (current, currentValue) = (name, value);
-        switch (name)
+        if (string.IsNullOrWhiteSpace(model))
         {
-            case "-p" or "--prompt": prompt = value; break;
-            case "-m" or "--model": model = value; break;
-            case "--base-url": baseUrl = value; break;
-            case "-C" or "--workdir": workdir = value; break;
-            case "--session": session = value; break;
-            case "--timeout": timeout = int.Parse(value, CultureInfo.InvariantCulture); break;
-            case "--context-window": contextWindow = int.Parse(value, CultureInfo.InvariantCulture); break;
-            case "--price-in": priceIn = decimal.Parse(value, CultureInfo.InvariantCulture); break;
-            case "--price-out": priceOut = decimal.Parse(value, CultureInfo.InvariantCulture); break;
-            case "--price-cached": priceCached = decimal.Parse(value, CultureInfo.InvariantCulture); break;
-            default: throw new ArgumentException($"неизвестный параметр {name}");
+            Console.Error.WriteLine("freehand: не задана модель: --model <id> или переменная FREEHAND_MODEL. Справка: freehand --help");
+            return 2;
         }
-    }
 
-    if ((priceIn is null) != (priceOut is null))
-    {
-        throw new ArgumentException("цены задаются парой: --price-in и --price-out");
-    }
-}
-catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
-{
-    var message = ex is ArgumentException ? ex.Message : $"неверное значение «{currentValue}» для {current}";
-    Console.Error.WriteLine($"freehand: {message}. Справка: freehand --help");
-    return 2;
-}
+        Uri? endpoint = null;
+        if (!string.IsNullOrWhiteSpace(baseUrl) && !Uri.TryCreate(baseUrl, UriKind.Absolute, out endpoint))
+        {
+            Console.Error.WriteLine($"freehand: неверный --base-url «{baseUrl}».");
+            return 2;
+        }
 
-model ??= Environment.GetEnvironmentVariable("FREEHAND_MODEL") ?? Environment.GetEnvironmentVariable("OPENAI_MODEL");
-baseUrl ??= Environment.GetEnvironmentVariable("FREEHAND_BASE_URL") ?? Environment.GetEnvironmentVariable("OPENAI_BASE_URL");
-var key = Environment.GetEnvironmentVariable("FREEHAND_API_KEY") ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY");
-if (string.IsNullOrWhiteSpace(key))
-{
-    Console.Error.WriteLine(
-        "freehand: не задан ключ API. Задайте переменную окружения FREEHAND_API_KEY или OPENAI_API_KEY "
-        + "(для локального сервера без ключа — любое значение). Справка: freehand --help");
-    return 2;
-}
+        Agent agent;
+        try
+        {
+            var chat = new ChatClient(
+                model,
+                new ApiKeyCredential(key),
+                endpoint is null ? new OpenAIClientOptions() : new OpenAIClientOptions { Endpoint = endpoint });
+            agent = new Agent(chat.AsIChatClient(), new AgentOptions
+            {
+                WorkingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory),
+                SessionDirectory = session ?? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    ".freehand", "sessions", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)),
+                DefaultTimeoutSeconds = timeout ?? 120,
+                ContextWindow = contextWindow,
+                Pricing = priceIn is { } pin && priceOut is { } pout ? new ModelPricing(pin, pout, priceCached) : null,
+            });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"freehand: {ex.Message}");
+            return 1;
+        }
 
-if (string.IsNullOrWhiteSpace(model))
-{
-    Console.Error.WriteLine("freehand: не задана модель: --model <id> или переменная FREEHAND_MODEL. Справка: freehand --help");
-    return 2;
-}
+        agent.Event += e =>
+        {
+            var text = e switch
+            {
+                ModelTextEvent m => m.Text,
+                CommandStartedEvent c => $"$ {c.Command.ReplaceLineEndings(" ↵ ")}" + (c.Description is { } d ? $"   # {d}" : ""),
+                CommandFinishedEvent f => "  " + f.ModelText[(f.ModelText.LastIndexOf('\n') + 1)..],
+                ContextEditedEvent x => $"[контекст изменён: {x.MessagesBefore} -> {x.MessagesAfter} сообщений]",
+                MeterEvent m => m.Line,
+                _ => null,
+            };
+            if (text is not null)
+            {
+                Console.Error.WriteLine(text);
+            }
+        };
 
-Uri? endpoint = null;
-if (!string.IsNullOrWhiteSpace(baseUrl) && !Uri.TryCreate(baseUrl, UriKind.Absolute, out endpoint))
-{
-    Console.Error.WriteLine($"freehand: неверный --base-url «{baseUrl}».");
-    return 2;
-}
+        Console.Error.WriteLine($"freehand: модель {model}, оболочка {agent.Shell.Name} ({agent.Shell.ExecutablePath}), "
+                                + $"контекст {agent.ContextPath}");
 
-Agent agent;
-try
-{
-    var chat = new ChatClient(
-        model,
-        new ApiKeyCredential(key),
-        endpoint is null ? new OpenAIClientOptions() : new OpenAIClientOptions { Endpoint = endpoint });
-    agent = new Agent(chat.AsIChatClient(), new AgentOptions
-    {
-        WorkingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory),
-        SessionDirectory = session ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".freehand", "sessions", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)),
-        DefaultTimeoutSeconds = timeout ?? 120,
-        ContextWindow = contextWindow,
-        Pricing = priceIn is { } pin && priceOut is { } pout ? new ModelPricing(pin, pout, priceCached) : null,
-    });
-}
-catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-{
-    Console.Error.WriteLine($"freehand: {ex.Message}");
-    return 1;
-}
+        CancellationTokenSource? running = null;
+        Console.CancelKeyPress += (_, e) =>
+        {
+            // Ctrl+C во время задачи прерывает её; в ожидании ввода — завершает программу.
+            if (running is { } cts)
+            {
+                e.Cancel = true;
+                cts.Cancel();
+            }
+        };
 
-agent.Event += e =>
-{
-    var text = e switch
-    {
-        ModelTextEvent m => m.Text,
-        CommandStartedEvent c => $"$ {c.Command.ReplaceLineEndings(" ↵ ")}" + (c.Description is { } d ? $"   # {d}" : ""),
-        CommandFinishedEvent f => "  " + f.ModelText[(f.ModelText.LastIndexOf('\n') + 1)..],
-        ContextEditedEvent x => $"[контекст изменён: {x.MessagesBefore} -> {x.MessagesAfter} сообщений]",
-        MeterEvent m => m.Line,
-        _ => null,
-    };
-    if (text is not null)
-    {
-        Console.Error.WriteLine(text);
-    }
-};
+        if (prompt is not null)
+        {
+            running = new CancellationTokenSource();
+            try
+            {
+                Console.WriteLine(await agent.RunAsync(prompt, running.Token));
+                return 0;
+            }
+            catch (OperationCanceledException)
+            {
+                Console.Error.WriteLine("freehand: прервано.");
+                return 130;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Сбой запроса к модели или ввода-вывода — сообщение без трассировки стека.
+                Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
+                return 1;
+            }
+        }
 
-Console.Error.WriteLine($"freehand: модель {model}, оболочка {agent.Shell.Name} ({agent.Shell.ExecutablePath}), "
-                        + $"контекст {agent.ContextPath}");
+        while (true)
+        {
+            Console.Error.Write("> ");
+            var line = Console.ReadLine();
+            if (line is null || line.Trim() is "exit" or "/exit" or "quit")
+            {
+                return 0;
+            }
 
-CancellationTokenSource? running = null;
-Console.CancelKeyPress += (_, e) =>
-{
-    // Ctrl+C во время задачи прерывает её; в ожидании ввода — завершает программу.
-    if (running is { } cts)
-    {
-        e.Cancel = true;
-        cts.Cancel();
-    }
-};
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
 
-if (prompt is not null)
-{
-    running = new CancellationTokenSource();
-    try
-    {
-        Console.WriteLine(await agent.RunAsync(prompt, running.Token));
-        return 0;
-    }
-    catch (OperationCanceledException)
-    {
-        Console.Error.WriteLine("freehand: прервано.");
-        return 130;
-    }
-    catch (Exception ex) when (ex is not OperationCanceledException)
-    {
-        // Сбой запроса к модели или ввода-вывода — сообщение без трассировки стека.
-        Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
-        return 1;
-    }
-}
-
-while (true)
-{
-    Console.Error.Write("> ");
-    var line = Console.ReadLine();
-    if (line is null || line.Trim() is "exit" or "/exit" or "quit")
-    {
-        return 0;
-    }
-
-    if (string.IsNullOrWhiteSpace(line))
-    {
-        continue;
-    }
-
-    running = new CancellationTokenSource();
-    try
-    {
-        await agent.RunAsync(line, running.Token);   // ответ уже показан событием ModelTextEvent
-    }
-    catch (OperationCanceledException)
-    {
-        Console.Error.WriteLine("[прервано]");
-    }
-    catch (Exception ex) when (ex is not OperationCanceledException)
-    {
-        // Сбой запроса к модели или ввода-вывода — сообщение без трассировки стека.
-        Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
-    }
-    finally
-    {
-        running.Dispose();
-        running = null;
+            running = new CancellationTokenSource();
+            try
+            {
+                await agent.RunAsync(line, running.Token);   // ответ уже показан событием ModelTextEvent
+            }
+            catch (OperationCanceledException)
+            {
+                Console.Error.WriteLine("[прервано]");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Сбой запроса к модели или ввода-вывода — сообщение без трассировки стека.
+                Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
+            }
+            finally
+            {
+                running.Dispose();
+                running = null;
+            }
+        }
     }
 }

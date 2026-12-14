@@ -3,9 +3,16 @@
     <RootNamespace>Freehand.Agents</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Hyperlight.HyperlightSandbox.Guest.Python" />
+    <PackageReference Include="Microsoft.Agents.AI" />
     <PackageReference Include="Microsoft.Agents.AI.Abstractions" />
+    <PackageReference Include="Microsoft.Agents.AI.Harness" />
+    <PackageReference Include="Microsoft.Agents.AI.Hyperlight" />
+    <PackageReference Include="Microsoft.Agents.AI.Mcp" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
+    <ProjectReference Include="..\Freehand.Mcp\Freehand.Mcp.csproj" />
   </ItemGroup>
 </Project>
