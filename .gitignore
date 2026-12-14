@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+*.user
+.reference/
+.claude/process/
+.claude/worktrees/
+CLAUDE.local.md
