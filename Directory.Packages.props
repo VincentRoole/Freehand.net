@@ -3,9 +3,14 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="Anthropic" Version="13.20.0" />
     <PackageVersion Include="Microsoft.Agents.AI.Abstractions" Version="1.29.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Settings.Configuration" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 </Project>

@@ -2,8 +2,10 @@
   <Folder Name="/src/">
     <Project Path="src/Freehand.Agents.Host/Freehand.Agents.Host.csproj" />
     <Project Path="src/Freehand.Agents/Freehand.Agents.csproj" />
+    <Project Path="src/Freehand.Anthropic/Freehand.Anthropic.csproj" />
     <Project Path="src/Freehand.Cli/Freehand.Cli.csproj" />
     <Project Path="src/Freehand.Core/Freehand.Core.csproj" />
+    <Project Path="src/Freehand.OpenAI/Freehand.OpenAI.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Freehand.Tests/Freehand.Tests.csproj" />

@@ -6,3 +6,4 @@ obj/
 .claude/process/
 .claude/worktrees/
 CLAUDE.local.md
+appsettings.Local.json

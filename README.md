@@ -26,8 +26,8 @@
 
 Перенесена суть, а не продукт:
 
-- провайдер подключается через `Microsoft.Extensions.AI` (`IChatClient`); ядро от провайдера не зависит, CLI умеет
-  OpenAI-совместимый endpoint (Chat Completions);
+- провайдер подключается через `Microsoft.Extensions.AI` (`IChatClient`); ядро от провайдера не зависит: `freehand`
+  умеет OpenAI-совместимый endpoint (Chat Completions), `freehand-agents` — ещё и Anthropic;
 - формат `context.json` — сериализация `ChatMessage` из `Microsoft.Extensions.AI`, а не родной формат API
   провайдера: `{"items": [{"role": "...", "contents": [{"$type": "text", "text": "..."}]}]}`;
 - на Windows дерево процессов команды убивается через job object, а не через группу процессов POSIX;
@@ -40,7 +40,8 @@
 - `src/Freehand.Core/` — библиотека: `Agent` (цикл, файл контекста, счётчик, события), `Shell` (средство оболочки).
 - `src/Freehand.Cli/` — программа `freehand`.
 - `src/Freehand.Agents/` — harness: Freehand как агент Microsoft Agent Framework.
-- `src/Freehand.Agents.Host/` — программа `freehand-agents` поверх harness.
+- `src/Freehand.Agents.Host/` — программа `freehand-agents` поверх harness: настройки и журнал.
+- `src/Freehand.OpenAI/`, `src/Freehand.Anthropic/` — провайдеры модели (`IChatClientProvider` из ядра).
 - `tests/Freehand.Tests/` — модульные тесты ядра и harness.
 
 ## Запуск
@@ -139,15 +140,156 @@ await foreach (var update in agent.RunStreamingAsync("Найди самый бо
 var saved = await agent.SerializeSessionAsync(session);   // позже: DeserializeSessionAsync(saved) — продолжение
 ```
 
-Программа `freehand-agents` — то же через API `AIAgent`, с теми же переменными окружения, что у `freehand`:
+Программа `freehand-agents` — то же через API `AIAgent`, с выбором провайдера и журналом:
 
 ```powershell
-$env:OPENAI_API_KEY = "<ключ>"
-dotnet run --project src/Freehand.Agents.Host -- -m gpt-5 -p "Найди в этом каталоге самый большой файл" --session s.json
+dotnet run --project src/Freehand.Agents.Host -- -p "Найди в этом каталоге самый большой файл" --session s.json
 ```
 
 Активность — в stderr, итог — в stdout; `--session <файл.json>` — сериализованная сессия: существующий файл
 продолжает разговор, после задачи сессия записывается в него. Все параметры: `freehand-agents --help`.
+
+## Настройки `freehand-agents`
+
+Файл `appsettings.json` лежит рядом с программой (в исходниках — `src/Freehand.Agents.Host/`). Подключений может
+быть сколько угодно; выбраны то, что названо в `Provider`, и модель из `Model`:
+
+```json
+{
+  "Freehand": {
+    "Provider": "local-ai",
+    "Model": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+    "Providers": {
+      "openai": {
+        "Type": "OpenAI",
+        "Name": "OpenAI",
+        "ApiKey": "",
+        "Models": [
+          { "Id": "gpt-5", "Name": "GPT-5" }
+        ]
+      },
+      "anthropic": {
+        "Type": "Anthropic",
+        "Name": "Anthropic",
+        "ApiKey": "",
+        "Models": [
+          { "Id": "claude-sonnet-5-5", "Name": "Claude Sonnet 5.5", "ContextLimit": 200000, "OutputLimit": 16000 }
+        ]
+      },
+      "local-ai": {
+        "Type": "OpenAI",
+        "Name": "local AI",
+        "BaseUrl": "http://localhost:38000/v1",
+        "ApiKey": "",
+        "Models": [
+          {
+            "Id": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+            "Name": "Qwen4 35B A3B (local)",
+            "ContextLimit": 65536,
+            "OutputLimit": 16384
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+| Ключ раздела `Freehand` | Что задаёт |
+|---|---|
+| `Provider` | имя подключения из `Providers`, регистр не важен |
+| `Model` | идентификатор модели; пусто — первая из списка подключения |
+| `Providers.<имя>.Type` | `OpenAI` (и любой OpenAI-совместимый сервер) или `Anthropic` |
+| `Providers.<имя>.BaseUrl` | свой endpoint; пусто — стандартный адрес провайдера |
+| `Providers.<имя>.ApiKey` | ключ API; подключению с `BaseUrl` не обязателен |
+| `Providers.<имя>.Models[]` | `Id`, `Name`, `ContextLimit` (окно контекста для счётчика), `OutputLimit` (лимит ответа) |
+| `ContextTokenLimit`, `ResponseTokenLimit` | необязательно: перекрывают лимиты выбранной модели |
+
+Модель, которой нет в `Models`, тоже работает, но без лимитов (в журнале предупреждение). Лимиты облачных моделей
+в примере не сверялись с провайдерами — поставьте свои.
+
+По умолчанию выбран локальный сервер `local-ai`: ключ ему не нужен.
+
+```powershell
+dotnet run --project src/Freehand.Agents.Host -- -p "Выведи текущую дату"
+dotnet run --project src/Freehand.Agents.Host -- --provider anthropic -p "Выведи текущую дату"
+```
+
+**Своё подключение** — добавьте запись в `Providers` и назовите её в `Provider` (или передайте `--provider`).
+Личное и ключи удобно держать в `src/Freehand.Agents.Host/appsettings.Local.json` (он в `.gitignore` и при сборке
+копируется к программе):
+
+```json
+{
+  "Freehand": {
+    "Provider": "my-server",
+    "Model": "",
+    "Providers": {
+      "anthropic": { "ApiKey": "<ключ>" },
+      "my-server": {
+        "Type": "OpenAI",
+        "BaseUrl": "http://192.168.1.10:8000/v1",
+        "Models": [ { "Id": "org/model:tag", "ContextLimit": 32768, "OutputLimit": 8192 } ]
+      }
+    }
+  }
+}
+```
+
+Списки `Models` из двух файлов объединяются по номеру элемента, а не по `Id`: чтобы изменить модели подключения из
+`appsettings.json`, правьте их там или заведите своё подключение.
+
+Источники по возрастанию приоритета: `appsettings.json` → `appsettings.Local.json` → переменные окружения
+`FREEHAND_*` → параметры `--provider`, `-m`, `--base-url`, `--context-window`.
+
+- `FREEHAND_PROVIDER`, `FREEHAND_MODEL` — подключение и модель;
+- `FREEHAND_APIKEY` (или `FREEHAND_API_KEY`), `FREEHAND_BASE_URL` — ключ и endpoint выбранного подключения, какое бы
+  оно ни было;
+- `FREEHAND_Providers__<имя>__ApiKey` — ключ конкретного подключения;
+- `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL` — только для подключения типа `OpenAI` без своего `BaseUrl`.
+
+Если `--provider` задан без `-m`, а модель из файла к этому подключению не относится, берётся первая из его списка.
+Настройки читаются при каждом запуске. Разговор из `--session` продолжается и у другого провайдера, но это не
+проверено на живых моделях.
+
+Удалив локальный файл из исходников, удалите и его копию в `bin/`. Команды модели выполняются с вашими правами и
+могут прочитать и этот файл, и переменные окружения.
+
+**Журнал** настраивается разделом `Serilog` ([Serilog.Settings.Configuration](https://github.com/serilog/serilog-settings-configuration)):
+
+```json
+{
+  "Serilog": {
+    "Using": [ "Serilog.Sinks.Console", "Serilog.Sinks.File" ],
+    "MinimumLevel": "Information",
+    "WriteTo": [
+      {
+        "Name": "Console",
+        "Args": {
+          "standardErrorFromLevel": "Verbose",
+          "outputTemplate": "{Message:lj}{NewLine}"
+        }
+      },
+      {
+        "Name": "File",
+        "Args": {
+          "path": "%FREEHAND_HOME%/logs/freehand-.log",
+          "rollingInterval": "Day",
+          "outputTemplate": "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {Message:lj}{NewLine}"
+        }
+      }
+    ]
+  }
+}
+```
+
+По умолчанию пишет в stderr и `~/.freehand/logs/freehand-<дата>.log`: запуск, текст модели, команды с описанием,
+код выхода и длительность, правки контекста, строка счётчика, ошибки и отмена; вывод команд не пишется.
+Ключ выбранного подключения заменяется на `***`, но **другие секреты из текста модели и команд в журнал попадают** —
+не выкладывайте его, не просмотрев. Чтобы оставить в файле только ошибки, добавьте в `Args` файла
+`"restrictedToMinimumLevel": "Warning"`.
+
+Программа `freehand` этих файлов не читает: она настраивается переменными окружения и параметрами.
 
 ## Лицензия оригинала
 
