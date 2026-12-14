@@ -11,7 +11,8 @@
 - `src/Freehand.Core/` — ядро: цикл агента, средство оболочки, файл контекста, счётчик. Работает с моделями
   через `Microsoft.Extensions.AI` (`IChatClient`).
 - `src/Freehand.Cli/` — консольная программа `freehand` поверх ядра.
-- `src/Freehand.Agents/` — harness на `Microsoft.Agents.AI` поверх ядра.
+- `src/Freehand.Agents/` — harness на `Microsoft.Agents.AI` поверх ядра: `FreehandAgent : AIAgent`, `FreehandSession`.
+- `src/Freehand.Agents.Host/` — консольная программа `freehand-agents`: тот же агент через API `AIAgent` (стриминг, сериализация сессии).
 - `tests/Freehand.Tests/` — модульные тесты ядра и harness.
 - `Freehand.slnx` — решение. Версии пакетов — в `Directory.Packages.props` (central package management).
 - `.reference/FreeHand/` — клон оригинала только для чтения, в git не попадает. Лежит в основной папке:
