@@ -1,0 +1,399 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.AI;
+
+namespace Freehand.Core;
+
+/// <summary>Цены модели в валюте вызывающего за миллион токенов.</summary>
+/// <param name="InputPerMillion">Входные токены.</param>
+/// <param name="OutputPerMillion">Выходные токены.</param>
+/// <param name="CachedInputPerMillion">Входные токены из кэша; если не задано — по цене обычных входных.</param>
+public sealed record ModelPricing(decimal InputPerMillion, decimal OutputPerMillion, decimal? CachedInputPerMillion = null);
+
+/// <summary>Настройки агента.</summary>
+public sealed class AgentOptions
+{
+    /// <summary>Каталог, в котором выполняются команды модели. По умолчанию — текущий.</summary>
+    public string WorkingDirectory { get; init; } = Environment.CurrentDirectory;
+
+    /// <summary>
+    /// Каталог сессии: в нём лежит файл контекста <c>context.json</c>. Если файл уже есть, агент продолжает с него.
+    /// </summary>
+    public required string SessionDirectory { get; init; }
+
+    /// <summary>Оболочка для команд. По умолчанию — <see cref="Shell.Detect"/>.</summary>
+    public Shell? Shell { get; init; }
+
+    /// <summary>Таймаут команды, если модель не задала свой, в секундах.</summary>
+    public int DefaultTimeoutSeconds { get; init; } = 120;
+
+    /// <summary>Вывод команды длиннее этого числа символов сокращается в середине.</summary>
+    public int ToolOutputMaxChars { get; init; } = 40_000;
+
+    /// <summary>Цены модели. Если не заданы, стоимость в строке счётчика не выводится.</summary>
+    public ModelPricing? Pricing { get; init; }
+
+    /// <summary>Размер окна контекста модели в токенах — только для строки счётчика.</summary>
+    public int? ContextWindow { get; init; }
+
+    /// <summary>Параметры запроса (модель, температура и т. п.). Средство оболочки агент добавляет сам.</summary>
+    public ChatOptions? ChatOptions { get; init; }
+}
+
+/// <summary>Событие хода, которое агент сообщает наружу.</summary>
+public abstract record AgentEvent;
+
+/// <summary>Текст модели (ответ или пояснение перед вызовом средства).</summary>
+public sealed record ModelTextEvent(string Text) : AgentEvent;
+
+/// <summary>Модель вызвала команду.</summary>
+public sealed record CommandStartedEvent(string Command, string? Description, int TimeoutSeconds) : AgentEvent;
+
+/// <summary>Команда завершилась; <paramref name="ModelText"/> — то, что увидит модель.</summary>
+public sealed record CommandFinishedEvent(string Command, ShellResult? Result, string ModelText) : AgentEvent;
+
+/// <summary>Агент подхватил файл контекста, изменённый моделью или человеком.</summary>
+public sealed record ContextEditedEvent(int MessagesBefore, int MessagesAfter) : AgentEvent;
+
+/// <summary>Строка счётчика, дописанная после хода.</summary>
+public sealed record MeterEvent(string Line) : AgentEvent;
+
+/// <summary>
+/// Цикл агента: отправить разговор модели, выполнить её команды, дописать результаты и повторять, пока модель не
+/// ответит без вызова средства. Разговор живёт в файле контекста, который модель может править сама.
+/// </summary>
+public sealed class Agent
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(AIJsonUtilities.DefaultOptions)
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private readonly IChatClient client;
+    private readonly AgentOptions options;
+    private readonly string systemPrompt;
+    private readonly ChatOptions chatOptions;
+    private readonly Stopwatch clock = new();
+    private List<ChatMessage> messages = [];
+    private string savedHash = string.Empty;
+    private int savedCount;
+    private int turn;
+    private long lastContextTokens;
+    private long inputTokens;
+    private long cachedTokens;
+    private long outputTokens;
+    private decimal cost;
+
+    /// <summary>Создаёт агента поверх любого <see cref="IChatClient"/>; провайдера выбирает вызывающий.</summary>
+    public Agent(IChatClient client, AgentOptions options)
+    {
+        this.client = client;
+        this.options = options;
+        this.Shell = options.Shell ?? Shell.Detect();
+        // В контексте — вывод команд, а в нём могут оказаться секреты: на Unix каталог сессии доступен только владельцу.
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(options.SessionDirectory);
+        }
+        else
+        {
+            Directory.CreateDirectory(
+                options.SessionDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        this.ContextPath = Path.GetFullPath(Path.Combine(options.SessionDirectory, "context.json"));
+
+        using (var stream = typeof(Agent).Assembly.GetManifestResourceStream("Freehand.Core.prompt.md")
+            ?? throw new InvalidOperationException("В сборке нет ресурса prompt.md."))
+        using (var reader = new StreamReader(stream, Encoding.UTF8))
+        {
+            this.systemPrompt = reader.ReadToEnd()
+                .Replace("{tool_name}", this.Shell.Name)
+                .Replace("{transcript_path}", this.ContextPath)
+                .Replace("{image_part}", """{"$type": "data", "uri": "data:image/png;base64,..."}""");
+        }
+
+        var how = this.Shell.Name == "bash"
+            ? OperatingSystem.IsWindows()
+                ? "Run a bash command (Git Bash on Windows; Windows programs are on PATH too)"
+                : "Run a bash command"
+            : $"Run a PowerShell 7 (pwsh) command on {(OperatingSystem.IsWindows() ? "Windows" : "this machine")}";
+        var detach = this.Shell.Name == "bash"
+            ? "nohup CMD > LOG 2>&1 &"
+            : "Start-Process pwsh -ArgumentList '-NoProfile','-Command','CMD *> LOG' -WindowStyle Hidden";
+        var schema = JsonSerializer.SerializeToElement(new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["command"] = new JsonObject { ["type"] = "string" },
+                ["timeout_s"] = new JsonObject
+                {
+                    ["type"] = "integer",
+                    ["description"] = "seconds before the command is killed",
+                },
+                ["description"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "A clear, concise description of what this command does, in active voice and in "
+                                      + "the person's language; the person often reads it without seeing the command.",
+                },
+            },
+            ["required"] = new JsonArray("command", "description"),
+            ["additionalProperties"] = false,
+        });
+        var tool = AIFunctionFactory.CreateDeclaration(
+            this.Shell.Name,
+            $"{how} in {Path.GetFullPath(options.WorkingDirectory)}. Returns combined stdout+stderr and the exit code; "
+            + $"the process tree is killed after timeout_s seconds (default {options.DefaultTimeoutSeconds}). "
+            + $"For a job that should keep running, start it detached and log to a file: {detach}  then read LOG later.",
+            schema);
+
+        this.chatOptions = options.ChatOptions?.Clone() ?? new ChatOptions();
+        this.chatOptions.Tools = [tool];
+    }
+
+    /// <summary>Событие хода: текст модели, команда, её вывод, строка счётчика.</summary>
+    public event Action<AgentEvent>? Event;
+
+    /// <summary>Оболочка, в которой выполняются команды; её имя — имя средства для модели.</summary>
+    public Shell Shell { get; }
+
+    /// <summary>Полный путь к файлу контекста.</summary>
+    public string ContextPath { get; }
+
+    /// <summary>Системный промпт в том виде, в каком он уходит модели.</summary>
+    public string SystemPrompt => this.systemPrompt;
+
+    /// <summary>Разговор в памяти (без системного промпта).</summary>
+    public IReadOnlyList<ChatMessage> Messages => this.messages;
+
+    /// <summary>
+    /// Выполняет задачу: дописывает её в разговор и крутит ходы, пока модель не ответит без вызова средства.
+    /// Возвращает этот ответ — итог задачи. Повторный вызов продолжает тот же разговор (интерактивный режим).
+    /// </summary>
+    public async Task<string> RunAsync(string task, CancellationToken cancellationToken = default)
+    {
+        var notes = new List<string>();
+
+        // Подхватывает файл контекста, если он изменился с последней записи. Сообщения, добавленные после неё
+        // (этот ход), остаются после версии из файла — как в оригинале.
+        void LoadIfEdited()
+        {
+            byte[] raw;
+            try
+            {
+                raw = File.ReadAllBytes(this.ContextPath);
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+
+            var hash = Convert.ToHexString(SHA256.HashData(raw));
+            if (hash == this.savedHash)
+            {
+                return;
+            }
+
+            this.savedHash = hash;
+            List<ChatMessage> loaded;
+            try
+            {
+                var root = JsonNode.Parse(raw);
+                var items = root is JsonArray ? root : root?["items"];
+                loaded = items?.Deserialize<List<ChatMessage>>(JsonOptions)
+                    ?? throw new JsonException("ожидается {\"items\": [ {...}, ... ]}");
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                notes.Add($"[harness] {this.ContextPath} was edited but could not be loaded ({ex.Message}); "
+                          + "the previous context is used.");
+                return;
+            }
+
+            var before = this.savedCount;
+            var tail = this.messages.Skip(this.savedCount).ToList();
+            this.messages = [.. loaded, .. tail];
+            this.savedCount = loaded.Count;
+            notes.Add($"[harness] loaded your edited {Path.GetFileName(this.ContextPath)} "
+                      + $"({before} -> {loaded.Count} messages"
+                      + (tail.Count > 0 ? $"; the {tail.Count} messages of the current turn were appended after them" : "")
+                      + ").");
+            this.Event?.Invoke(new ContextEditedEvent(before, loaded.Count));
+        }
+
+        void Save()
+        {
+            var json = new JsonObject { ["items"] = JsonSerializer.SerializeToNode(this.messages, JsonOptions) }
+                .ToJsonString(JsonOptions);
+            var raw = new UTF8Encoding(false).GetBytes(json);
+            File.WriteAllBytes(this.ContextPath, raw);
+            this.savedHash = Convert.ToHexString(SHA256.HashData(raw));
+            this.savedCount = this.messages.Count;
+        }
+
+        this.clock.Start();
+        LoadIfEdited();
+        if (notes.Count > 0)
+        {
+            this.messages.Add(new ChatMessage(ChatRole.User, string.Join("\n", notes)));
+            notes.Clear();
+        }
+
+        this.messages.Add(new ChatMessage(ChatRole.User, task));
+        Save();   // файл с самого начала совпадает с тем, что видит модель: её правка в первом ходе не потеряет задачу
+        var pending = new List<FunctionCallContent>();
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                this.turn++;
+                var response = await this.client.GetResponseAsync(
+                    [new ChatMessage(ChatRole.System, this.systemPrompt), .. this.messages],
+                    this.chatOptions,
+                    cancellationToken);
+
+                if (response.Usage is { } usage)
+                {
+                    var input = usage.InputTokenCount ?? 0;
+                    var cached = usage.CachedInputTokenCount ?? 0;
+                    var output = usage.OutputTokenCount ?? 0;
+                    this.lastContextTokens = input;
+                    this.inputTokens += input;
+                    this.cachedTokens += cached;
+                    this.outputTokens += output;
+                    if (this.options.Pricing is { } price)
+                    {
+                        this.cost += ((input - cached) * price.InputPerMillion
+                                      + cached * (price.CachedInputPerMillion ?? price.InputPerMillion)
+                                      + output * price.OutputPerMillion) / 1_000_000m;
+                    }
+                }
+
+                this.messages.AddRange(response.Messages);
+                var reply = response.Text;
+                if (!string.IsNullOrWhiteSpace(reply))
+                {
+                    this.Event?.Invoke(new ModelTextEvent(reply));
+                }
+
+                pending = response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().ToList();
+                while (pending.Count > 0)
+                {
+                    var call = pending[0];
+                    var args = call.Arguments ?? new Dictionary<string, object?>();
+                    var command = args.TryGetValue("command", out var c) && c is not null
+                        ? Convert.ToString(c, CultureInfo.InvariantCulture) ?? string.Empty
+                        : string.Empty;
+                    var description = args.TryGetValue("description", out var d) && d is not null
+                        ? Convert.ToString(d, CultureInfo.InvariantCulture)
+                        : null;
+                    var timeout = this.options.DefaultTimeoutSeconds;
+                    string? error = null;
+                    if (call.Name != this.Shell.Name)
+                    {
+                        error = $"unknown tool {call.Name}; the only tool is {this.Shell.Name}";
+                    }
+                    else if (string.IsNullOrWhiteSpace(command))
+                    {
+                        error = $"{this.Shell.Name}: missing argument command; nothing was run";
+                    }
+                    else if (args.TryGetValue("timeout_s", out var t) && t is not null)
+                    {
+                        if (!double.TryParse(Convert.ToString(t, CultureInfo.InvariantCulture), NumberStyles.Float,
+                                CultureInfo.InvariantCulture, out var seconds) || seconds < 1 || seconds > 86_400)
+                        {
+                            error = $"{this.Shell.Name}: timeout_s must be a number of seconds between 1 and 86400, "
+                                    + $"got {t}; the command was not run";
+                        }
+                        else
+                        {
+                            timeout = (int)seconds;
+                        }
+                    }
+
+                    ShellResult? result = null;
+                    string text;
+                    if (error is not null)
+                    {
+                        text = error;
+                    }
+                    else
+                    {
+                        this.Event?.Invoke(new CommandStartedEvent(command, description, timeout));
+                        result = await this.Shell.RunAsync(
+                            command, timeout, this.options.WorkingDirectory, cancellationToken);
+                        var shown = result.Output;
+                        var limit = this.options.ToolOutputMaxChars;
+                        if (limit > 0 && shown.Length > limit)
+                        {
+                            var head = limit / 2;
+                            shown = shown[..head]
+                                    + $"\n…[{shown.Length - limit} chars truncated]…\n"
+                                    + shown[^(limit - head)..];
+                        }
+
+                        var status = result.TimedOut
+                            ? $"[killed after {timeout}s timeout]"
+                            : $"[exit {result.ExitCode}, {result.Duration.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)}s]";
+                        text = (string.IsNullOrWhiteSpace(shown) ? string.Empty : shown.TrimEnd('\n', '\r') + "\n") + status;
+                    }
+
+                    this.messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, text)]));
+                    pending.RemoveAt(0);
+                    this.Event?.Invoke(new CommandFinishedEvent(command, result, text));
+                }
+
+                // Модель могла поправить файл контекста своей командой в этом ходе — её версия идёт дальше.
+                LoadIfEdited();
+                var context = this.lastContextTokens.ToString("N0", CultureInfo.InvariantCulture)
+                              + (this.options.ContextWindow is { } window
+                                  ? " / " + window.ToString("N0", CultureInfo.InvariantCulture)
+                                  : string.Empty);
+                var line = $"[harness] turn {this.turn} | context {context} tokens"
+                           + $" | total in {this.inputTokens.ToString("N0", CultureInfo.InvariantCulture)}"
+                           + $" (cached {this.cachedTokens.ToString("N0", CultureInfo.InvariantCulture)})"
+                           + $" out {this.outputTokens.ToString("N0", CultureInfo.InvariantCulture)}"
+                           + (this.options.Pricing is null
+                               ? string.Empty
+                               : $" | ${this.cost.ToString("0.00", CultureInfo.InvariantCulture)}")
+                           + $" | {(this.clock.Elapsed.TotalMinutes).ToString("0.0", CultureInfo.InvariantCulture)} min elapsed";
+                notes.Add(line);
+                this.messages.Add(new ChatMessage(ChatRole.User, string.Join("\n", notes)));
+                notes.Clear();
+                Save();
+                this.Event?.Invoke(new MeterEvent(line));
+
+                var hasCalls = response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Any();
+                // Ответ, обрезанный по лимиту вывода, — не решение модели остановиться: она получает ещё ход.
+                if (!hasCalls && response.FinishReason != ChatFinishReason.Length)
+                {
+                    return reply;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Каждому вызову средства нужен результат, иначе следующий запрос API отвергнет.
+            foreach (var call in pending)
+            {
+                this.messages.Add(new ChatMessage(
+                    ChatRole.Tool, [new FunctionResultContent(call.CallId, "[cancelled by the user]")]));
+            }
+
+            Save();
+            throw;
+        }
+        finally
+        {
+            this.clock.Stop();
+        }
+    }
+}

@@ -1,0 +1,169 @@
+using System.Diagnostics;
+using Freehand.Core;
+using Xunit;
+
+namespace Freehand.Tests;
+
+/// <summary>Средство оболочки на настоящем bash (Git Bash на Windows) и pwsh — без модели.</summary>
+public sealed class ShellTests : IDisposable
+{
+    private readonly string work = Path.Combine(Path.GetTempPath(), "freehand-tests-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(this.work))
+        {
+            Directory.Delete(this.work, recursive: true);
+        }
+    }
+
+    private static Shell Bash()
+    {
+        var shell = Shell.Detect();
+        Assert.SkipUnless(shell.Name == "bash", "bash не найден");
+        return shell;
+    }
+
+    private static Shell Pwsh()
+    {
+        var path = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => Path.Combine(d, OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh"))
+            .FirstOrDefault(File.Exists);
+        Assert.SkipWhen(path is null, "pwsh не найден");
+        return new Shell("pwsh", path!);
+    }
+
+    private static bool Alive(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    [Fact]
+    public void Detect_OnWindows_SkipsWslLauncher()
+    {
+        var shell = Shell.Detect();
+
+        Assert.DoesNotContain(Environment.SystemDirectory, shell.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(shell.ExecutablePath));
+    }
+
+    [Fact]
+    public async Task Bash_ReturnsOutputAndZeroExitCode()
+    {
+        var result = await Bash().RunAsync("echo hello; echo world", 30, this.work, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.False(result.TimedOut);
+        Assert.Equal("hello\nworld\n", result.Output);
+    }
+
+    [Fact]
+    public async Task Bash_NonZeroExitCode_KeepsStderrInOutput()
+    {
+        var result = await Bash().RunAsync("echo oops >&2; exit 3", 30, this.work, TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, result.ExitCode);
+        Assert.False(result.TimedOut);
+        Assert.Contains("oops", result.Output);
+    }
+
+    [Fact]
+    public async Task Bash_CyrillicOutput_IsUtf8()
+    {
+        var result = await Bash().RunAsync("echo 'привет, мир — ёЁ'", 30, this.work, TestContext.Current.CancellationToken);
+
+        Assert.Equal("привет, мир — ёЁ\n", result.Output);
+    }
+
+    [Fact]
+    public async Task Bash_Timeout_KillsWholeProcessTree()
+    {
+        // Два потомка: фоновый и тот, которого ждёт wait. На msys PID процесса Windows лежит в /proc/<pid>/winpid.
+        const string command = """
+            sleep 200 & if [ -r /proc/$!/winpid ]; then cat /proc/$!/winpid; else echo $!; fi
+            sleep 201 & if [ -r /proc/$!/winpid ]; then cat /proc/$!/winpid; else echo $!; fi
+            wait
+            """;
+        var watch = Stopwatch.StartNew();
+
+        var result = await Bash().RunAsync(command, 3, this.work, TestContext.Current.CancellationToken);
+
+        Assert.True(result.TimedOut);
+        Assert.InRange(watch.Elapsed.TotalSeconds, 2.5, 10);
+        var pids = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToList();
+        Assert.Equal(2, pids.Count);
+        var settle = Stopwatch.StartNew();
+        while (pids.Any(Alive) && settle.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        Assert.All(pids, pid => Assert.False(Alive(pid), $"потомок {pid} пережил таймаут"));
+    }
+
+    [Fact]
+    public async Task Bash_DetachedJob_DoesNotHoldTheCall()
+    {
+        var watch = Stopwatch.StartNew();
+
+        var result = await Bash().RunAsync(
+            "sleep 30 & if [ -r /proc/$!/winpid ]; then cat /proc/$!/winpid; else echo $!; fi",
+            30, this.work, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"вызов ждал {watch.Elapsed}");
+        var pid = int.Parse(result.Output.Trim());
+        Assert.True(Alive(pid), "отсоединённая задача должна пережить обычное завершение команды");
+        Process.GetProcessById(pid).Kill();
+    }
+
+    [Fact]
+    public async Task Bash_Cancellation_ThrowsAndKillsTree()
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(1));
+        var watch = Stopwatch.StartNew();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => Bash().RunAsync("sleep 100", 60, this.work, cts.Token));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"отмена заняла {watch.Elapsed}");
+    }
+
+    [Fact]
+    public async Task Pwsh_CyrillicOutputAndExitCode()
+    {
+        var result = await Pwsh().RunAsync(
+            "Write-Output 'привет из pwsh'; pwsh -NoProfile -c 'exit 4'", 60, this.work, TestContext.Current.CancellationToken);
+
+        Assert.Contains("привет из pwsh", result.Output);
+        Assert.Equal(4, result.ExitCode);
+    }
+
+    [Fact]
+    public async Task Pwsh_Timeout_KillsChildProcess()
+    {
+        var result = await Pwsh().RunAsync(
+            "$p = Start-Process pwsh -ArgumentList '-NoProfile','-c','Start-Sleep 200' -PassThru -NoNewWindow; $p.Id; Start-Sleep 300",
+            5, this.work, TestContext.Current.CancellationToken);
+
+        Assert.True(result.TimedOut);
+        var pid = int.Parse(result.Output.Trim().Split('\n')[0]);
+        var settle = Stopwatch.StartNew();
+        while (Alive(pid) && settle.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        Assert.False(Alive(pid), $"потомок {pid} пережил таймаут");
+    }
+}
