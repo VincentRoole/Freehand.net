@@ -39,7 +39,9 @@
 
 - `src/Freehand.Core/` — библиотека: `Agent` (цикл, файл контекста, счётчик, события), `Shell` (средство оболочки).
 - `src/Freehand.Cli/` — программа `freehand`.
-- `tests/Freehand.Tests/` — модульные тесты ядра.
+- `src/Freehand.Agents/` — harness: Freehand как агент Microsoft Agent Framework.
+- `src/Freehand.Agents.Host/` — программа `freehand-agents` поверх harness.
+- `tests/Freehand.Tests/` — модульные тесты ядра и harness.
 
 ## Запуск
 
@@ -97,6 +99,55 @@ var agent = new Agent(client, new AgentOptions
 agent.Event += e => Console.Error.WriteLine(e);
 var result = await agent.RunAsync("задача", cancellationToken);
 ```
+
+## Harness на Microsoft Agent Framework
+
+`src/Freehand.Agents/` делает Freehand агентом [Microsoft Agent Framework](https://learn.microsoft.com/agent-framework/)
+(`Microsoft.Agents.AI`): `FreehandAgent` — наследник `AIAgent`, внутри каждой сессии крутится цикл `Agent` ядра.
+Такого агента можно передать во всё, что принимает `AIAgent` (workflow, хостинг, DevUI); сами эти интеграции здесь
+не сделаны.
+
+- **Идея не меняется.** Модель видит одно средство оболочки и промпт ядра; фреймворк не добавляет ни средств, ни
+  инструкций, ни сжатия контекста. Готовый `HarnessAgent` из `Microsoft.Agents.AI.Harness` не используется: он
+  приносит свои инструкции, todo, режимы, навыки, файловую память, веб-поиск и компакцию.
+- **Сессия = каталог сессии.** `CreateSessionAsync` создаёт подкаталог в корне сессий, `SerializeSessionAsync`
+  записывает путь к нему, `DeserializeSessionAsync` продолжает тот же `context.json`. Каталог по выбору —
+  `OpenSession(путь)`.
+- **Стриминг по мере появления.** Текст модели — `TextContent`, команда — `FunctionCallContent`
+  (`InformationalOnly`: уже выполнена агентом), её вывод — `FunctionResultContent`; исходное событие ядра
+  (`MeterEvent`, `ContextEditedEvent` и др.) — в `RawRepresentation`; последнее обновление несёт
+  `FreehandAgent.FinalReply` с итогом.
+- **Отмена** через `CancellationToken` прерывает идущую команду (дерево процессов) и записывает результат вызова.
+- Задача — текст входных сообщений; нетекстовое содержимое не передаётся. В одной сессии — одна задача за раз.
+
+```csharp
+using Freehand.Agents;
+using Freehand.Core;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+
+IChatClient client = /* любой провайдер Microsoft.Extensions.AI */;
+AIAgent agent = new FreehandAgent(client, sessionsRoot: "sessions",
+    directory => new AgentOptions { SessionDirectory = directory, WorkingDirectory = "work" });
+
+var session = await agent.CreateSessionAsync();
+await foreach (var update in agent.RunStreamingAsync("Найди самый большой файл", session))
+{
+    Console.Error.Write(update.Text);   // текст модели по мере появления; команды — в update.Contents
+}
+
+var saved = await agent.SerializeSessionAsync(session);   // позже: DeserializeSessionAsync(saved) — продолжение
+```
+
+Программа `freehand-agents` — то же через API `AIAgent`, с теми же переменными окружения, что у `freehand`:
+
+```powershell
+$env:OPENAI_API_KEY = "<ключ>"
+dotnet run --project src/Freehand.Agents.Host -- -m gpt-5 -p "Найди в этом каталоге самый большой файл" --session s.json
+```
+
+Активность — в stderr, итог — в stdout; `--session <файл.json>` — сериализованная сессия: существующий файл
+продолжает разговор, после задачи сессия записывается в него. Все параметры: `freehand-agents --help`.
 
 ## Лицензия оригинала
 
