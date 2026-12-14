@@ -13,7 +13,8 @@
 - `src/Freehand.Cli/` — консольная программа `freehand` поверх ядра.
 - `src/Freehand.Agents/` — harness на `Microsoft.Agents.AI` поверх ядра: `FreehandAgent : AIAgent`, `FreehandSession`.
 - `src/Freehand.Agents.Host/` — консольная программа `freehand-agents`: тот же агент через API `AIAgent` (стриминг, сериализация сессии),
-  настройки из `appsettings.json` (раздел `Freehand`; ключ — только в `appsettings.Local.json` или `FREEHAND_APIKEY`) и журнал Serilog.
+  настройки из `appsettings.json` (раздел `Freehand`: именованные подключения `Providers` и их модели с лимитами;
+  ключи — только в `appsettings.Local.json` или `FREEHAND_APIKEY`) и журнал Serilog.
 - `src/Freehand.OpenAI/`, `src/Freehand.Anthropic/` — провайдеры модели: реализации `IChatClientProvider` из ядра.
 - `tests/Freehand.Tests/` — модульные тесты ядра и harness.
 - `Freehand.slnx` — решение. Версии пакетов — в `Directory.Packages.props` (central package management).

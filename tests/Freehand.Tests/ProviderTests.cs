@@ -56,11 +56,12 @@ public sealed class ProviderTests : IDisposable
 
         var settings = new FreehandSettings
         {
-            Provider = name, ApiKey = Key, Model = "m", BaseUrl = url, ResponseTokenLimit = 4321, ContextTokenLimit = 100_000,
+            Provider = "stub", Model = "vendor/model:q4",
+            Providers = { ["stub"] = new() { Type = name, ApiKey = Key, BaseUrl = url, Models = { new() { Id = "vendor/model:q4", OutputLimit = 4321, ContextLimit = 100_000 } } } },
         };
-        var (provider, connection) = settings.Resolve();
-        using var client = provider.CreateChatClient(connection);
-        var agent = new Agent(client, settings.CreateAgentOptions(Path.Combine(this.root, "session"), this.root, 30));
+        var selection = settings.Resolve();
+        using var client = selection.Provider.CreateChatClient(selection.Connection);
+        var agent = new Agent(client, selection.CreateAgentOptions(Path.Combine(this.root, "session"), this.root, 30));
 
         var result = await agent.RunAsync("скажи", TestContext.Current.CancellationToken);
         await serving;
@@ -69,6 +70,7 @@ public sealed class ProviderTests : IDisposable
         // Оба SDK передают ключ API в заголовке Authorization: Bearer.
         Assert.All(requests, r => Assert.Equal($"Bearer {Key}", r.Key));
         Assert.Contains($"\"{limitField}\":4321", requests[0].Body);
+        Assert.Contains("\"model\":\"vendor/model:q4\"", requests[0].Body);
         Assert.Contains($"\"name\":\"{shell}\"", requests[0].Body);
         Assert.Contains("from-tool", requests[1].Body);
     }
@@ -86,9 +88,12 @@ public sealed class ProviderTests : IDisposable
             """{"type":"error","error":{"type":"authentication_error","message":"Incorrect API key provided: sk-test-***cdef"}}"""),
             TestContext.Current.CancellationToken);
 
-        var settings = new FreehandSettings { Provider = name, ApiKey = Key, Model = "m", BaseUrl = url };
-        var (provider, connection) = settings.Resolve();
-        using var client = provider.CreateChatClient(connection);
+        var settings = new FreehandSettings
+        {
+            Provider = "stub", Model = "m", Providers = { ["stub"] = new() { Type = name, ApiKey = Key, BaseUrl = url } },
+        };
+        var selection = settings.Resolve();
+        using var client = selection.Provider.CreateChatClient(selection.Connection);
         var sink = new MemorySink();
         using var log = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
 

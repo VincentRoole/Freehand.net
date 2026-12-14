@@ -21,25 +21,27 @@ const string Help = """
 
     Параметры:
       -p, --prompt <текст>      задача (обязательно); активность — в stderr, итог — в stdout
-      -m, --model <id>          модель (Freehand:Model)
+          --provider <имя>      подключение из Freehand:Providers (Freehand:Provider)
+      -m, --model <id>          модель подключения (Freehand:Model)
           --base-url <url>      свой endpoint (Freehand:BaseUrl), например http://localhost:11434/v1
       -C, --workdir <каталог>   где выполняются команды (по умолчанию текущий)
           --session <файл.json> сериализованная сессия агента: существующий файл — продолжить разговор,
                                 после задачи сессия записывается в него (каталоги сессий — ~/.freehand/sessions)
           --timeout <сек>       таймаут команды по умолчанию (120)
-          --context-window <n>  лимит токенов контекста (Freehand:ContextTokenLimit) — для строки счётчика
+          --context-window <n>  окно контекста вместо ContextLimit модели — для строки счётчика
       -h, --help                эта справка
 
-    Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (OpenAI или Anthropic),
-    ApiKey, Model, BaseUrl, ContextTokenLimit, ResponseTokenLimit. Их перекрывают по порядку:
-    appsettings.Local.json, переменные FREEHAND_* (FREEHAND_APIKEY, FREEHAND_MODEL, ...), параметры выше.
-    Ключ API кладите в appsettings.Local.json или FREEHAND_APIKEY (для локального сервера без ключа —
-    любое значение). Журнал настраивается разделом Serilog: по умолчанию stderr и ~/.freehand/logs.
+    Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (имя подключения), Model и
+    Providers — подключения с Type (OpenAI или Anthropic), BaseUrl, ApiKey и списком Models (Id, ContextLimit,
+    OutputLimit). Файл перекрывают по порядку: appsettings.Local.json, переменные FREEHAND_* (FREEHAND_PROVIDER,
+    FREEHAND_MODEL, FREEHAND_APIKEY, ...), параметры выше. Ключ API кладите в appsettings.Local.json или
+    FREEHAND_APIKEY; подключению со своим BaseUrl ключ не обязателен. Журнал настраивается разделом Serilog:
+    по умолчанию stderr и ~/.freehand/logs.
 
     Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
     """;
 
-string? prompt = null, model = null, baseUrl = null, workdir = null, sessionFile = null;
+string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null;
 int? timeout = null, contextWindow = null;
 string? current = null, currentValue = null;
 try
@@ -63,6 +65,7 @@ try
         switch (name)
         {
             case "-p" or "--prompt": prompt = value; break;
+            case "--provider": providerName = value; break;
             case "-m" or "--model": model = value; break;
             case "--base-url": baseUrl = value; break;
             case "-C" or "--workdir": workdir = value; break;
@@ -93,7 +96,19 @@ if (string.IsNullOrWhiteSpace(home))
     Environment.SetEnvironmentVariable("FREEHAND_HOME", home);
 }
 
+// В журнале — текст модели и команды, а в них могут оказаться секреты: на Unix каталог доступен только владельцу.
+if (!OperatingSystem.IsWindows())
+{
+    Directory.CreateDirectory(
+        Path.Combine(home, "logs"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+}
+
 var arguments = new Dictionary<string, string?>();
+if (providerName is not null)
+{
+    arguments["Provider"] = providerName;
+}
+
 if (model is not null)
 {
     arguments["Model"] = model;
@@ -109,14 +124,12 @@ if (contextWindow is not null)
     arguments["ContextTokenLimit"] = contextWindow.Value.ToString(CultureInfo.InvariantCulture);
 }
 
-FreehandSettings settings;
-IChatClientProvider provider;
-ChatProviderSettings connection;
+ModelSelection selection;
 Serilog.Core.Logger logger;
 try
 {
-    (settings, var configuration) = FreehandSettings.Load(AppContext.BaseDirectory, arguments, Environment.GetEnvironmentVariables());
-    (provider, connection) = settings.Resolve();
+    var (settings, configuration) = FreehandSettings.Load(AppContext.BaseDirectory, arguments, Environment.GetEnvironmentVariables());
+    selection = settings.Resolve();
     logger = new LoggerConfiguration().ReadFrom.Configuration(configuration).CreateLogger();
 }
 catch (Exception ex)
@@ -128,11 +141,11 @@ catch (Exception ex)
 
 // Dispose при любом выходе сбрасывает журнал на диск.
 using var log = logger;
-var journal = new Journal(log, connection.ApiKey);
+var journal = new Journal(log, selection.Connection.ApiKey);
 AIAgent agent = new FreehandAgent(
-    provider.CreateChatClient(connection),
+    selection.Provider.CreateChatClient(selection.Connection),
     Path.Combine(home, "sessions"),
-    directory => settings.CreateAgentOptions(
+    directory => selection.CreateAgentOptions(
         directory, Path.GetFullPath(workdir ?? Environment.CurrentDirectory), timeout ?? 120));
 
 using var cts = new CancellationTokenSource();
@@ -157,10 +170,17 @@ catch (Exception ex)
 }
 
 journal.Write(LogEventLevel.Information,
-    $"freehand-agents: провайдер {provider.Name}, модель {connection.Model}, "
-    + $"лимит контекста {settings.ContextTokenLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
-    + $"лимит ответа {settings.ResponseTokenLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
+    $"freehand-agents: подключение {selection.Name} ({selection.Provider.Name}), модель {selection.Connection.Model}, "
+    + $"лимит контекста {selection.ContextLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
+    + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
     + $"сессия {((FreehandSession)session).Directory}");
+if (!selection.ModelListed)
+{
+    journal.Write(LogEventLevel.Warning,
+        $"freehand-agents: модели {selection.Connection.Model} нет в списке Models подключения {selection.Name} — "
+        + "лимиты модели не заданы.");
+}
+
 var exitCode = 0;
 try
 {

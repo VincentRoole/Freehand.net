@@ -2,6 +2,7 @@ using System.Collections;
 using Freehand.Agents.Host;
 using Freehand.Anthropic;
 using Freehand.OpenAI;
+using Microsoft.Extensions.AI;
 using Xunit;
 
 namespace Freehand.Tests;
@@ -9,11 +10,21 @@ namespace Freehand.Tests;
 /// <summary>Настройки программы <c>freehand-agents</c>: источники, приоритет, выбор провайдера, лимиты.</summary>
 public sealed class SettingsTests : IDisposable
 {
+    private const string LocalModel = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M";
+
     private const string Full = """
         {
           "Freehand": {
-            "Provider": "OpenAI", "ApiKey": "file-key", "Model": "file-model", "BaseUrl": "http://file.example/v1",
-            "ContextTokenLimit": 111000, "ResponseTokenLimit": 2222
+            "Provider": "local-ai", "Model": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M",
+            "Providers": {
+              "local-ai": {
+                "Type": "OpenAI", "BaseUrl": "http://localhost:38000/v1",
+                "Models": [ { "Id": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M", "Name": "Qwen", "ContextLimit": 65536, "OutputLimit": 16384 } ]
+              },
+              "openai": { "Type": "openai", "ApiKey": "file-key", "Models": [ { "Id": "gpt-x" }, { "Id": "gpt-y" } ] },
+              "anthropic": { "Type": "Anthropic", "ApiKey": "file-key", "Models": [ { "Id": "claude-x", "OutputLimit": 100 } ] },
+              "broken": { "Type": "Gemini", "ApiKey": "k" }
+            }
           }
         }
         """;
@@ -21,124 +32,156 @@ public sealed class SettingsTests : IDisposable
     private static readonly Dictionary<string, string?> NoArguments = [];
     private readonly string directory = Directory.CreateTempSubdirectory("freehand-settings-").FullName;
 
+    public SettingsTests() => File.WriteAllText(Path.Combine(this.directory, "appsettings.json"), Full);
+
     public void Dispose() => Directory.Delete(this.directory, recursive: true);
 
+    private FreehandSettings Load(Dictionary<string, string?>? arguments = null, Hashtable? environment = null) =>
+        FreehandSettings.Load(this.directory, arguments ?? NoArguments, environment ?? []).Settings;
+
     [Fact]
-    public void Load_BindsFreehandSection()
+    public void Resolve_ModelIdWithColonAndSlash_GetsItsLimits_AndReachesClientUnchanged()
     {
-        File.WriteAllText(Path.Combine(this.directory, "appsettings.json"), Full);
+        var selection = this.Load().Resolve();
+        using var client = selection.Provider.CreateChatClient(selection.Connection);
+        var options = selection.CreateAgentOptions("session", "work", 30);
 
-        var (settings, _) = FreehandSettings.Load(this.directory, NoArguments, new Hashtable());
-
-        Assert.Equal("OpenAI", settings.Provider);
-        Assert.Equal("file-key", settings.ApiKey);
-        Assert.Equal("file-model", settings.Model);
-        Assert.Equal("http://file.example/v1", settings.BaseUrl);
-        Assert.Equal(111000, settings.ContextTokenLimit);
-        Assert.Equal(2222, settings.ResponseTokenLimit);
+        Assert.Equal(LocalModel, selection.Connection.Model);
+        Assert.Equal(LocalModel, client.GetService<ChatClientMetadata>()!.DefaultModelId);
+        Assert.True(selection.ModelListed);
+        Assert.Equal(65536, options.ContextWindow);
+        Assert.Equal(16384, options.ChatOptions!.MaxOutputTokens);
+        Assert.Equal("no-key", selection.Connection.ApiKey);   // локальный сервер: пустой ключ — не ошибка
     }
 
     [Fact]
     public void Load_PriorityIsFileThenLocalThenEnvironmentThenArguments()
     {
-        File.WriteAllText(Path.Combine(this.directory, "appsettings.json"), Full);
         File.WriteAllText(
             Path.Combine(this.directory, "appsettings.Local.json"),
-            """{ "Freehand": { "ApiKey": "local-key", "Model": "local-model", "BaseUrl": "http://local.example" } }""");
+            """{ "Freehand": { "Model": "local-model", "Providers": { "local-ai": { "ApiKey": "local-key", "BaseUrl": "http://local.example" } } } }""");
         var environment = new Hashtable
         {
             ["FREEHAND_MODEL"] = "env-model",
             ["FREEHAND_BASE_URL"] = "http://env.example",
             ["FREEHAND_PROVIDER"] = "",
         };
-        var arguments = new Dictionary<string, string?> { ["Model"] = "arg-model" };
 
-        var (settings, _) = FreehandSettings.Load(this.directory, arguments, environment);
+        var selection = this.Load(new() { ["Model"] = "arg-model" }, environment).Resolve();
 
-        Assert.Equal("OpenAI", settings.Provider);             // пустая переменная не затирает файл
-        Assert.Equal("local-key", settings.ApiKey);            // Local перекрывает appsettings.json
-        Assert.Equal("http://env.example", settings.BaseUrl);  // окружение перекрывает Local
-        Assert.Equal("arg-model", settings.Model);             // аргумент перекрывает всё
+        Assert.Equal("local-ai", selection.Name);                                    // пустая переменная не затирает файл
+        Assert.Equal("local-key", selection.Connection.ApiKey);                      // Local перекрывает appsettings.json
+        Assert.Equal("http://env.example/", selection.Connection.BaseUrl!.ToString()); // окружение перекрывает Local
+        Assert.Equal("arg-model", selection.Connection.Model);                       // аргумент перекрывает всё
+        Assert.False(selection.ModelListed);
+        Assert.Null(selection.ContextLimit);
     }
 
     [Theory]
     [InlineData("FREEHAND_APIKEY")]
     [InlineData("FREEHAND_API_KEY")]
+    [InlineData("FREEHAND_Providers__local-ai__ApiKey")]
     public void Load_ApiKeyFromEnvironment(string name)
     {
-        File.WriteAllText(Path.Combine(this.directory, "appsettings.json"), Full);
+        var selection = this.Load(environment: new() { [name] = "env-key" }).Resolve();
 
-        var (settings, _) = FreehandSettings.Load(this.directory, NoArguments, new Hashtable { [name] = "env-key" });
-
-        Assert.Equal("env-key", settings.ApiKey);
+        Assert.Equal("env-key", selection.Connection.ApiKey);
     }
 
     [Theory]
-    [InlineData("OpenAI", "openai-env-key")]
-    [InlineData("Anthropic", "")]
-    public void Load_OpenAIVariablesApplyOnlyToOpenAI(string provider, string expectedKey)
+    [InlineData("openai", "gpt-x")]
+    [InlineData("ANTHROPIC", "claude-x")]
+    public void Load_ProviderArgumentWithoutModel_TakesFirstModelOfThatConnection(string name, string expected)
+    {
+        var selection = this.Load(new() { ["Provider"] = name }).Resolve();
+
+        Assert.Equal(expected, selection.Connection.Model);
+    }
+
+    [Fact]
+    public void Load_OpenAIVariables_ApplyOnlyToCloudOpenAI()
     {
         File.WriteAllText(
-            Path.Combine(this.directory, "appsettings.json"),
-            $$"""{ "Freehand": { "Provider": "{{provider}}", "ApiKey": "" } }""");
+            Path.Combine(this.directory, "appsettings.Local.json"),
+            """{ "Freehand": { "Providers": { "openai": { "ApiKey": "" } } } }""");
+        var environment = new Hashtable { ["OPENAI_API_KEY"] = "openai-env-key" };
 
-        var (settings, _) = FreehandSettings.Load(
-            this.directory, NoArguments, new Hashtable { ["OPENAI_API_KEY"] = "openai-env-key" });
+        var cloud = this.Load(new() { ["Provider"] = "openai" }, environment).Resolve();
+        var local = this.Load(environment: environment).Resolve();
 
-        Assert.Equal(expectedKey, settings.ApiKey);
+        Assert.Equal("openai-env-key", cloud.Connection.ApiKey);
+        Assert.Equal("no-key", local.Connection.ApiKey);   // ключ OpenAI не уходит на локальный сервер
     }
 
     [Theory]
     [InlineData("openai", typeof(OpenAIChatClientProvider))]
     [InlineData("OPENAI", typeof(OpenAIChatClientProvider))]
-    [InlineData("anthropic", typeof(AnthropicChatClientProvider))]
     [InlineData("Anthropic", typeof(AnthropicChatClientProvider))]
-    public void Resolve_SelectsProviderIgnoringCase_AndCreatesClient(string name, Type expected)
+    public void Resolve_SelectsConnectionIgnoringCase_AndCreatesClient(string name, Type expected)
     {
-        var settings = new FreehandSettings { Provider = name, ApiKey = "key", Model = "model" };
+        var selection = this.Load(new() { ["Provider"] = name }).Resolve();
+        using var client = selection.Provider.CreateChatClient(selection.Connection);
 
-        var (provider, connection) = settings.Resolve();
-        using var client = provider.CreateChatClient(connection);
-
-        Assert.IsType(expected, provider);
+        Assert.IsType(expected, selection.Provider);
         Assert.NotNull(client);
     }
 
     [Theory]
-    [InlineData("Gemini", "key", "model", null, "OpenAI, Anthropic")]
-    [InlineData("", "key", "model", null, "OpenAI, Anthropic")]
-    [InlineData("OpenAI", "  ", "model", null, "ключ API")]
-    [InlineData("Anthropic", "key", "", null, "модель")]
-    [InlineData("OpenAI", "key", "model", "localhost:11434", "BaseUrl")]
-    public void Resolve_InvalidSettings_ExplainsWhatIsWrong(string name, string key, string model, string? baseUrl, string expected)
+    [InlineData("Provider", "gemini", "anthropic, broken, local-ai, openai")]
+    [InlineData("Provider", "broken", "OpenAI, Anthropic")]
+    [InlineData("BaseUrl", "localhost:11434", "BaseUrl")]
+    [InlineData("ResponseTokenLimit", "0", "больше нуля")]
+    public void Resolve_InvalidSettings_ExplainsWhatIsWrong(string key, string value, string expected)
     {
-        var settings = new FreehandSettings { Provider = name, ApiKey = key, Model = model, BaseUrl = baseUrl };
-
-        var error = Assert.Throws<ArgumentException>(() => settings.Resolve());
+        var error = Assert.Throws<ArgumentException>(() => this.Load(new() { [key] = value }).Resolve());
 
         Assert.Contains(expected, error.Message);
     }
 
     [Fact]
-    public void CreateAgentOptions_PassesBothLimits()
+    public void Resolve_CloudConnectionWithoutKey_IsAnError()
     {
-        var settings = new FreehandSettings { ContextTokenLimit = 111000, ResponseTokenLimit = 2222 };
+        File.WriteAllText(
+            Path.Combine(this.directory, "appsettings.Local.json"),
+            """{ "Freehand": { "Providers": { "anthropic": { "ApiKey": "  " } } } }""");
 
-        var options = settings.CreateAgentOptions("session", "work", 30);
+        var error = Assert.Throws<ArgumentException>(() => this.Load(new() { ["Provider"] = "anthropic" }).Resolve());
 
-        Assert.Equal(111000, options.ContextWindow);
-        Assert.Equal(2222, options.ChatOptions!.MaxOutputTokens);
+        Assert.Contains("ключ API", error.Message);
     }
 
     [Fact]
-    public void CommittedAppSettings_HaveNoKey()
+    public void Resolve_SectionLimits_OverrideModelLimits()
     {
-        var (settings, configuration) = FreehandSettings.Load(AppContext.BaseDirectory, NoArguments, new Hashtable());
+        var selection = this.Load(new() { ["ContextTokenLimit"] = "111000", ["ResponseTokenLimit"] = "2222" }).Resolve();
 
-        // appsettings.json копируется рядом с тестами из хост-программы; локальный файл разработчика здесь не читается.
-        var committed = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
-        Assert.Contains("\"ApiKey\": \"\"", committed);
-        Assert.NotEmpty(configuration.GetSection("Serilog:WriteTo").GetChildren());
-        Assert.NotNull(settings);
+        Assert.Equal(111000, selection.ContextLimit);
+        Assert.Equal(2222, selection.OutputLimit);
+    }
+
+    [Fact]
+    public void CommittedAppSettings_DefaultToLocalModelWithUserLimits_AndHaveNoKeys()
+    {
+        // appsettings.json копируется рядом с тестами из хост-программы.
+        var committed = Directory.CreateTempSubdirectory("freehand-committed-").FullName;
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), Path.Combine(committed, "appsettings.json"));
+        try
+        {
+            var (settings, configuration) = FreehandSettings.Load(committed, NoArguments, new Hashtable());
+            var selection = settings.Resolve();
+
+            Assert.Equal("local-ai", selection.Name);
+            Assert.Equal(LocalModel, selection.Connection.Model);
+            Assert.Equal("http://localhost:38000/v1", selection.Connection.BaseUrl!.ToString());
+            Assert.Equal(65536, selection.ContextLimit);
+            Assert.Equal(16384, selection.OutputLimit);
+            Assert.Equal(["anthropic", "local-ai", "openai"], settings.Providers.Keys.Order());
+            Assert.All(settings.Providers.Values, p => Assert.Equal(string.Empty, p.ApiKey));
+            Assert.NotEmpty(configuration.GetSection("Serilog:WriteTo").GetChildren());
+        }
+        finally
+        {
+            Directory.Delete(committed, recursive: true);
+        }
     }
 }
