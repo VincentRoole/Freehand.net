@@ -465,33 +465,160 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    /// <summary>Выводит детализацию предыдущей сессии (или сессии с указанным именем) для команды <c>/details</c>.</summary>
-    private void ShowSessionDetails(string requested)
+    /// <summary>
+    /// Команда <c>/details</c>: отчёт о предыдущей сессии (или о сессии с указанным именем), сохранение в историю;
+    /// <c>/details full [имя]</c> — с запросами, командами и вызовами MCP/скиллов;
+    /// <c>/details commands [имя]</c> — только команды и вызовы;
+    /// <c>/details all</c> — загрузить все сессии, <c>/details history [с] [по]</c> — история за период, <c>/details db</c> — путь к базе.
+    /// </summary>
+    private void ShowSessionDetails(string arg)
     {
         var currentDir = this.session is FreehandSession fsd ? fsd.Directory : null;
         var sessionsRoot = currentDir is not null
             ? Path.GetDirectoryName(currentDir)!
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".freehand", "sessions");
         var home = Path.GetDirectoryName(sessionsRoot)!;
-        var found = SessionDetails.FindSession(sessionsRoot, currentDir is null ? null : Path.GetFileName(currentDir), requested);
-        if (found is not { } target)
+        var logsDir = Path.Combine(home, "logs");
+        var store = new SessionDetailsStore(Path.Combine(home, "details.db"));
+        var words = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var command = words.Length == 0 ? string.Empty : words[0].ToLowerInvariant();
+
+        if (command == "db")
         {
-            this.WriteTranscript($"{Yellow}Предыдущая сессия не найдена в {sessionsRoot}.{Reset}");
+            this.WriteTranscript($"База детализаций: {store.DatabasePath}");
             return;
         }
 
-        var toolServers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (command == "history")
+        {
+            this.ShowDetailsHistory(store, words.Skip(1).ToArray());
+            return;
+        }
+
+        if (command == "all")
+        {
+            var saved = 0;
+            foreach (var (dir, next) in SessionDetails.ListSessions(sessionsRoot))
+            {
+                store.Save(SessionDetails.Analyze(dir, next, logsDir, this.ToolServers()), DateTime.Now);
+                saved++;
+            }
+
+            this.WriteTranscript($"{Green}Сохранено сессий: {saved}. База: {store.DatabasePath}{Reset}");
+            return;
+        }
+
+        var includeDetails = command == "full";
+        var commandsOnly = command is "commands" or "cmd";
+        var requested = (includeDetails || commandsOnly)
+            ? (words.Length > 1 ? words[1] : null)
+            : (words.Length > 0 ? words[0] : null);
+
+        var found = SessionDetails.FindSession(sessionsRoot, currentDir is null ? null : Path.GetFileName(currentDir), requested);
+        SessionReport report;
+        var savedNow = false;
+        if (found is { } target)
+        {
+            report = SessionDetails.Analyze(target.Directory, target.NextName, logsDir, this.ToolServers());
+            store.Save(report, DateTime.Now);
+            savedNow = true;
+        }
+        else if (requested is not null && store.Get(requested) is { } stored)
+        {
+            report = stored;
+        }
+        else
+        {
+            this.WriteTranscript($"{Yellow}Сессия не найдена в {sessionsRoot} и в базе {store.DatabasePath}.{Reset}");
+            return;
+        }
+
+        var lines = commandsOnly
+            ? SessionDetails.RenderCommands(report)
+            : SessionDetails.Render(report, includeDetails);
+        foreach (var line in lines)
+        {
+            this.WriteTranscript(line);
+        }
+
+        this.WriteTranscript(savedNow
+            ? $"{Dim}Сохранено в {store.DatabasePath}{Reset}"
+            : $"{Dim}Загружено из базы {store.DatabasePath}{Reset}");
+    }
+
+    /// <summary>Выводит историю детализаций за период: <c>/details history [с] [по]</c>, даты ГГГГ-ММ-ДД.</summary>
+    private void ShowDetailsHistory(SessionDetailsStore store, string[] args)
+    {
+        DateTime? from = null;
+        DateTime? to = null;
+        if (args.Length > 0)
+        {
+            if (!DateTime.TryParseExact(args[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedFrom))
+            {
+                this.WriteTranscript($"{Yellow}Дата начала — в формате ГГГГ-ММ-ДД, например 2026-12-14.{Reset}");
+                return;
+            }
+
+            from = parsedFrom;
+        }
+
+        if (args.Length > 1)
+        {
+            if (!DateTime.TryParseExact(args[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTo))
+            {
+                this.WriteTranscript($"{Yellow}Дата конца — в формате ГГГГ-ММ-ДД, например 2026-12-15.{Reset}");
+                return;
+            }
+
+            to = parsedTo.AddDays(1);
+        }
+
+        var lines = SessionDetails.RenderHistory(
+            store.DatabasePath,
+            from,
+            to,
+            store.History(from, to),
+            store.ToolTotals(from, to),
+            store.SkillTotals(from, to));
+        foreach (var line in lines)
+        {
+            this.WriteTranscript(line);
+        }
+    }
+
+    /// <summary>Соответствие MCP-инструментов их серверам для отчёта о сессии.</summary>
+    private Dictionary<string, string> ToolServers()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var status in this.mcp.Statuses)
         {
             foreach (var tool in status.ToolNames)
             {
-                toolServers[tool] = status.Name;
+                map[tool] = status.Name;
             }
         }
 
-        foreach (var line in SessionDetails.Build(target.Directory, target.NextName, Path.Combine(home, "logs"), toolServers))
+        return map;
+    }
+
+    /// <summary>Сохраняет текущую сессию в историю после задачи; сбой записи не прерывает работу.</summary>
+    private void SaveCurrentSessionDetails()
+    {
+        if (this.session is not FreehandSession fs)
         {
-            this.WriteTranscript(line);
+            return;
+        }
+
+        try
+        {
+            var sessionsRoot = Path.GetDirectoryName(fs.Directory)!;
+            var home = Path.GetDirectoryName(sessionsRoot)!;
+            var report = SessionDetails.Analyze(fs.Directory, null, Path.Combine(home, "logs"), this.ToolServers());
+            new SessionDetailsStore(Path.Combine(home, "details.db")).Save(report, DateTime.Now);
+        }
+        catch (Exception ex)
+        {
+            this.journal.Write(LogEventLevel.Warning, $"freehand-agents: не удалось сохранить детализацию сессии: {ex.Message}");
         }
     }
 
@@ -514,7 +641,7 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript($"  {Cyan}/skills{Reset}          — список доступных скиллов");
                 this.WriteTranscript($"  {Cyan}/skill <имя> ...{Reset} — выполнить задачу с активацией скилла (или /<имя>)");
                 this.WriteTranscript($"  {Cyan}/context{Reset}         — информация о контексте, сессии и токенах");
-                this.WriteTranscript($"  {Cyan}/details [имя]{Reset}   — детализация предыдущей сессии: ходы, токены, инструменты, скиллы, MCP");
+                this.WriteTranscript($"  {Cyan}/details [имя|full [имя]|commands [имя]|all|history [с] [по]|db]{Reset} — детализация сессии и история в SQLite (JSON)");
                 this.WriteTranscript($"  {Cyan}/clear{Reset}           — начать новую чистую сессию");
                 this.WriteTranscript($"  {Cyan}/exit{Reset}            — выйти из программы");
                 this.WriteTranscript($"  {Dim}Alt+Enter — новая строка, Tab — дополнить команду, Ctrl+C — прервать задачу{Reset}");
@@ -1236,6 +1363,7 @@ public sealed partial class OpenCodeConsole
             this.activity = "Готов";
             this.RenderStatusOnly();
             this.NotifyTaskCompleted();
+            this.SaveCurrentSessionDetails();
         }
 
         if (this.sessionFile is not null)
