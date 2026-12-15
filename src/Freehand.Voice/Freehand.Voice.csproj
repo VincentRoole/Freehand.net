@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Freehand.Voice</RootNamespace>
+    <!-- Прямые COM vtable-вызовы Windows WASAPI в WasapiMicCapture.cs -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\terms.builtin.txt" LogicalName="Freehand.Voice.terms.builtin.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="MathNet.Numerics" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <PackageReference Include="NAudio.Core" />
+  </ItemGroup>
+</Project>

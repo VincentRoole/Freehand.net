@@ -1,0 +1,1700 @@
+# Встроенный словарь терминов MyASR.
+# Формат: канон | алиас, алиас  (алиасы необязательны). Строки с # игнорируются.
+# Алиас — только частое кириллическое прочтение; обычные русские слова алиасами не бывают.
+
+# SWIFT
+SWIFT | свифт
+SWIFT gpi
+gpi
+SWIFTNet
+SWIFT FIN
+FIN
+FINplus
+InterAct
+FileAct
+Alliance Access
+Alliance Gateway
+Alliance Lite2
+Alliance Web Platform
+SAG
+SAA
+SWIFT Integrator
+Sanctions Screening
+Transaction Screening
+SWIFT Tracker
+Tracker
+Stop and Recall
+Pre-validate
+Payment Pre-validation
+SWIFT Go
+BIC
+BIC8
+BIC11
+SWIFT BIC
+SWIFT code
+LEI
+BIC Directory
+IBAN | айбан
+BBAN
+UETR | юэтр
+UTI
+CLOB
+CLS
+CHIPS
+Fedwire
+TARGET2
+T2
+T2S
+CHAPS
+SEPA
+SCT
+SCT Inst
+SDD
+CBPR+
+HVPS+
+SR2025
+SR2026
+ISO 20022
+ISO 15022
+ISO 9362
+ISO 13616
+ISO 4217
+ISO 3166
+MX
+MT
+MT101
+MT102
+MT103 | эмти 103
+MT103 STP
+MT103 REMIT
+MT104
+MT107
+MT110
+MT111
+MT112
+MT190
+MT191
+MT192
+MT195
+MT196
+MT198
+MT199
+MT200
+MT201
+MT202
+MT202COV
+MT203
+MT204
+MT205
+MT205COV
+MT210
+MT290
+MT291
+MT292
+MT295
+MT296
+MT298
+MT299
+MT300
+MT320
+MT350
+MT360
+MT400
+MT410
+MT420
+MT430
+MT499
+MT500
+MT515
+MT540
+MT541
+MT542
+MT543
+MT548
+MT599
+MT700
+MT707
+MT710
+MT720
+MT730
+MT732
+MT734
+MT740
+MT742
+MT750
+MT752
+MT754
+MT756
+MT760
+MT767
+MT768
+MT769
+MT799
+MT900
+MT910
+MT920
+MT935
+MT940
+MT941
+MT942
+MT950
+MT970
+MT972
+MT985
+MT986
+MT999
+pacs.002
+pacs.003
+pacs.004
+pacs.007
+pacs.008
+pacs.008.001.08
+pacs.009
+pacs.009 COV
+pacs.010
+pacs.028
+pacs.029
+camt.026
+camt.027
+camt.028
+camt.029
+camt.030
+camt.031
+camt.033
+camt.034
+camt.052
+camt.053
+camt.054
+camt.055
+camt.056
+camt.057
+camt.058
+camt.060
+camt.086
+camt.087
+pain.001
+pain.002
+pain.007
+pain.008
+pain.013
+pain.014
+acmt.001
+acmt.002
+admi.002
+admi.004
+head.001
+sese.023
+sese.024
+setr.004
+seev.031
+reda.001
+AppHdr
+BizMsgIdr
+MsgDefIdr
+MsgId
+CreDt
+CreDtTm
+NbOfTxs
+CtrlSum
+InitgPty
+PmtInf
+PmtId
+InstrId
+EndToEndId
+TxId
+IntrBkSttlmAmt
+IntrBkSttlmDt
+InstdAmt
+InstdAgt
+InstgAgt
+DbtrAgt
+CdtrAgt
+IntrmyAgt1
+Dbtr
+Cdtr
+UltmtDbtr
+UltmtCdtr
+RmtInf
+Ustrd
+Strd
+ChrgBr
+ChrgsInf
+SttlmMtd
+SttlmInf
+SvcLvl
+LclInstrm
+CtgyPurp
+PstlAdr
+OrgId
+PrvtId
+BICFI
+ClrSysMmbId
+ClrSysId
+MmbId
+Ccy
+SHA
+OUR
+STP
+ACK
+NAK
+BEN
+SHAR
+DEBT
+CRED
+Basic Header
+Application Header
+User Header
+Text Block
+Trailer
+Block 1
+Block 2
+Block 3
+Block 4
+Block 5
+поле 20
+поле 21
+поле 23B
+поле 32A
+поле 33B
+поле 50K
+поле 50F
+поле 52A
+поле 53A
+поле 54A
+поле 56A
+поле 57A
+поле 59
+поле 70
+поле 71A
+поле 72
+поле 77B
+Ordering Customer
+Ordering Institution
+Sender's Correspondent
+Receiver's Correspondent
+Account With Institution
+Beneficiary Customer
+Beneficiary Institution
+Details of Charges
+Bank Operation Code
+Remittance Information
+Sender to Receiver Information
+Regulatory Reporting
+Value Date
+Settlement Date
+Instructed Amount
+Interbank Settlement Amount
+Nostro
+Vostro
+Loro
+Mirror account
+Correspondent Bank
+Correspondent Banking
+Beneficiary Bank
+Ordering Bank
+Intermediary Bank
+Cover Payment
+Serial Payment
+UNAK
+PDE
+PDM
+Possible Duplicate Emission
+Possible Duplicate Message
+Delivery Notification
+Non-Delivery Warning
+Network Status
+MUR
+MIR
+MOR
+FIN Copy
+Y-Copy
+MX Message
+Bulk Payment
+Instant Payment
+Cross-border Payment
+RTGS
+ACH
+KYC
+AML
+CFT
+OFAC
+PEP
+SDN
+Nostro reconciliation
+Straight Through Processing
+Debit Advice
+Credit Advice
+Cut-off
+FX
+Forex
+NDF
+SWIFT Message Reference Guide
+Standards Release
+SR
+CBPR
+Usage Guideline
+MyStandards
+Readiness Portal
+Message Validation
+XSD
+SWIFT MX
+MX Open Platform
+RMA
+Relationship Management Application
+Bilateral Key Exchange
+BKE
+PKI
+HSM
+LAU
+Local Authentication
+Message Partner
+Message Partners
+Message Routing
+Routing Rule
+Routing Rules
+Operator Profile
+Message Browser
+Message Search
+Message Creation
+Event Log
+Failed Message
+
+# IT: языки
+C# | си шарп
+C++ | си плюс плюс
+C
+Golang | голэнг
+Rust
+Java | джава
+Kotlin | котлин
+Scala
+Groovy
+Clojure
+JavaScript | джаваскрипт
+TypeScript | тайпскрипт
+Python | пайтон
+Ruby
+PHP
+Perl
+Lua
+Objective-C
+Dart
+R
+MATLAB
+Julia
+Haskell
+OCaml
+Erlang
+Elixir
+F#
+VB.NET
+Visual Basic
+COBOL
+Fortran
+Pascal
+Delphi
+Assembler
+PL/SQL
+T-SQL
+SQL
+NoSQL
+HTML
+CSS
+SCSS
+Sass
+Less
+XML
+JSON
+YAML | ямл
+TOML
+CSV
+Markdown
+Bash
+Zsh
+PowerShell | повершелл
+Shell
+WebAssembly
+Wasm
+GraphQL
+Protobuf
+Protocol Buffers
+gRPC
+Thrift
+Avro
+Parquet
+ORC
+JSON Schema
+OpenAPI
+Swagger
+AsyncAPI
+WSDL
+SOAP
+REST
+RESTful
+JSON-RPC
+XPath
+XSLT
+XQuery
+Regex
+Roslyn
+LLVM
+GCC
+Clang
+MSVC
+JVM
+CLR
+CLI
+CoreCLR
+Mono
+NativeAOT
+AOT
+JIT
+
+# IT: .NET
+.NET | дотнет
+.NET Core
+.NET Framework
+.NET MAUI
+ASP.NET
+ASP.NET Core
+Blazor
+Razor
+Razor Pages
+MVC
+Web API
+Minimal API
+SignalR
+WPF
+WinForms
+WinUI
+UWP
+MAUI
+Xamarin
+Avalonia
+Uno Platform
+Entity Framework
+EF Core
+Dapper
+LINQ
+NuGet
+MSBuild
+Roslyn analyzers
+Nullable
+await
+ValueTask
+Span
+IEnumerable
+IQueryable
+IDisposable
+ILogger
+Serilog
+NLog
+Polly
+MediatR
+AutoMapper
+FluentValidation
+xUnit
+NUnit
+MSTest
+TUnit
+Moq
+NSubstitute
+FluentAssertions
+Bogus
+Testcontainers
+BenchmarkDotNet
+Hangfire
+Quartz.NET
+MassTransit
+NServiceBus
+Orleans
+Dapr
+YARP
+Ocelot
+Refit
+RestSharp
+Newtonsoft.Json
+System.Text.Json
+CommunityToolkit.Mvvm
+Prism
+ReactiveUI
+MVVM
+MVP
+DI
+IoC
+Dependency Injection
+Autofac
+Scrutor
+ONNX
+ONNX Runtime
+ML.NET
+Semantic Kernel
+Aspire
+.NET Aspire
+Kestrel
+IIS
+Windows Service
+Worker Service
+NAudio
+Visual Studio
+Rider
+ReSharper
+VS Code
+IntelliJ IDEA
+WebStorm
+PyCharm
+DataGrip
+Eclipse
+NetBeans
+Vim
+Neovim
+Emacs
+Sublime Text
+Notepad++
+
+# IT: Java и JVM
+Spring
+Spring Boot
+Spring Cloud
+Spring Security
+Spring Data
+Spring MVC
+Spring WebFlux
+Hibernate
+JPA
+JDBC
+JMS
+JAX-RS
+Jakarta EE
+Java EE
+Maven
+Gradle
+Ant
+Tomcat
+Jetty
+Undertow
+WildFly
+JBoss
+WebLogic
+WebSphere
+Quarkus
+Micronaut
+Vert.x
+Netty
+Lombok
+MapStruct
+JUnit
+Mockito
+TestNG
+Spock
+Log4j
+Logback
+SLF4J
+Jackson
+Gson
+Kotlin Coroutines
+Ktor
+Akka
+Play Framework
+sbt
+JDK
+JRE
+OpenJDK
+GraalVM
+
+# IT: JavaScript и веб
+Node.js | нод джей эс
+npm
+Yarn
+pnpm
+Bun
+Deno
+React | реакт
+Next.js
+Vue | вью
+Vue.js
+Nuxt
+Angular | ангуляр
+AngularJS
+Svelte
+SvelteKit
+Solid
+Preact
+Remix
+Gatsby
+Astro
+Vite
+Webpack | вебпак
+Rollup
+esbuild
+Parcel
+Babel
+ESLint
+Prettier
+Redux
+MobX
+Zustand
+RxJS
+NgRx
+jQuery
+Lodash
+Axios
+Express
+Fastify
+NestJS
+Koa
+Socket.IO
+WebSocket
+WebSockets
+WebRTC
+Tailwind CSS
+Tailwind
+Bootstrap
+Material UI
+Ant Design
+Storybook
+Jest
+Vitest
+Mocha
+Cypress
+Playwright
+Selenium
+Puppeteer
+Electron
+Tauri
+PWA
+SPA
+SSR
+SSG
+CSR
+DOM
+Virtual DOM
+JSX
+TSX
+CORS
+CSRF
+XSS
+CDN
+HTTP
+HTTPS
+HTTP/2
+HTTP/3
+QUIC
+TLS
+SSL
+TCP
+UDP
+IP
+IPv4
+IPv6
+DNS
+DHCP
+NAT
+VPN
+VLAN
+BGP
+OSPF
+FTP
+SFTP
+SSH
+SMTP
+IMAP
+POP3
+LDAP
+Kerberos
+NTLM
+SAML
+OAuth
+OAuth2
+OpenID Connect
+OIDC
+JWT
+SSO
+MFA
+2FA
+RBAC
+ABAC
+ACL
+API
+API Gateway
+SDK
+GUI
+UI
+UX
+Webhook
+Long polling
+Server-Sent Events
+SSE
+Query string
+Status code
+Rate limit
+Idempotency
+
+# IT: Python и данные
+Django
+Flask
+FastAPI
+Pyramid
+Tornado
+Celery
+Pydantic
+SQLAlchemy
+Alembic
+Pandas
+NumPy
+SciPy
+Matplotlib
+Seaborn
+Plotly
+Jupyter
+Jupyter Notebook
+JupyterLab
+Anaconda
+Conda
+pip
+pipx
+Poetry
+uv
+virtualenv
+venv
+pytest
+unittest
+Black
+Ruff
+mypy
+Pyright
+asyncio
+aiohttp
+httpx
+Requests
+BeautifulSoup
+Scrapy
+Streamlit
+Gradio
+PyTorch | пайторч
+TensorFlow | тензорфлоу
+Keras
+JAX
+scikit-learn
+XGBoost
+LightGBM
+CatBoost
+Hugging Face
+Transformers
+LangChain
+LlamaIndex
+OpenCV
+spaCy
+NLTK
+Whisper
+GigaAM
+Kaldi
+Vosk
+CUDA
+cuDNN
+TensorRT
+OpenVINO
+DirectML
+ROCm
+GPU
+CPU
+NPU
+TPU
+Apache Spark
+PySpark
+Hadoop
+HDFS
+Hive
+Flink
+Beam
+Airflow
+Dagster
+Prefect
+dbt
+Luigi
+NiFi
+Trino
+Presto
+Dremio
+Delta Lake
+Iceberg
+Hudi
+Databricks
+Snowflake
+Redshift
+BigQuery
+ClickHouse | клик хаус
+Greenplum
+Vertica
+Teradata
+ETL
+ELT
+Data Lake
+Data Warehouse
+Data Mart
+Data Mesh
+Data Lakehouse
+OLAP
+OLTP
+MLflow
+Kubeflow
+DVC
+Feast
+Tableau
+Power BI
+Superset
+Metabase
+Grafana
+Looker
+QlikView
+Excel
+LLM
+RAG
+Embedding
+Embeddings
+Fine-tuning
+LoRA
+Prompt
+Token
+Tokenizer
+Transformer
+BERT
+GPT
+ChatGPT
+Claude
+Gemini
+Llama
+Mistral
+Qwen
+DeepSeek
+GigaChat
+YandexGPT
+Ollama
+llama.cpp
+vLLM
+ASR
+TTS
+STT
+VAD
+WER
+CER
+CTC
+RNN-T
+Conformer
+Whisper.cpp
+Silero
+Parakeet
+Zipformer
+Sherpa-ONNX
+Beam search
+Greedy decoding
+Hotwords
+Language model
+KenLM
+N-gram
+Quantization
+INT8
+FP16
+BF16
+
+# IT: СУБД
+PostgreSQL | постгрес
+MySQL | майскл
+MariaDB
+SQLite
+SQL Server
+MSSQL
+Oracle
+Oracle Database
+DB2
+Sybase
+Firebird
+CockroachDB
+YugabyteDB
+TimescaleDB
+PostGIS
+pgAdmin
+psql
+PgBouncer
+Patroni
+pg_dump
+Redis
+Valkey
+Memcached
+MongoDB | монго
+Cassandra
+ScyllaDB
+HBase
+Couchbase
+CouchDB
+DynamoDB
+Cosmos DB
+Firestore
+Firebase
+Elasticsearch
+OpenSearch
+Kibana
+Logstash
+Beats
+Solr
+Lucene
+Sphinx
+Meilisearch
+Typesense
+Neo4j
+ArangoDB
+InfluxDB
+Prometheus
+VictoriaMetrics
+Cassandra Query Language
+MinIO
+Ceph
+S3
+Tarantool
+Pinecone
+Milvus
+Qdrant
+Weaviate
+pgvector
+Chroma
+FAISS
+Primary key
+Foreign key
+B-tree
+Hash index
+GIN
+GiST
+Isolation level
+ACID
+CAP theorem
+Deadlock
+Sharding
+Master-slave
+Failover
+Point-in-time recovery
+WAL
+VACUUM
+ORM
+Stored procedure
+Materialized view
+CTE
+Window function
+Inner join
+Left join
+Cross join
+Group by
+Having
+Subquery
+Execution plan
+Query optimizer
+N+1
+Connection pool
+Normalization
+Denormalization
+Savepoint
+Two-phase commit
+Eventual consistency
+CDC
+Debezium
+
+# IT: брокеры сообщений и стриминг
+Kafka | кафка
+Apache Kafka
+Kafka Connect
+Kafka Streams
+ksqlDB
+Schema Registry
+Confluent
+Redpanda
+RabbitMQ | рэббит
+ActiveMQ
+Artemis
+IBM MQ
+MQ Series
+ZeroMQ
+NATS
+Pulsar
+Apache Pulsar
+Amazon SQS
+SNS
+Kinesis
+EventBridge
+Azure Service Bus
+Event Hubs
+Google Pub/Sub
+AMQP
+MQTT
+STOMP
+Partition
+Consumer group
+Dead letter queue
+DLQ
+Outbox
+Saga
+Event Sourcing
+CQRS
+Event-driven
+Pub/Sub
+At-least-once
+Exactly-once
+Backpressure
+
+# IT: облака и инфраструктура
+AWS
+Amazon Web Services
+EC2
+ECS
+EKS
+Fargate
+Lambda
+EBS
+EFS
+RDS
+Aurora
+VPC
+IAM
+CloudFront
+CloudWatch
+CloudFormation
+Route 53
+Azure
+Azure DevOps
+Azure Functions
+Azure AD
+Entra ID
+AKS
+App Service
+Blob Storage
+GCP
+Google Cloud
+GKE
+Cloud Run
+Cloud Functions
+Compute Engine
+Yandex Cloud
+Selectel
+VK Cloud
+SberCloud
+Cloud.ru
+DigitalOcean
+Hetzner
+Cloudflare
+Vercel
+Netlify
+Heroku
+Terraform | терраформ
+OpenTofu
+Pulumi
+Ansible | ансибл
+Chef
+Puppet
+SaltStack
+Packer
+Vagrant
+Bicep
+CDK
+Crossplane
+IaC
+Infrastructure as Code
+Kubernetes | кубернетес
+K8s
+kubectl
+kubeadm
+kubelet
+Minikube
+kind
+k3s
+k3d
+Rancher
+OpenShift
+Helm | хельм
+Kustomize
+Argo CD
+ArgoCD
+Argo Workflows
+Flux
+FluxCD
+Istio
+Linkerd
+Envoy
+Consul
+Vault
+HashiCorp
+Nomad
+Cilium
+Calico
+Flannel
+CoreDNS
+Ingress
+Ingress Controller
+NGINX Ingress
+Traefik
+HAProxy
+Pod
+StatefulSet
+DaemonSet
+ReplicaSet
+CronJob
+ConfigMap
+ClusterIP
+NodePort
+LoadBalancer
+PersistentVolume
+PVC
+StorageClass
+HPA
+VPA
+CRD
+Sidecar
+Service Mesh
+Docker | докер
+Dockerfile
+Docker Compose
+docker-compose
+Docker Swarm
+Docker Hub
+Docker Desktop
+Podman
+Buildah
+containerd
+CRI-O
+runc
+Kaniko
+BuildKit
+Harbor
+Nexus
+Artifactory
+GitLab Registry
+Container Registry
+ECR
+ACR
+GCR
+Multi-stage build
+Nginx | энджинкс
+Apache
+Apache HTTP Server
+Caddy
+Varnish
+Squid
+LiteSpeed
+Load balancer
+Reverse proxy
+Forward proxy
+Zero downtime
+Blue-green
+Canary
+Rolling update
+Feature flag
+Feature toggle
+
+# IT: DevOps, CI/CD, мониторинг
+Git | гит
+GitHub | гитхаб
+GitLab | гитлаб
+Bitbucket
+Gitea
+Gerrit
+Azure Repos
+SVN
+Subversion
+Mercurial
+Perforce
+Git LFS
+Git Flow
+GitHub Flow
+Trunk-based development
+Monorepo
+Pull request
+Merge request
+Code review
+Rebase
+Cherry-pick
+Squash
+Stash
+Bisect
+Submodule
+Worktree
+GitHub Actions
+GitLab CI
+GitLab Runner
+Jenkins | дженкинс
+TeamCity
+Bamboo
+CircleCI
+Travis CI
+Drone
+Tekton
+Spinnaker
+Octopus Deploy
+SonarQube
+SonarCloud
+Checkmarx
+Snyk
+Trivy
+Dependabot
+Renovate
+Veracode
+Fortify
+OWASP
+OWASP Top 10
+SAST
+DAST
+SCA
+SBOM
+CVE
+CVSS
+CI/CD
+CI
+CD
+DevOps
+DevSecOps
+GitOps
+SRE
+Platform Engineering
+SLA
+SLO
+SLI
+MTTR
+MTBF
+RTO
+RPO
+On-call
+PagerDuty
+Opsgenie
+Zabbix
+Nagios
+Icinga
+Prometheus Alertmanager
+Alertmanager
+Grafana Loki
+Loki
+Tempo
+Mimir
+Jaeger
+Zipkin
+OpenTelemetry
+OTel
+Datadog
+New Relic
+Dynatrace
+AppDynamics
+Splunk
+Sentry
+ELK
+EFK
+Fluentd
+Fluent Bit
+Telegraf
+Graylog
+Seq
+APM
+Observability
+Healthcheck
+Liveness probe
+Readiness probe
+Linux
+Ubuntu
+Debian
+CentOS
+Red Hat
+RHEL
+Fedora
+Alpine
+Arch Linux
+SUSE
+Astra Linux
+Windows Server
+macOS
+Android
+iOS
+WSL
+systemd
+systemctl
+journalctl
+cron
+iptables
+nftables
+firewalld
+SELinux
+AppArmor
+LVM
+RAID
+NFS
+SMB
+Samba
+Active Directory
+GPO
+Group Policy
+PowerShell Core
+grep
+sed
+awk
+curl
+wget
+rsync
+tmux
+screen
+htop
+strace
+tcpdump
+Wireshark
+nmap
+netstat
+ping
+traceroute
+sudo
+chmod
+chown
+SSH key
+Bastion
+Jump host
+
+# IT: архитектура и практики
+Microservices
+Monolith
+Modular monolith
+SOA
+Serverless
+FaaS
+PaaS
+IaaS
+SaaS
+BaaS
+DDD
+Domain-Driven Design
+Bounded Context
+Aggregate
+Clean Architecture
+Hexagonal Architecture
+Onion Architecture
+Vertical Slice
+CRUD
+DRY
+KISS
+YAGNI
+TDD
+BDD
+ATDD
+Unit test
+Integration test
+End-to-end test
+E2E
+Smoke test
+Regression
+Load testing
+Stress testing
+JMeter
+Gatling
+k6
+Locust
+Code smell
+Refactoring
+Technical debt
+Design pattern
+Singleton
+Factory
+Abstract Factory
+Builder
+Prototype
+Adapter
+Bridge
+Decorator
+Facade
+Proxy pattern
+Observer
+Strategy
+Command
+Iterator
+Mediator
+Memento
+State
+Visitor
+Repository
+Unit of Work
+Specification
+Circuit Breaker
+Bulkhead
+Rate limiter
+Sidecar pattern
+Strangler Fig
+API-first
+Contract-first
+BFF
+Backend for Frontend
+Service Registry
+Service Discovery
+Idempotent
+Scalability
+Horizontal scaling
+Vertical scaling
+High availability
+HA
+Fault tolerance
+Disaster recovery
+DR
+Latency
+Throughput
+Bottleneck
+Profiling
+Benchmark
+Garbage collector
+GC
+Memory leak
+Thread pool
+Race condition
+Lock-free
+Actor model
+Agile
+Scrum
+Kanban
+User story
+Story points
+Retrospective
+Standup
+Grooming
+Release train
+SAFe
+Jira
+Confluence
+Trello
+YouTrack
+Redmine
+Asana
+Notion
+Linear
+Miro
+Figma
+Slack
+Teams
+Zoom
+Telegram
+Mattermost
+Bitrix24
+1С
+SAP
+ERP
+CRM
+BPM
+Camunda
+Activiti
+Flowable
+Zeebe
+Temporal
+Choreography
+ESB
+Mule
+WSO2
+Apache Camel
+Spring Integration
+Apache Kafka Connect
+MDM
+MFT
+EDI
+SFTP server
+Cryptography
+SHA-256
+MD5
+HMAC
+AES
+RSA
+ECDSA
+Ed25519
+GOST
+ГОСТ
+CryptoPro
+КриптоПро
+Certificate Authority
+CA
+X.509
+PKCS
+PKCS#11
+PKCS#12
+PEM
+JKS
+Keystore
+Truststore
+OpenSSL
+Let's Encrypt
+certbot
+mTLS
+Zero Trust
+WAF
+IDS
+IPS
+SIEM
+SOC
+DLP
+EDR
+PCI DSS
+GDPR
+SOX
+ISO 27001
+SOC 2
+152-ФЗ
+PII
+Tokenization
+Masking
+Obfuscation
+Pentest
+Penetration testing
+Red team
+Blue team
+Bug bounty
+SQL injection
+Buffer overflow
+Ransomware
+Phishing
+
+# IT: клиентские и мобильные платформы, оборудование
+Android Studio
+Xcode
+Gradle Android
+Jetpack Compose
+SwiftUI
+UIKit
+Flutter
+React Native
+Ionic
+Capacitor
+Cordova
+Kotlin Multiplatform
+KMP
+APK
+AAB
+ADB
+Google Play
+App Store
+TestFlight
+Firebase Cloud Messaging
+FCM
+APNs
+Push notification
+Wear OS
+HarmonyOS
+RuStore
+Unity
+Unreal Engine
+Godot
+OpenGL
+Vulkan
+DirectX
+Metal
+WebGL
+SIMD
+AVX
+ARM
+x86
+x64
+RISC-V
+Raspberry Pi
+Arduino
+ESP32
+STM32
+FPGA
+IoT
+Modbus
+USB
+HDMI
+SSD
+NVMe
+RAM
+DDR5
+BIOS
+UEFI
+TPM
+BitLocker
+Hyper-V
+VMware
+vSphere
+ESXi
+VirtualBox
+KVM
+QEMU
+Proxmox
+Xen
+Docker Desktop WSL
+OBS
+FFmpeg
+GStreamer
+WASAPI
+VST
+MIDI
+PCM
+WAV
+MP3
+Opus
+FLAC
+AAC
+H.264
+H.265
+VP9
+AV1
+RTSP
+RTMP
+HLS
+SIP
+VoIP
+Asterisk
+FreeSWITCH
+WebRTC SFU
+Janus
+Jitsi
+TURN
+STUN
+
+# IT: банковские и финтех-системы
+АБС
+ДБО
+Core Banking
+Internet Banking
+Mobile Banking
+Open Banking
+PSD2
+СБП
+Система быстрых платежей
+Visa
+Mastercard
+UnionPay
+ISO 8583
+EMV
+3-D Secure
+3DS
+Acquiring
+Issuing
+Chargeback
+PCI
+Tokenization service
+Apple Pay
+Google Pay
+Samsung Pay
+SberPay
+T-Pay
+ЦФТ
+Diasoft
+BSS
+R-Keeper
+iiko
+Bitrix
+КПП
+ИНН
+БИК
+ОГРН
+КБК
+СНИЛС
+ЕГРЮЛ
+ЕГРИП
+ФНС
+Росфинмониторинг
+ЦБ
+Банк России
+ЦБ РФ
+SPFS
+СПФС
+Цифровой рубль
+Ethereum
+Bitcoin
+Solidity
+Smart contract
+Hyperledger
+Hyperledger Fabric
+Corda

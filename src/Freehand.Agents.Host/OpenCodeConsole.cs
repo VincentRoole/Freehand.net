@@ -1,8 +1,11 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Freehand.Agents;
 using Freehand.Core;
+using Freehand.Voice;
+using Freehand.Voice.Models;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Serilog.Events;
@@ -28,7 +31,7 @@ public sealed partial class OpenCodeConsole
     private const string Inverse = "\x1b[7m";
 
     private static readonly string[] SlashCommands =
-        ["/help", "/model", "/thinking", "/mcp", "/skills", "/skill", "/context", "/clear", "/exit"];
+        ["/help", "/model", "/thinking", "/voice", "/mcp", "/skills", "/skill", "/context", "/clear", "/exit"];
 
     private readonly FreehandSettings settings;
     private readonly AIAgent agent;
@@ -40,6 +43,7 @@ public sealed partial class OpenCodeConsole
     private readonly string? sessionFile;
     private readonly Func<IReadOnlyList<AIFunction>> toolsProvider;
     private readonly string? additionalSystemPrompt;
+    private readonly VoiceInputSession? voice;
     private readonly List<string> history = [];
     private readonly Lock cancelGate = new();
 
@@ -66,7 +70,8 @@ public sealed partial class OpenCodeConsole
         int timeoutSeconds,
         string? sessionFile,
         Func<IReadOnlyList<AIFunction>> toolsProvider,
-        string? additionalSystemPrompt)
+        string? additionalSystemPrompt,
+        VoiceInputSession? voice = null)
     {
         this.settings = settings;
         this.currentSelection = initialSelection;
@@ -81,6 +86,7 @@ public sealed partial class OpenCodeConsole
         this.sessionFile = sessionFile;
         this.toolsProvider = toolsProvider;
         this.additionalSystemPrompt = additionalSystemPrompt;
+        this.voice = voice;
     }
 
     /// <summary>Прерывает текущую задачу агента (вызывается из обработчика <c>Console.CancelKeyPress</c>).</summary>
@@ -108,7 +114,7 @@ public sealed partial class OpenCodeConsole
         {
             while (true)
             {
-                var input = this.ReadPromptLine();
+                var input = await this.ReadPromptLineAsync();
                 if (input is null)
                 {
                     return 0;
@@ -174,11 +180,48 @@ public sealed partial class OpenCodeConsole
             this.WriteTranscript($"{Yellow}  ! MCP «{status.Name}»: {status.Error}{Reset}");
         }
 
-        this.WriteTranscript($"{Dim}Введите задачу, /help для команд или нажмите Ctrl+P / Ctrl+M для выбора модели.{Reset}");
+        var voiceHint = this.voice is not null
+            ? $"  {Dim}Голос:{Reset} Alt+D ({this.voice.CurrentModel.Id})"
+            : string.Empty;
+        this.WriteTranscript($"{Dim}Введите задачу, /help для команд, Alt+D для голосового ввода или Ctrl+P / Ctrl+M для выбора модели.{Reset}");
+        if (!string.IsNullOrEmpty(voiceHint))
+        {
+            this.WriteTranscript(voiceHint);
+        }
+
         this.WriteTranscript(string.Empty);
     }
 
-    private string? ReadPromptLine()
+    /// <summary>Вставляет распознанный текст между <paramref name="prefix"/> и <paramref name="suffix"/> с аккуратными пробелами.</summary>
+    public static (string Text, int Cursor) InsertVoiceText(string prefix, string suffix, string dictated)
+    {
+        var clean = dictated.Trim();
+        if (clean.Length == 0)
+        {
+            return (prefix + suffix, prefix.Length);
+        }
+
+        var needLeadingSpace = prefix.Length > 0 && !char.IsWhiteSpace(prefix[^1]);
+        var needTrailingSpace = suffix.Length > 0 && !char.IsWhiteSpace(suffix[0]);
+        var sb = new StringBuilder(prefix.Length + clean.Length + suffix.Length + 2);
+        sb.Append(prefix);
+        if (needLeadingSpace)
+        {
+            sb.Append(' ');
+        }
+
+        sb.Append(clean);
+        var cursor = sb.Length;
+        if (needTrailingSpace)
+        {
+            sb.Append(' ');
+        }
+
+        sb.Append(suffix);
+        return (sb.ToString(), cursor);
+    }
+
+    private async Task<string?> ReadPromptLineAsync()
     {
         var buffer = new StringBuilder();
         var cursor = 0;
@@ -194,6 +237,22 @@ public sealed partial class OpenCodeConsole
                 this.RenderFooter(buffer.ToString(), cursor);
 
                 var key = Console.ReadKey(intercept: true);
+
+                // Alt+D — локальный голосовой ввод (работает в обеих раскладках RU/EN).
+                if (key.Modifiers.HasFlag(ConsoleModifiers.Alt)
+                    && !key.Modifiers.HasFlag(ConsoleModifiers.Control)
+                    && key.Key == ConsoleKey.D)
+                {
+                    ctrlCPrimed = false;
+                    var (newCursor, sendImmediately) = await this.RunVoiceDictationAsync(buffer, cursor);
+                    cursor = newCursor;
+                    if (sendImmediately && buffer.Length > 0)
+                    {
+                        return buffer.ToString();
+                    }
+
+                    continue;
+                }
 
                 // Ctrl+P (везде) или Ctrl+M (Windows Terminal / ConHost) — переключение модели.
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control)
@@ -394,6 +453,8 @@ public sealed partial class OpenCodeConsole
         {
             case "/help":
                 this.WriteTranscript($"{Bold}Команды и горячие клавиши:{Reset}");
+                this.WriteTranscript($"  {Cyan}Alt+D{Reset}            — голосовой ввод (старт/стоп диктовки; Enter — отправить, Esc — отмена)");
+                this.WriteTranscript($"  {Cyan}/voice [команда]{Reset} — статус голосового ввода, выбор микрофона и ASR-модели");
                 this.WriteTranscript($"  {Cyan}Ctrl+P / Ctrl+M{Reset}  — интерактивное переключение AI-модели");
                 this.WriteTranscript($"  {Cyan}/model [имя]{Reset}     — выбрать модель из списка или по имени");
                 this.WriteTranscript($"  {Cyan}/thinking [уровень]{Reset} — рассуждения модели: on/off/low/medium/high/show/hide");
@@ -465,6 +526,10 @@ public sealed partial class OpenCodeConsole
                     }
                 }
 
+                return true;
+
+            case "/voice":
+                await this.HandleVoiceCommandAsync(arg);
                 return true;
 
             case "/mcp":
@@ -583,6 +648,292 @@ public sealed partial class OpenCodeConsole
 
                 this.WriteTranscript($"{Yellow}Неизвестная команда «{cmd}». Введите /help для списка команд.{Reset}");
                 return true;
+        }
+    }
+
+    private async Task<(int Cursor, bool SendImmediately)> RunVoiceDictationAsync(StringBuilder buffer, int cursor)
+    {
+        if (this.voice is null)
+        {
+            this.WriteTranscript($"{Yellow}Голосовой ввод недоступен (отключён в Freehand:Voice:Enabled или неподдерживаемая ОС).{Reset}");
+            return (cursor, false);
+        }
+
+        if (!this.voice.IsCurrentModelAvailable)
+        {
+            if (!await this.EnsureVoiceModelAsync(this.voice.CurrentModel))
+            {
+                return (cursor, false);
+            }
+        }
+
+        var prefix = buffer.ToString(0, cursor);
+        var suffix = buffer.ToString(cursor, buffer.Length - cursor);
+        var latestPreview = string.Empty;
+        void OnPreview(string text) => Volatile.Write(ref latestPreview, text);
+
+        this.voice.PreviewChanged += OnPreview;
+        try
+        {
+            this.voice.StartDictation();
+        }
+        catch (Exception ex)
+        {
+            this.voice.PreviewChanged -= OnPreview;
+            this.activity = "Готов";
+            this.WriteTranscript($"{Red}Не удалось запустить запись с микрофона: {ex.Message}{Reset}");
+            return (cursor, false);
+        }
+
+        var clock = Stopwatch.StartNew();
+        var stopAndSend = false;
+        var cancelled = false;
+        try
+        {
+            while (true)
+            {
+                this.RefreshDimensions();
+                var elapsed = clock.Elapsed;
+                this.activity = $"● Запись {elapsed:mm\\:ss} (Alt+D стоп, Enter отправка, Esc отмена)";
+                var preview = Volatile.Read(ref latestPreview);
+                var (previewText, previewCursor) = InsertVoiceText(prefix, suffix, preview);
+                this.RenderFooter(previewText, previewCursor);
+
+                if (Console.KeyAvailable)
+                {
+                    var key = Console.ReadKey(intercept: true);
+                    if (key.Modifiers.HasFlag(ConsoleModifiers.Alt)
+                        && !key.Modifiers.HasFlag(ConsoleModifiers.Control)
+                        && key.Key == ConsoleKey.D)
+                    {
+                        break;
+                    }
+
+                    if (key.Key == ConsoleKey.Enter)
+                    {
+                        stopAndSend = true;
+                        break;
+                    }
+
+                    if (key.Key == ConsoleKey.Escape
+                        || (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.C))
+                    {
+                        cancelled = true;
+                        break;
+                    }
+                }
+
+                await Task.Delay(50);
+            }
+
+            if (cancelled)
+            {
+                this.activity = "Отмена записи…";
+                this.RenderStatusOnly();
+                await this.voice.CancelDictationAsync();
+                buffer.Clear();
+                buffer.Append(prefix).Append(suffix);
+                return (prefix.Length, false);
+            }
+
+            this.activity = "Распознавание…";
+            this.RenderStatusOnly();
+            var finalText = await this.voice.StopDictationAsync();
+            var (combined, nextCursor) = InsertVoiceText(prefix, suffix, finalText);
+            buffer.Clear();
+            buffer.Append(combined);
+            return (nextCursor, stopAndSend);
+        }
+        catch (Exception ex)
+        {
+            this.journal.Error(ex);
+            this.WriteTranscript($"{Red}Ошибка голосового ввода: {ex.Message}{Reset}");
+            buffer.Clear();
+            buffer.Append(prefix).Append(suffix);
+            return (prefix.Length, false);
+        }
+        finally
+        {
+            this.voice.PreviewChanged -= OnPreview;
+            this.activity = "Готов";
+            this.RenderStatusOnly();
+        }
+    }
+
+    private async Task<bool> EnsureVoiceModelAsync(ModelDescriptor model)
+    {
+        if (this.voice is null)
+        {
+            return false;
+        }
+
+        this.WriteTranscript($"{Cyan}Скачивание ASR-модели {model.Id} в {this.voice.ModelsRoot}…{Reset} {Dim}(Esc — отмена){Reset}");
+        using var cts = new CancellationTokenSource();
+        var progress = new Progress<DownloadProgress>(p =>
+        {
+            var pct = p.TotalBytes > 0 ? Math.Min(100, (int)(p.BytesDownloaded * 100 / p.TotalBytes)) : 0;
+            this.activity = $"Загрузка ASR ({p.FileIndex + 1}/{p.FileCount}): {pct}%";
+        });
+
+        var downloadTask = this.voice.EnsureModelAvailableAsync(progress, cts.Token);
+        try
+        {
+            while (!downloadTask.IsCompleted)
+            {
+                this.RenderStatusOnly();
+                if (Console.KeyAvailable)
+                {
+                    var key = Console.ReadKey(intercept: true);
+                    if (key.Key == ConsoleKey.Escape || (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.C))
+                    {
+                        cts.Cancel();
+                        break;
+                    }
+                }
+
+                await Task.Delay(100);
+            }
+
+            await downloadTask;
+            this.WriteTranscript($"{Green}✓ ASR-модель {model.Id} готова.{Reset}");
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            this.WriteTranscript($"{Yellow}Загрузка ASR-модели отменена.{Reset}");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            this.journal.Error(ex);
+            this.WriteTranscript($"{Red}Не удалось скачать ASR-модель: {ex.Message}{Reset}");
+            return false;
+        }
+        finally
+        {
+            this.activity = "Готов";
+            this.RenderStatusOnly();
+        }
+    }
+
+    private async Task HandleVoiceCommandAsync(string arg)
+    {
+        if (this.voice is null)
+        {
+            this.WriteTranscript($"{Yellow}Голосовой ввод отключён или не поддерживается на этой платформе.{Reset}");
+            return;
+        }
+
+        var parts = arg.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var sub = parts.Length > 0 ? parts[0].ToLowerInvariant() : "status";
+        var rest = parts.Length > 1 ? parts[1] : string.Empty;
+
+        switch (sub)
+        {
+            case "status":
+                var installedLabel = this.voice.IsCurrentModelAvailable ? $"{Green}установлена{Reset}" : $"{Yellow}не скачана{Reset}";
+                var micName = this.voice.CurrentMic?.FriendlyName ?? "(не найден)";
+                this.WriteTranscript($"{Bold}Голосовой ввод (Alt+D):{Reset}");
+                this.WriteTranscript($"  Каталог моделей: {this.voice.ModelsRoot}");
+                this.WriteTranscript($"  ASR-модель:      {Bold}{this.voice.CurrentModel.Id}{Reset} ({installedLabel})");
+                this.WriteTranscript($"  Микрофон:        {micName}");
+                this.WriteTranscript($"  {Dim}Подкоманды: /voice devices | /voice mic <номер|имя> | /voice models | /voice model <id>{Reset}");
+                return;
+
+            case "devices":
+                var devices = this.voice.EnumerateMicrophones();
+                if (devices.Count == 0)
+                {
+                    this.WriteTranscript($"{Yellow}Активные микрофоны не найдены.{Reset}");
+                    return;
+                }
+
+                this.WriteTranscript($"{Bold}Доступные микрофоны ({devices.Count}):{Reset}");
+                for (var i = 0; i < devices.Count; i++)
+                {
+                    var d = devices[i];
+                    var marker = this.voice.CurrentMic?.Id == d.Id ? $"{Green}●{Reset}" : " ";
+                    this.WriteTranscript($"  {marker} {i + 1}. {d.FriendlyName}");
+                }
+
+                return;
+
+            case "mic":
+                if (string.IsNullOrWhiteSpace(rest))
+                {
+                    this.WriteTranscript($"{Yellow}Укажите номер или часть имени микрофона: /voice mic <номер|имя>{Reset}");
+                    return;
+                }
+
+                var selectedMic = this.voice.SelectMicrophone(rest);
+                if (selectedMic is null)
+                {
+                    this.WriteTranscript($"{Yellow}Микрофон «{rest}» не найден. Список: /voice devices{Reset}");
+                    return;
+                }
+
+                this.WriteTranscript($"{Green}✓ Выбран микрофон:{Reset} {selectedMic.FriendlyName}");
+                return;
+
+            case "models":
+                this.WriteTranscript($"{Bold}ASR-модели ({this.voice.ModelsRoot}):{Reset}");
+                foreach (var m in ModelCatalog.All)
+                {
+                    var marker = m.Id == this.voice.CurrentModel.Id ? $"{Green}●{Reset}" : " ";
+                    var state = this.voice.IsModelInstalled(m) ? $"{Green}[установлена]{Reset}" : $"{Dim}[не скачана]{Reset}";
+                    this.WriteTranscript($"  {marker} {Cyan}{m.Id}{Reset} — {m.DisplayName} {state}");
+                }
+
+                return;
+
+            case "model":
+                if (string.IsNullOrWhiteSpace(rest))
+                {
+                    this.WriteTranscript($"{Yellow}Укажите id модели: /voice model <id>. Список: /voice models{Reset}");
+                    return;
+                }
+
+                var targetModel = ModelCatalog.TryFind(rest);
+                if (targetModel is null)
+                {
+                    this.WriteTranscript($"{Yellow}Неизвестная ASR-модель «{rest}». Список: /voice models{Reset}");
+                    return;
+                }
+
+                try
+                {
+                    if (!this.voice.IsModelInstalled(targetModel))
+                    {
+                        this.WriteTranscript($"{Cyan}Скачивание {targetModel.Id} в {this.voice.ModelsRoot}…{Reset}");
+                    }
+
+                    this.activity = $"Загрузка ASR {targetModel.Id}…";
+                    this.RenderStatusOnly();
+                    var progress = new Progress<DownloadProgress>(p =>
+                    {
+                        var pct = p.TotalBytes > 0 ? Math.Min(100, (int)(p.BytesDownloaded * 100 / p.TotalBytes)) : 0;
+                        this.activity = $"Загрузка ASR ({p.FileIndex + 1}/{p.FileCount}): {pct}%";
+                        this.RenderStatusOnly();
+                    });
+                    await this.voice.SwitchModelAsync(targetModel, progress, CancellationToken.None);
+                    this.WriteTranscript($"{Green}✓ Активная ASR-модель:{Reset} {Bold}{targetModel.Id}{Reset}");
+                }
+                catch (Exception ex)
+                {
+                    this.journal.Error(ex);
+                    this.WriteTranscript($"{Red}Не удалось переключить ASR-модель: {ex.Message}{Reset}");
+                }
+                finally
+                {
+                    this.activity = "Готов";
+                    this.RenderStatusOnly();
+                }
+
+                return;
+
+            default:
+                this.WriteTranscript($"{Yellow}Неизвестная подкоманда /voice «{sub}». Доступно: status, devices, mic, models, model.{Reset}");
+                return;
         }
     }
 

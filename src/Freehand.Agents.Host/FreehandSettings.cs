@@ -217,6 +217,25 @@ public sealed class HyperlightSettings
     }
 }
 
+/// <summary>Настройки локального голосового ввода (MyASR / GigaAM) в разделе <c>Freehand:Voice</c>.</summary>
+public sealed class VoiceSettings
+{
+    /// <summary>Включён ли голосовой ввод по <c>Alt+D</c> в консольном TUI (по умолчанию <see langword="true"/>).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Каталог моделей; пусто — <c>MYASR_MODELS_DIR</c> или <c>%LOCALAPPDATA%\MyASR\models</c>.</summary>
+    public string? ModelsDirectory { get; set; }
+
+    /// <summary>Идентификатор ASR-модели (например, <c>gigaam-v3-e2e-rnnt-fp32</c>); пусто — автовыбор из MyASR / диска.</summary>
+    public string? ModelId { get; set; }
+
+    /// <summary>Идентификатор или часть названия микрофона; пусто — из настроек MyASR или первый активный.</summary>
+    public string? MicDeviceId { get; set; }
+
+    /// <summary>Применять ли словарь терминов (<c>terms.builtin.txt</c> + <c>%LOCALAPPDATA%\MyASR\terms.txt</c>).</summary>
+    public bool TermsEnabled { get; set; } = true;
+}
+
 /// <summary>Выбранные подключение и модель, проверенные и готовые к работе.</summary>
 /// <param name="Name">Имя подключения в <c>Freehand:Providers</c>.</param>
 /// <param name="Provider">Сборка провайдера.</param>
@@ -330,6 +349,9 @@ public sealed class FreehandSettings
 
     /// <summary>Настройки микро-ВМ песочницы <c>Microsoft.Agents.AI.Hyperlight</c> (<c>Freehand:Hyperlight</c>).</summary>
     public HyperlightSettings Hyperlight { get; set; } = new();
+
+    /// <summary>Настройки локального голосового ввода (<c>Freehand:Voice</c>).</summary>
+    public VoiceSettings Voice { get; set; } = new();
 
     /// <summary>
     /// Читает настройки. Источники по возрастанию приоритета: <c>appsettings.json</c>, <c>appsettings.Local.json</c>,

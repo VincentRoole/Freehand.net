@@ -11,5 +11,6 @@
     <ProjectReference Include="..\..\src\Freehand.Core\Freehand.Core.csproj" />
     <ProjectReference Include="..\..\src\Freehand.Agents\Freehand.Agents.csproj" />
     <ProjectReference Include="..\..\src\Freehand.Agents.Host\Freehand.Agents.Host.csproj" />
+    <ProjectReference Include="..\..\src\Freehand.Voice\Freehand.Voice.csproj" />
   </ItemGroup>
 </Project>

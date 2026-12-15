@@ -138,7 +138,7 @@ public static class StatusBar
 
     /// <summary>Формирует нижнюю строку подсказок горячих клавиш.</summary>
     public static string FormatHintsPlain(int width) =>
-        Fit(" Ctrl+P / Ctrl+M модель  |  /help команды  |  /mcp  |  /skills  |  /clear  |  Ctrl+C стоп", width);
+        Fit(" Alt+D голос  |  Ctrl+P / Ctrl+M модель  |  /help  |  /voice  |  /clear  |  Ctrl+C стоп", width);
 
     /// <summary>Формирует ANSI-строку подсказок горячих клавиш.</summary>
     public static string FormatHintsAnsi(int width) => BgHint + FgDim + FormatHintsPlain(width) + Reset;

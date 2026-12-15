@@ -47,6 +47,10 @@ public sealed class OpenCodeUiTests : IDisposable
         var narrow = StatusBar.FormatStatusPlain(state, 30);
         Assert.Equal(30, narrow.Length);
         Assert.EndsWith("…", narrow);
+
+        var hints = StatusBar.FormatHintsPlain(120);
+        Assert.Contains("Alt+D голос", hints);
+        Assert.Contains("/voice", hints);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Freehand.Agents;
 using Freehand.Agents.Host;
 using Freehand.Core;
+using Freehand.Voice;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Hyperlight;
 using Microsoft.Extensions.AI;
@@ -397,6 +398,29 @@ internal class Program
 
         if (useTui)
         {
+            VoiceInputSession? voiceSession = null;
+            if (settings.Voice.Enabled && OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    voiceSession = new VoiceInputSession(new VoiceInputOptions(
+                        ModelsDirectory: settings.Voice.ModelsDirectory,
+                        ModelId: settings.Voice.ModelId,
+                        MicDeviceId: settings.Voice.MicDeviceId,
+                        TermsEnabled: settings.Voice.TermsEnabled));
+                    journal.Write(
+                        LogEventLevel.Information,
+                        $"freehand-agents: голосовой ввод Alt+D готов, модели: {voiceSession.ModelsRoot}, "
+                        + $"модель: {voiceSession.CurrentModel.Id} ({(voiceSession.IsCurrentModelAvailable ? "локально" : "требует загрузки")}), "
+                        + $"микрофон: {voiceSession.CurrentMic?.FriendlyName ?? "не найден"}");
+                }
+                catch (Exception ex)
+                {
+                    journal.Write(LogEventLevel.Warning, $"freehand-agents: голосовой ввод недоступен: {ex.Message}");
+                }
+            }
+
+            using var voiceScope = voiceSession;
             var tui = new OpenCodeConsole(
                 settings,
                 selection,
@@ -409,7 +433,8 @@ internal class Program
                 commandTimeout,
                 sessionFile,
                 BuildAdditionalTools,
-                combinedSystemPrompt);
+                combinedSystemPrompt,
+                voiceSession);
             Console.CancelKeyPress += (_, e) =>
             {
                 e.Cancel = tui.CancelCurrent();
