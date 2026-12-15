@@ -31,7 +31,7 @@ public sealed partial class OpenCodeConsole
     private const string Inverse = "\x1b[7m";
 
     private static readonly string[] SlashCommands =
-        ["/help", "/model", "/thinking", "/voice", "/mcp", "/skills", "/skill", "/context", "/clear", "/exit"];
+        ["/help", "/model", "/thinking", "/voice", "/mcp", "/skills", "/skill", "/context", "/details", "/clear", "/exit"];
 
     private readonly FreehandSettings settings;
     private readonly AIAgent agent;
@@ -443,6 +443,58 @@ public sealed partial class OpenCodeConsole
         }
     }
 
+    /// <summary>Сообщает о завершении задачи: строка в ленте и три коротких звуковых сигнала.</summary>
+    private void NotifyTaskCompleted()
+    {
+        this.WriteTranscript($"{Green}✓ Задача завершена.{Reset}");
+        for (var i = 0; i < 3; i++)
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Console.Beep(880, 120);
+            }
+            else
+            {
+                Console.Write('\a');
+            }
+
+            if (i < 2)
+            {
+                Thread.Sleep(120);
+            }
+        }
+    }
+
+    /// <summary>Выводит детализацию предыдущей сессии (или сессии с указанным именем) для команды <c>/details</c>.</summary>
+    private void ShowSessionDetails(string requested)
+    {
+        var currentDir = this.session is FreehandSession fsd ? fsd.Directory : null;
+        var sessionsRoot = currentDir is not null
+            ? Path.GetDirectoryName(currentDir)!
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".freehand", "sessions");
+        var home = Path.GetDirectoryName(sessionsRoot)!;
+        var found = SessionDetails.FindSession(sessionsRoot, currentDir is null ? null : Path.GetFileName(currentDir), requested);
+        if (found is not { } target)
+        {
+            this.WriteTranscript($"{Yellow}Предыдущая сессия не найдена в {sessionsRoot}.{Reset}");
+            return;
+        }
+
+        var toolServers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var status in this.mcp.Statuses)
+        {
+            foreach (var tool in status.ToolNames)
+            {
+                toolServers[tool] = status.Name;
+            }
+        }
+
+        foreach (var line in SessionDetails.Build(target.Directory, target.NextName, Path.Combine(home, "logs"), toolServers))
+        {
+            this.WriteTranscript(line);
+        }
+    }
+
     private async Task<bool> HandleSlashCommandAsync(string input)
     {
         var space = input.IndexOf(' ');
@@ -462,6 +514,7 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript($"  {Cyan}/skills{Reset}          — список доступных скиллов");
                 this.WriteTranscript($"  {Cyan}/skill <имя> ...{Reset} — выполнить задачу с активацией скилла (или /<имя>)");
                 this.WriteTranscript($"  {Cyan}/context{Reset}         — информация о контексте, сессии и токенах");
+                this.WriteTranscript($"  {Cyan}/details [имя]{Reset}   — детализация предыдущей сессии: ходы, токены, инструменты, скиллы, MCP");
                 this.WriteTranscript($"  {Cyan}/clear{Reset}           — начать новую чистую сессию");
                 this.WriteTranscript($"  {Cyan}/exit{Reset}            — выйти из программы");
                 this.WriteTranscript($"  {Dim}Alt+Enter — новая строка, Tab — дополнить команду, Ctrl+C — прервать задачу{Reset}");
@@ -625,6 +678,10 @@ public sealed partial class OpenCodeConsole
                     this.WriteTranscript("  Токены:  ходов ещё не было.");
                 }
 
+                return true;
+
+            case "/details":
+                this.ShowSessionDetails(arg);
                 return true;
 
             case "/clear":
@@ -1178,6 +1235,7 @@ public sealed partial class OpenCodeConsole
 
             this.activity = "Готов";
             this.RenderStatusOnly();
+            this.NotifyTaskCompleted();
         }
 
         if (this.sessionFile is not null)
