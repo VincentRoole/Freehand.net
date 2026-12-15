@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>freehand-agents</AssemblyName>
     <RootNamespace>Freehand.Agents.Host</RootNamespace>
+    <PublishAot>false</PublishAot>
     <!-- LibraryImport для включения VT100 в консоли Windows (OpenCodeConsole.cs) -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
