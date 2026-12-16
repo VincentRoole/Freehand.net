@@ -19,6 +19,9 @@
 - `src/Freehand.OpenAI/`, `src/Freehand.Anthropic/` — провайдеры модели: реализации `IChatClientProvider` из ядра.
 - `src/Freehand.Valkey/` — необязательное хранилище Valkey (`Valkey.Glide`): сверка `MEMORY.md` и скиллов (файлы — рабочая копия,
   Valkey — источник истины), подкоманда `kv`, `ValkeyChatHistoryProvider` для `--harness`. Тесты — подставное хранилище, без сервера.
+- `src/Freehand.Agents/FreehandHooks.cs` и `src/Freehand.Agents.Host/HookStubs.cs` — хуки AGENT-HOOKS-0.1 (`Microsoft.Agents.AI.AgentHooks`)
+  в обоих режимах; по умолчанию заглушки, которые только пишут «⚑ hook <точка>» в журнал, и режим наблюдения
+  (`Freehand:Hooks:Enforce=false`): подсистема хуков ничего не прерывает и не меняет. Выключение — `Freehand:Hooks:Enabled` / `--no-hooks`.
 - `tests/Freehand.Tests/` — модульные тесты ядра и harness.
 - `Freehand.slnx` — решение. Версии пакетов — в `Directory.Packages.props` (central package management).
 - `.reference/FreeHand/` — клон оригинала только для чтения, в git не попадает. Лежит в основной папке:
