@@ -204,6 +204,7 @@ Add pricing fields to any model in `Providers.<name>.Models[]` to display live U
     --thinking <level>      Reasoning effort: off, low, medium, high, extrahigh
     --plain, --no-tui       Use classic line-based mode instead of OpenCode TUI
     --no-mcp                Disable MCP server connections
+    --trust-project-mcp     Start MCP servers from the working directory without asking (this run only)
 -h, --help                  Show help
 ```
 
@@ -229,6 +230,25 @@ Configure MCP servers in `appsettings.json` (`Freehand:McpServers`) or in standa
   }
 }
 ```
+
+### Trusting project MCP servers
+
+An MCP server is a command that runs with your permissions, and the working directory may be someone else's
+repository. Servers from `Freehand:McpServers` and `~/.freehand/mcp.json` are trusted. Servers from `.mcp.json` /
+`mcp.json` in the working directory are not:
+
+- **Interactive run** (TUI or `--plain`): before a new project server is started, Freehand shows its name, source file,
+  full command line (or URL), working directory and the names of its environment variables and headers (never their
+  values) and asks. The default answer is no.
+- **Yes** starts the server and remembers it in `<FREEHAND_HOME>/trusted-mcp.json` for this directory, server name and
+  SHA-256 of its configuration. Any change to the command, arguments, env, URL or headers asks again. The hash covers
+  the configuration only, not the contents of scripts the command runs.
+- **No** leaves the server off (`/mcp` shows it as not trusted) and is not remembered. If the project server has the
+  same name as a global one, the global one is used.
+- **`-p` or redirected stdin**: there is nobody to ask, so untrusted project servers are skipped with a warning.
+- **`--trust-project-mcp`** starts them all for this run and saves nothing. `--auto-approve` does not affect this.
+- For project servers, `PATH`, `NODE_OPTIONS`, `BASH_ENV`, `ENV`, `PYTHONSTARTUP`, `PYTHONPATH`, `LD_*` and `DYLD_*`
+  are always removed from `env`, even when the server is trusted.
 
 ---
 

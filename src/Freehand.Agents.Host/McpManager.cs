@@ -91,6 +91,9 @@ public sealed class McpManager : IAsyncDisposable
     /// <summary>Статус каждого настроенного сервера.</summary>
     public IReadOnlyList<McpServerStatus> Statuses => this.statuses;
 
+    /// <summary>Серверы рабочего каталога, которым не доверяют (см. <see cref="McpTrust"/>): не запускаются, но видны в статусах.</summary>
+    public IReadOnlyList<McpServerStatus> Untrusted { get; init; } = [];
+
     /// <summary>Количество успешно подключённых серверов.</summary>
     public int ConnectedCount => this.statuses.Count(s => s.Connected);
 
@@ -100,7 +103,7 @@ public sealed class McpManager : IAsyncDisposable
     /// </summary>
     public static Dictionary<string, McpServerSettings> LoadConfigurations(
         IReadOnlyDictionary<string, McpServerSettings>? fromSettings,
-        string workingDirectory,
+        string? workingDirectory,
         string? freehandHome)
     {
         var merged = new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase);
@@ -121,9 +124,36 @@ public sealed class McpManager : IAsyncDisposable
             }
         }
 
-        MergeJsonFile(merged, Path.Combine(workingDirectory, ".mcp.json"));
-        MergeJsonFile(merged, Path.Combine(workingDirectory, "mcp.json"));
+        if (workingDirectory is not null)
+        {
+            foreach (var (name, (cfg, _)) in LoadProjectConfigurations(workingDirectory))
+            {
+                merged[name] = cfg;
+            }
+        }
+
         return merged;
+    }
+
+    /// <summary>
+    /// Серверы из <c>.mcp.json</c> и <c>mcp.json</c> рабочего каталога вместе с файлом-источником. Этим файлам
+    /// нельзя доверять без согласия пользователя — см. <see cref="McpTrust"/>.
+    /// </summary>
+    public static Dictionary<string, (McpServerSettings Settings, string File)> LoadProjectConfigurations(string workingDirectory)
+    {
+        var result = new Dictionary<string, (McpServerSettings, string)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var fileName in new[] { ".mcp.json", "mcp.json" })
+        {
+            var path = Path.GetFullPath(Path.Combine(workingDirectory, fileName));
+            var fromFile = new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase);
+            MergeJsonFile(fromFile, path);
+            foreach (var (name, cfg) in fromFile)
+            {
+                result[name] = (cfg, path);
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Подключается ко всем включённым MCP-серверам; ошибки отдельных серверов изолируются.</summary>
@@ -343,6 +373,8 @@ public sealed class McpManager : IAsyncDisposable
                 this.statuses.Add(new McpServerStatus(name, transportKind, false, [], message));
             }
         }
+
+        this.statuses.AddRange(this.Untrusted);
     }
 
     /// <inheritdoc/>
