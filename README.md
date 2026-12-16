@@ -206,6 +206,7 @@ Add pricing fields to any model in `Providers.<name>.Models[]` to display live U
     --plain, --no-tui       Use classic line-based mode instead of OpenCode TUI
     --no-mcp                Disable MCP server connections
     --trust-project-mcp     Start MCP servers from the working directory without asking (this run only)
+    --no-hooks              Run without agent hooks (Freehand:Hooks:Enabled)
 -h, --help                  Show help
 ```
 
@@ -394,6 +395,51 @@ in a randomly delimited block, never in the system prompt.
 
 **Checking against a real server** (the tests use an in-memory store): see the step list in
 [README.ru.md](README.ru.md#хранилище-valkey-необязательно).
+
+---
+
+## Hooks (`Microsoft.Agents.AI.AgentHooks`)
+
+`freehand-agents` wires the AGENT-HOOKS-0.1 interception protocol from `Microsoft.Agents.AI.AgentHooks`
+(core: `ResponsibleAI.AgentHooks`) into **both** modes. Eight points fire on every task:
+
+| Point | When | Normal mode | `--harness` |
+|-------|------|-------------|-------------|
+| `agent_startup` | start of a task | ✓ | ✓ |
+| `input` | user task before the model | ✓ | ✓ |
+| `pre_model_call` / `post_model_call` | around every model request | ✓ | ✓ |
+| `pre_tool_call` / `post_tool_call` | around every shell command / tool call | ✓ (from core events) | ✓ (function middleware) |
+| `output` | final answer | ✓ | ✓ |
+| `agent_shutdown` | end of a task (`completed`, `cancelled`, `error`) | ✓ | ✓ |
+
+The package's own factory (`AsAIAgentWithAgentHooks`) only builds a `ChatClientAgent`, so Freehand calls the package's
+public `InterceptionEmitter` from its own seams.
+
+Two modes (`Freehand:Hooks:Enforce`):
+
+- **Observe** (`false`, default) — the emitter runs in `EvaluateOnly`. Nothing coming from the hook subsystem stops or
+  changes a run: a `deny`/`transform` verdict, a serialization error, a native-library failure all become one warning line
+  (`⚑ hook <point> вернул deny … — в режиме наблюдения не применяется` / `⚑ hook <point> не применён: …`) and the run goes on
+  with the original data. Model streaming is not delayed; `pre_model_call` gets only message roles (measured: 200 messages
+  × 2 KB — 1.5 ms per call with roles vs 28 ms with full texts). If the native core is unavailable, one warning at start-up
+  and the program runs without hooks.
+- **Enforce** (`true`) — verdicts are applied as in the package: `deny` stops the step, an interceptor exception or timeout
+  is a `host_error` deny, a point with no interceptor is denied too. The price: a streamed model response is buffered until
+  the `post_model_call` verdict, and `pre_model_call` gets full message texts. Turn it on once the stubs contain real logic.
+
+Out of the box every point has a **stub** (`src/Freehand.Agents.Host/HookStubs.cs`) that blocks, cancels and changes
+nothing — it always returns `Verdict.Allow` and only writes one line to the journal (stderr + log file; in the TUI — into the
+transcript; never stdout):
+
+```text
+⚑ hook pre_tool_call [14:02:11.305] bash: echo ХУК
+⚑ hook post_tool_call [14:02:11.371] bash ok, 66 мс: ХУК ↵ [exit 0, 0.1s]
+```
+
+Details are cut to 200 characters; the API key and key-like values (`api_key=…`, `--api-key …`, `Bearer …`, `sk-…`) are masked.
+Turn hooks off with `"Freehand": { "Hooks": { "Enabled": false } }` or `--no-hooks` — then nothing is attached at all.
+Put your own logic into the body of the matching `On…` method (replace, do not remove a stub). In Enforce mode transform
+verdicts are not applied back yet: such a run stops with an error.
 
 ---
 

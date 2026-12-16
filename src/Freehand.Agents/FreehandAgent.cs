@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -32,6 +33,12 @@ public sealed class FreehandSession : AgentSession
 
     /// <summary>1, пока в сессии идёт задача: ядро ведёт один разговор и параллельных запусков не допускает.</summary>
     internal int Running;
+
+    /// <summary>Хуки идущей задачи (их видит шов модели этой сессии); <see langword="null"/> вне задачи или без хуков.</summary>
+    internal HookRun? Hooks { get; set; }
+
+    /// <summary>Средства ядра этой сессии — для точки <c>agent_startup</c>.</summary>
+    internal IReadOnlyList<string> ToolNames { get; set; } = [];
 }
 
 /// <summary>
@@ -46,12 +53,21 @@ public sealed class FreehandSession : AgentSession
 /// <see cref="FunctionCallContent.InformationalOnly"/> (уже выполнена агентом), её вывод — <see cref="FunctionResultContent"/>,
 /// строка счётчика и правка контекста — обновление без содержимого с <see cref="MeterEvent"/> или
 /// <see cref="ContextEditedEvent"/>.
+/// <para>
+/// С хуками (<see cref="FreehandHooks"/>) запуск проходит все восемь точек AGENT-HOOKS-0.1. Модель — через обёртку клиента
+/// ядра. Команды оболочки и другие средства ядро выполняет само, поэтому <c>pre_tool_call</c> и <c>post_tool_call</c>
+/// вызываются из его событий. В режиме наблюдения (по умолчанию) хуки ничего не прерывают. При принуждении запрет бросается
+/// из обработчика события и прерывает задачу, а не превращается в ошибку средства; запрет <c>post_tool_call</c> при этом
+/// не убирает результат из истории ядра — ядро записывает его до события. Аргументы прочих средств видны только кратким
+/// изложением ядра (до 160 символов).
+/// </para>
 /// </remarks>
 public sealed class FreehandAgent : AIAgent
 {
     private IChatClient client;
     private readonly string sessionsRoot;
     private Func<string, AgentOptions> configure;
+    private readonly FreehandHooks? hooks;
 
     /// <summary>Создаёт агента.</summary>
     /// <param name="client">Модель; провайдера выбирает вызывающий.</param>
@@ -60,9 +76,11 @@ public sealed class FreehandAgent : AIAgent
     /// Настройки ядра по каталогу сессии; полученный каталог нужно передать в <see cref="AgentOptions.SessionDirectory"/>.
     /// По умолчанию — настройки ядра по умолчанию.
     /// </param>
-    public FreehandAgent(IChatClient client, string sessionsRoot, Func<string, AgentOptions>? configure = null)
+    /// <param name="hooks">Хуки AGENT-HOOKS-0.1; <see langword="null"/> — без хуков.</param>
+    public FreehandAgent(IChatClient client, string sessionsRoot, Func<string, AgentOptions>? configure = null, FreehandHooks? hooks = null)
     {
         this.client = client;
+        this.hooks = hooks;
         this.sessionsRoot = Path.GetFullPath(sessionsRoot);
         this.configure = configure ?? (directory => new AgentOptions { SessionDirectory = directory });
     }
@@ -93,7 +111,11 @@ public sealed class FreehandAgent : AIAgent
     {
         this.client = newClient;
         this.configure = newConfigure;
-        session?.Core?.SwitchClient(newClient, contextWindow, maxOutputTokens, pricing);
+        session?.Core?.SwitchClient(
+            this.hooks is null ? newClient : new HookedChatClient(newClient, () => session.Hooks),
+            contextWindow,
+            maxOutputTokens,
+            pricing);
     }
 
     /// <summary>Возвращает текущую статистику токенов сессии, если агент уже запускался.</summary>
@@ -169,7 +191,15 @@ public sealed class FreehandAgent : AIAgent
             throw new InvalidOperationException("В этой сессии уже выполняется задача.");
         }
 
-        var core = freehand.Core ??= new Agent(this.client, this.configure(freehand.Directory));
+        if (freehand.Core is null)
+        {
+            var coreOptions = this.configure(freehand.Directory);
+            freehand.Core = new Agent(
+                this.hooks is null ? this.client : new HookedChatClient(this.client, () => freehand.Hooks), coreOptions);
+            freehand.ToolNames = [freehand.Core.Shell.Name, .. coreOptions.AdditionalTools?.Select(t => t.Name) ?? []];
+        }
+
+        var core = freehand.Core;
         var responseId = Guid.NewGuid().ToString("N");
         var channel = Channel.CreateUnbounded<AgentResponseUpdate>(new UnboundedChannelOptions { SingleReader = true });
         string? callId = null;
@@ -226,13 +256,95 @@ public sealed class FreehandAgent : AIAgent
 
         // Отдельный источник отмены: если читатель бросит перечисление, идущая команда тоже прерывается.
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var hookRun = this.hooks?.Begin(this.Id, this.Name, freehand.Directory);
+        freehand.Hooks = hookRun;
+        string? hookCallId = null;
+        var hookWatch = new Stopwatch();
+
+        // Точки средств — из событий ядра: оно зовёт обработчик синхронно, до запуска команды и до того, как модель увидит
+        // результат. Запрет (исключение) уходит в цикл ядра и прерывает задачу.
+        void OnHookEvent(AgentEvent e)
+        {
+            var hooks = hookRun!;
+            switch (e)
+            {
+                case CommandStartedEvent started:
+                    hookWatch.Restart();
+                    hooks.PreToolCallAsync(
+                            hookCallId = NewId(),
+                            core.Shell.Name,
+                            new Dictionary<string, object?> { ["command"] = started.Command, ["description"] = started.Description },
+                            stop.Token)
+                        .AsTask().GetAwaiter().GetResult();
+                    break;
+                case CommandFinishedEvent finished:
+                    var commandArgs = new Dictionary<string, object?> { ["command"] = finished.Command };
+                    if (hookCallId is null)
+                    {
+                        // Без CommandStartedEvent команда не запускалась (неверный вызов): точки идут парой.
+                        hookWatch.Restart();
+                        hooks.PreToolCallAsync(hookCallId = NewId(), core.Shell.Name, commandArgs, stop.Token).AsTask().GetAwaiter().GetResult();
+                    }
+
+                    hooks.PostToolCallAsync(
+                            hookCallId,
+                            core.Shell.Name,
+                            commandArgs,
+                            finished.ModelText,
+                            finished.Result is not { ExitCode: 0, TimedOut: false },
+                            (long)(finished.Result?.Duration ?? hookWatch.Elapsed).TotalMilliseconds,
+                            stop.Token)
+                        .AsTask().GetAwaiter().GetResult();
+                    hookCallId = null;
+                    break;
+                case ToolStartedEvent started:
+                    hooks.PreToolCallAsync(
+                            hookCallId = NewId(),
+                            started.ToolName,
+                            new Dictionary<string, object?> { ["arguments"] = started.ArgumentsSummary },
+                            stop.Token)
+                        .AsTask().GetAwaiter().GetResult();
+                    break;
+                case ToolFinishedEvent finished:
+                    hooks.PostToolCallAsync(
+                            hookCallId ?? NewId(),
+                            finished.ToolName,
+                            null,
+                            finished.ModelText,
+                            finished.IsError,
+                            (long)finished.Duration.TotalMilliseconds,
+                            stop.Token)
+                        .AsTask().GetAwaiter().GetResult();
+                    hookCallId = null;
+                    break;
+            }
+        }
+
+        if (hookRun is not null)
+        {
+            core.Event += OnHookEvent;
+        }
+
         core.Event += OnEvent;
         var run = Task.Run(
             async () =>
             {
+                var reason = "error";
+                Exception? failure = null;
                 try
                 {
+                    if (hookRun is not null)
+                    {
+                        await hookRun.StartupAsync(freehand.ToolNames, stop.Token);
+                        await hookRun.InputAsync(task, stop.Token);
+                    }
+
                     var reply = await core.RunAsync(task, stop.Token);
+                    if (hookRun is not null)
+                    {
+                        await hookRun.OutputAsync(reply, stop.Token);
+                    }
+
                     channel.Writer.TryWrite(new AgentResponseUpdate(ChatRole.Assistant, [])
                     {
                         RawRepresentation = new FinalReply(reply),
@@ -242,12 +354,21 @@ public sealed class FreehandAgent : AIAgent
                         CreatedAt = DateTimeOffset.UtcNow,
                         FinishReason = ChatFinishReason.Stop,
                     });
-                    channel.Writer.TryComplete();
+                    reason = "completed";
                 }
                 catch (Exception ex)
                 {
-                    channel.Writer.TryComplete(ex);
+                    failure = ex;
+                    reason = ex is OperationCanceledException && stop.IsCancellationRequested ? "cancelled" : "error";
                 }
+
+                // agent_shutdown — до закрытия канала: читатель узнаёт о конце задачи уже после этой точки.
+                if (hookRun is not null)
+                {
+                    await hookRun.ShutdownAsync(reason);
+                }
+
+                channel.Writer.TryComplete(failure);
             },
             CancellationToken.None);
 
@@ -264,6 +385,8 @@ public sealed class FreehandAgent : AIAgent
             stop.Cancel();
             await run;
             core.Event -= OnEvent;
+            core.Event -= OnHookEvent;
+            freehand.Hooks = null;
             Volatile.Write(ref freehand.Running, 0);
         }
     }

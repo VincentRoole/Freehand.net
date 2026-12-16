@@ -121,6 +121,19 @@ public sealed class HarnessSettings
     public int MaximumIterationsPerRequest { get; set; } = 100;
 }
 
+/// <summary>Хуки AGENT-HOOKS-0.1 (<c>Microsoft.Agents.AI.AgentHooks</c>) в разделе <c>Freehand:Hooks</c>.</summary>
+public sealed class HooksSettings
+{
+    /// <summary>Подключать ли хуки к агенту (оба режима); <c>--no-hooks</c> выключает их на один запуск.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Применять ли вердикты хуков (запрет останавливает шаг, сбой подсистемы хуков — запуск). По умолчанию — режим наблюдения:
+    /// хуки только сообщают и ничего не прерывают. Включать, когда в заглушках появится настоящая логика.
+    /// </summary>
+    public bool Enforce { get; set; }
+}
+
 /// <summary>Элемент монтирования файла/каталога хоста в песочницу Hyperlight.</summary>
 public sealed class HyperlightFileMountSettings
 {
@@ -315,7 +328,8 @@ public sealed record ModelSelection(
         ReasoningOptions? reasoningOverride = null,
         bool? autoApproveOverride = null,
         IReadOnlyList<McpClient>? mcpSkillClients = null,
-        ChatHistoryProvider? chatHistoryProvider = null) => new()
+        ChatHistoryProvider? chatHistoryProvider = null,
+        FreehandHooks? hooks = null) => new()
     {
         WorkingDirectory = workingDirectory,
         Instructions = instructions,
@@ -337,6 +351,7 @@ public sealed record ModelSelection(
         McpSkillClients = harnessSettings.EnableMcpSkills ? mcpSkillClients : null,
         Hyperlight = hyperlightOptions,
         ChatHistoryProvider = chatHistoryProvider,
+        Hooks = hooks,
     };
 }
 
@@ -391,6 +406,9 @@ public sealed class FreehandSettings
 
     /// <summary>Двухуровневая память (<c>Freehand:Memory</c>).</summary>
     public MemorySettings Memory { get; set; } = new();
+
+    /// <summary>Хуки AGENT-HOOKS-0.1 (<c>Freehand:Hooks</c>).</summary>
+    public HooksSettings Hooks { get; set; } = new();
 
     /// <summary>Хранилище Valkey для памяти, скиллов, ключей модели и истории <c>--harness</c> (<c>Freehand:Valkey</c>).</summary>
     public ValkeyOptions Valkey { get; set; } = new();

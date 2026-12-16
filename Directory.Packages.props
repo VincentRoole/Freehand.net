@@ -8,6 +8,7 @@
     <PackageVersion Include="MathNet.Numerics" Version="5.0.0" />
     <PackageVersion Include="Microsoft.Agents.AI" Version="1.29.0" />
     <PackageVersion Include="Microsoft.Agents.AI.Abstractions" Version="1.29.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.AgentHooks" Version="1.29.0-alpha.261207.1" />
     <PackageVersion Include="Microsoft.Agents.AI.Harness" Version="1.29.0" />
     <PackageVersion Include="Microsoft.Agents.AI.Hyperlight" Version="1.29.0-preview.261207.1" />
     <PackageVersion Include="Microsoft.Agents.AI.Mcp" Version="1.29.0-alpha.261207.1" />
