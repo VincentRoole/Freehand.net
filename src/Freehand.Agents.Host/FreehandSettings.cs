@@ -217,6 +217,33 @@ public sealed class HyperlightSettings
     }
 }
 
+/// <summary>Двухуровневая память (<c>Freehand:Memory</c>): глобальный и проектный <c>MEMORY.md</c>.</summary>
+public sealed class MemorySettings
+{
+    /// <summary>Включена ли память (по умолчанию <see langword="true"/>); выключенная не читается и не упоминается в промпте.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Глобальный файл; пусто — <c>&lt;FREEHAND_HOME&gt;/MEMORY.md</c>. Относительный путь — от домашнего каталога.</summary>
+    public string? GlobalPath { get; set; }
+
+    /// <summary>Файл проекта; пусто — <c>&lt;рабочий каталог&gt;/.freehand/MEMORY.md</c>. Относительный — от рабочего каталога.</summary>
+    public string? ProjectPath { get; set; }
+
+    /// <summary>Сколько символов каждого файла вкладывается в первое сообщение сессии.</summary>
+    public int MaxChars { get; set; } = 20_000;
+
+    /// <summary>Заменяет пустые и относительные пути полными (с раскрытием переменных окружения).</summary>
+    public void ResolvePaths(string home, string workingDirectory)
+    {
+        this.GlobalPath = string.IsNullOrWhiteSpace(this.GlobalPath)
+            ? FreehandPaths.GlobalMemory(home)
+            : Path.GetFullPath(Path.Combine(home, Environment.ExpandEnvironmentVariables(this.GlobalPath)));
+        this.ProjectPath = string.IsNullOrWhiteSpace(this.ProjectPath)
+            ? FreehandPaths.ProjectMemory(workingDirectory)
+            : Path.GetFullPath(Path.Combine(workingDirectory, Environment.ExpandEnvironmentVariables(this.ProjectPath)));
+    }
+}
+
 /// <summary>Настройки локального голосового ввода (MyASR / GigaAM) в разделе <c>Freehand:Voice</c>.</summary>
 public sealed class VoiceSettings
 {
@@ -255,9 +282,13 @@ public sealed record ModelSelection(
         int timeoutSeconds,
         IReadOnlyList<AIFunction>? additionalTools = null,
         string? additionalSystemPrompt = null,
-        ReasoningOptions? reasoningOverride = null) => new()
+        ReasoningOptions? reasoningOverride = null,
+        MemorySettings? memory = null) => new()
     {
         SessionDirectory = sessionDirectory,
+        GlobalMemoryPath = memory is { Enabled: true } ? memory.GlobalPath : null,
+        ProjectMemoryPath = memory is { Enabled: true } ? memory.ProjectPath : null,
+        MemoryMaxChars = memory?.MaxChars ?? 20_000,
         WorkingDirectory = workingDirectory,
         DefaultTimeoutSeconds = timeoutSeconds,
         ContextWindow = this.ContextLimit,
@@ -352,6 +383,9 @@ public sealed class FreehandSettings
 
     /// <summary>Настройки локального голосового ввода (<c>Freehand:Voice</c>).</summary>
     public VoiceSettings Voice { get; set; } = new();
+
+    /// <summary>Двухуровневая память (<c>Freehand:Memory</c>).</summary>
+    public MemorySettings Memory { get; set; } = new();
 
     /// <summary>
     /// Читает настройки. Источники по возрастанию приоритета: <c>appsettings.json</c>, <c>appsettings.Local.json</c>,

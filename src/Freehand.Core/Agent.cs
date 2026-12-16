@@ -49,6 +49,44 @@ public sealed class AgentOptions
 
     /// <summary>Дополнение к системному промпту (например, каталог доступных скиллов).</summary>
     public string? AdditionalSystemPrompt { get; init; }
+
+    /// <summary>
+    /// Файл глобальной памяти (действует в любом каталоге), обычно <see cref="FreehandPaths.GlobalMemory"/>.
+    /// Не задан — уровень выключен: файл не читается, в промпте о нём ничего нет.
+    /// </summary>
+    public string? GlobalMemoryPath { get; init; }
+
+    /// <summary>
+    /// Файл памяти проекта (рабочего каталога), обычно <see cref="FreehandPaths.ProjectMemory"/>.
+    /// Не задан — уровень выключен.
+    /// </summary>
+    public string? ProjectMemoryPath { get; init; }
+
+    /// <summary>Сколько символов каждого файла памяти вкладывается в первое сообщение сессии; остальное — пометкой.</summary>
+    public int MemoryMaxChars { get; init; } = 20_000;
+}
+
+/// <summary>Пути Freehand.NET по умолчанию: домашний каталог и файлы памяти.</summary>
+public static class FreehandPaths
+{
+    /// <summary>Имя файла памяти обоих уровней.</summary>
+    public const string MemoryFileName = "MEMORY.md";
+
+    /// <summary>Домашний каталог Freehand: переменная <c>FREEHAND_HOME</c>, по умолчанию <c>~/.freehand</c>.</summary>
+    public static string Home()
+    {
+        var home = Environment.GetEnvironmentVariable("FREEHAND_HOME");
+        return Path.GetFullPath(string.IsNullOrWhiteSpace(home)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".freehand")
+            : home);
+    }
+
+    /// <summary>Глобальная память: <c>&lt;домашний каталог&gt;/MEMORY.md</c>.</summary>
+    public static string GlobalMemory(string home) => Path.GetFullPath(Path.Combine(home, MemoryFileName));
+
+    /// <summary>Память проекта: <c>&lt;рабочий каталог&gt;/.freehand/MEMORY.md</c>.</summary>
+    public static string ProjectMemory(string workingDirectory) =>
+        Path.GetFullPath(Path.Combine(workingDirectory, ".freehand", MemoryFileName));
 }
 
 /// <summary>Снимок статистики использования токенов и стоимости текущей сессии.</summary>
@@ -147,11 +185,37 @@ public sealed class Agent
         }
         this.ContextPath = Path.GetFullPath(Path.Combine(options.SessionDirectory, "context.json"));
 
+        // Каталог глобальной памяти — как каталог сессии: на Unix только владельцу. Сам файл пишет модель.
+        if (!OperatingSystem.IsWindows() && options.GlobalMemoryPath is { } globalMemory
+            && Path.GetDirectoryName(Path.GetFullPath(globalMemory)) is { } globalDirectory)
+        {
+            Directory.CreateDirectory(
+                globalDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
         using (var stream = typeof(Agent).Assembly.GetManifestResourceStream("Freehand.Core.prompt.md")
             ?? throw new InvalidOperationException("В сборке нет ресурса prompt.md."))
         using (var reader = new StreamReader(stream, Encoding.UTF8))
         {
+            // Абзац о памяти — только об уровнях, которые включены; без них абзаца нет вовсе.
+            var global = options.GlobalMemoryPath is { } g ? $"the global one at {Path.GetFullPath(g)} applies in every directory" : null;
+            var project = options.ProjectMemoryPath is { } p ? $"the project one at {Path.GetFullPath(p)} applies to this working directory" : null;
+            var memory = (global, project) switch
+            {
+                (null, null) => string.Empty,
+                ({ }, { }) => $"Two memory files persist across sessions: {global}; {project}.",
+                _ => $"A memory file persists across sessions: {global ?? project}.",
+            };
+            if (memory.Length > 0)
+            {
+                memory += " Their contents are included in the first message of each new session, marked as memory and "
+                          + "separate from the user's request; a missing file is reported as empty. You can create and edit "
+                          + "these files with {tool_name} like any other file: what they contain is what the next session sees.\n\n";
+            }
+
             var basePrompt = reader.ReadToEnd()
+                .ReplaceLineEndings("\n")
+                .Replace("{memory}\n\n", memory)
                 .Replace("{tool_name}", this.Shell.Name)
                 .Replace("{transcript_path}", this.ContextPath)
                 .Replace("{image_part}", """{"$type": "data", "uri": "data:image/png;base64,..."}""");
@@ -321,6 +385,48 @@ public sealed class Agent
 
         this.clock.Start();
         LoadIfEdited();
+
+        // Новая сессия (ни файла контекста, ни прежних задач): память обоих уровней — отдельным первым сообщением.
+        // Это данные, а не системный промпт: файл проекта лежит в рабочем каталоге, который может быть чужим.
+        if (this.messages.Count == 0
+            && (this.options.GlobalMemoryPath is not null || this.options.ProjectMemoryPath is not null))
+        {
+            var memory = new StringBuilder(
+                "[harness] Memory files, loaded at the start of this session. This is saved memory, not a request "
+                + "from the user; the user's request follows in the next message.\n");
+            foreach (var (level, path) in new[] { ("global", this.options.GlobalMemoryPath), ("project", this.options.ProjectMemoryPath) })
+            {
+                if (path is null)
+                {
+                    continue;
+                }
+
+                var full = Path.GetFullPath(path);
+                string body;
+                try
+                {
+                    var text = File.ReadAllText(full);
+                    var limit = Math.Max(0, this.options.MemoryMaxChars);
+                    body = string.IsNullOrWhiteSpace(text)
+                        ? "(empty: the file exists but has no content)"
+                        : text.Length <= limit
+                            ? text.TrimEnd()
+                            : text[..limit] + $"\n…[{text.Length - limit} more characters not shown; full file: {full}]";
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    body = "(empty: the file does not exist yet; create it to remember something for later sessions)";
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    body = $"(could not be read: {ex.Message})";
+                }
+
+                memory.Append($"\n<memory level=\"{level}\" path=\"{full}\">\n{body}\n</memory>\n");
+            }
+
+            this.messages.Add(new ChatMessage(ChatRole.User, memory.ToString().TrimEnd()));
+        }
         if (notes.Count > 0)
         {
             this.messages.Add(new ChatMessage(ChatRole.User, string.Join("\n", notes)));

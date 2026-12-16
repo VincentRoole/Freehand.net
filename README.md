@@ -232,6 +232,37 @@ Configure MCP servers in `appsettings.json` (`Freehand:McpServers`) or in standa
 
 ---
 
+## Memory (`MEMORY.md`)
+
+Freehand keeps memory in two plain Markdown files. The model maintains them itself with its shell tool — there is
+no separate memory tool, no automatic fact extraction and no summarization.
+
+| Level | Default path | Applies to |
+|---|---|---|
+| Global | `<FREEHAND_HOME>/MEMORY.md` (`FREEHAND_HOME` defaults to `~/.freehand`) | every directory |
+| Project | `<working directory>/.freehand/MEMORY.md` | the current project (the agent's working directory) |
+
+- At the start of a **new** session both files are included in the first message, each labelled with its level and
+  full path, separately from your request. A missing file is reported as empty, with the path to write it to.
+  A file longer than `MaxChars` (20,000 characters by default) is cut, with a note of how much was left out.
+- A session continued from an existing `context.json` does not get the memory again: it is already in the context.
+- The system prompt only names the files and says they can be edited; what to remember is the model's call.
+- The project file lives in the working directory, which may be someone else's repository: its content is passed as
+  data in a user message, never as part of the system prompt.
+
+**View or clear** — the files are ordinary text: open them in an editor, or delete them to start over
+(`Remove-Item ~/.freehand/MEMORY.md`, `Remove-Item .freehand/MEMORY.md`). The startup line of `freehand` and
+`freehand-agents` (and the host log) shows both paths and their sizes, never their contents.
+
+**Turn off** — `--no-memory` for `freehand` and `freehand-agents`, or in `appsettings.json`:
+
+```json
+"Memory": { "Enabled": false, "GlobalPath": "", "ProjectPath": "", "MaxChars": 20000 }
+```
+
+`GlobalPath` and `ProjectPath` override the defaults (relative paths are resolved against `FREEHAND_HOME` and the
+working directory). Memory applies to the Freehand mode; the `--harness` mode does not use it.
+
 ## Agent Skills (`SKILL.md`)
 
 Skills are automatically discovered in priority order (local overrides global):

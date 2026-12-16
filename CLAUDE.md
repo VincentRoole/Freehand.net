@@ -8,7 +8,8 @@
 
 ## Раскладка
 
-- `src/Freehand.Core/` — ядро: цикл агента, средство оболочки, файл контекста, счётчик. Работает с моделями
+- `src/Freehand.Core/` — ядро: цикл агента, средство оболочки, файл контекста, счётчик, двухуровневая память
+  `MEMORY.md` (глобальная `<FREEHAND_HOME>/MEMORY.md` и проектная `<рабочий каталог>/.freehand/MEMORY.md`). Работает с моделями
   через `Microsoft.Extensions.AI` (`IChatClient`).
 - `src/Freehand.Cli/` — консольная программа `freehand` поверх ядра.
 - `src/Freehand.Agents/` — harness на `Microsoft.Agents.AI` поверх ядра: `FreehandAgent : AIAgent`, `FreehandSession`.
