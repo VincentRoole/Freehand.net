@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using Freehand.Core;
 using HyperlightSandbox.Guest.Python;
@@ -180,6 +181,9 @@ public sealed class FreehandHarnessOptions
 
     /// <summary>Хранилище истории разговора (например, <c>ValkeyChatHistoryProvider</c>); <see langword="null"/> — история в памяти сессии.</summary>
     public ChatHistoryProvider? ChatHistoryProvider { get; init; }
+
+    /// <summary>Хуки AGENT-HOOKS-0.1; <see langword="null"/> — без хуков.</summary>
+    public FreehandHooks? Hooks { get; init; }
 }
 
 /// <summary>
@@ -187,11 +191,24 @@ public sealed class FreehandHarnessOptions
 /// изолированного исполнения кода в микро-ВМ <see cref="HyperlightCodeActProvider"/> (<c>Microsoft.Agents.AI.Hyperlight</c>),
 /// горячего переключения моделей и учёта токенов/стоимости.
 /// </summary>
+/// <remarks>
+/// С хуками (<see cref="FreehandHarnessOptions.Hooks"/>) запуск проходит все восемь точек AGENT-HOOKS-0.1: <c>agent_startup</c>,
+/// <c>input</c>, <c>output</c> и <c>agent_shutdown</c> — вокруг запуска, <c>pre_model_call</c>/<c>post_model_call</c> — в клиенте
+/// модели под циклом вызова функций (каждый запрос отдельно), <c>pre_tool_call</c>/<c>post_tool_call</c> — в промежуточном
+/// слое вызова функций агента. Запрет средства, как в пакете, не выполняет его и возвращает модели ошибку средства.
+/// ponytail: идущий запуск хранится в поле агента — один запуск на экземпляр за раз (так работает freehand-agents);
+/// для параллельных запусков нужен AsyncLocal, переживающий границы yield.
+/// </remarks>
 public sealed class FreehandHarnessAgent : AIAgent, IDisposable
 {
     private readonly SwappableChatClient chatClient;
     private readonly HyperlightCodeActProvider? hyperlightProvider;
     private readonly HarnessAgent harness;
+    private readonly AIAgent runner;
+    private readonly FreehandHooks? hooks;
+    private readonly IReadOnlyList<string> toolNames;
+    private readonly ConditionalWeakTable<AgentSession, string> sessionIds = [];
+    private HookRun? activeRun;
     private bool disposed;
 
     /// <summary>Создаёт агента на базе <see cref="HarnessAgent"/> и опциональной песочницы Hyperlight.</summary>
@@ -290,7 +307,37 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
             ChatOptions = chatOptions,
         };
 
-        this.harness = this.chatClient.AsHarnessAgent(harnessOptions);
+        this.hooks = options.Hooks;
+        this.toolNames = [.. tools.Select(t => t.Name)];
+        this.harness = (this.hooks is null ? (IChatClient)this.chatClient : new HookedChatClient(this.chatClient, () => this.activeRun))
+            .AsHarnessAgent(harnessOptions);
+        this.runner = this.hooks is null
+            ? this.harness
+            : this.harness.AsBuilder().Use(async (agent, context, next, cancellationToken) =>
+            {
+                if (this.activeRun is not { } run)
+                {
+                    return await next(context, cancellationToken);
+                }
+
+                var callId = context.CallContent.CallId;
+                var name = context.Function.Name;
+                await run.PreToolCallAsync(callId, name, context.Arguments, cancellationToken);
+                var watch = Stopwatch.StartNew();
+                object? result;
+                try
+                {
+                    result = await next(context, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await run.PostToolCallAsync(callId, name, context.Arguments, ex.Message, true, watch.ElapsedMilliseconds, cancellationToken);
+                    throw;
+                }
+
+                await run.PostToolCallAsync(callId, name, context.Arguments, result, false, watch.ElapsedMilliseconds, cancellationToken);
+                return result;
+            }).Build();
     }
 
     /// <inheritdoc/>
@@ -343,20 +390,87 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         this.harness.DeserializeSessionAsync(serializedState, jsonSerializerOptions, cancellationToken);
 
     /// <inheritdoc/>
-    protected override Task<AgentResponse> RunCoreAsync(
+    protected override async Task<AgentResponse> RunCoreAsync(
         IEnumerable<ChatMessage> messages,
         AgentSession? session = null,
         AgentRunOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        this.harness.RunAsync(messages, session, options, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        if (this.hooks is null)
+        {
+            return await this.harness.RunAsync(messages, session, options, cancellationToken);
+        }
+
+        var list = messages as IReadOnlyCollection<ChatMessage> ?? [.. messages];
+        var run = this.hooks.Begin(
+            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+        this.activeRun = run;
+        var reason = "error";
+        try
+        {
+            await run.StartupAsync(this.toolNames, cancellationToken);
+            await run.InputAsync(string.Join("\n", list.Select(m => m.Text).Where(t => t.Length > 0)), cancellationToken);
+            var response = await this.runner.RunAsync(list, session, options, cancellationToken);
+            await run.OutputAsync(response.Text, cancellationToken);
+            reason = "completed";
+            return response;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            reason = "cancelled";
+            throw;
+        }
+        finally
+        {
+            this.activeRun = null;
+            await run.ShutdownAsync(reason);
+        }
+    }
 
     /// <inheritdoc/>
-    protected override IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
+    protected override async IAsyncEnumerable<AgentResponseUpdate> RunCoreStreamingAsync(
         IEnumerable<ChatMessage> messages,
         AgentSession? session = null,
         AgentRunOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        this.harness.RunStreamingAsync(messages, session, options, cancellationToken);
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        if (this.hooks is null)
+        {
+            await foreach (var update in this.harness.RunStreamingAsync(messages, session, options, cancellationToken))
+            {
+                yield return update;
+            }
+
+            yield break;
+        }
+
+        // Обновления запуска не буферизуются (иначе вызовы средств и подтверждения пришли бы только в конце):
+        // вердикт output приходит после того, как текст уже выдан, и запрет лишь завершает поток исключением.
+        var list = messages as IReadOnlyCollection<ChatMessage> ?? [.. messages];
+        var run = this.hooks.Begin(
+            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+        this.activeRun = run;
+        var reason = "error";
+        try
+        {
+            await run.StartupAsync(this.toolNames, cancellationToken);
+            await run.InputAsync(string.Join("\n", list.Select(m => m.Text).Where(t => t.Length > 0)), cancellationToken);
+            var text = new StringBuilder();
+            await foreach (var update in this.runner.RunStreamingAsync(list, session, options, cancellationToken))
+            {
+                text.Append(update.Text);
+                yield return update;
+            }
+
+            await run.OutputAsync(text.ToString(), cancellationToken);
+            reason = "completed";
+        }
+        finally
+        {
+            this.activeRun = null;
+            await run.ShutdownAsync(cancellationToken.IsCancellationRequested && reason != "completed" ? "cancelled" : reason);
+        }
+    }
 
     /// <summary>
     /// Внутренний прокси <see cref="IChatClient"/> под <see cref="HarnessAgent"/>: позволяет переключать провайдера/модель

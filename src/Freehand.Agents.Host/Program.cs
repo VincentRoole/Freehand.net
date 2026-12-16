@@ -99,6 +99,8 @@ internal class Program
           --hyperlight-module   путь к .wasm/.aot модулю для --hyperlight-backend wasm
           --mcp-skills          загружать удалённые скиллы (SEP-2640) с подключённых MCP-серверов в режиме --harness
           --auto-approve        автоматически одобрять вызовы инструментов в режиме --harness
+          --no-hooks            без хуков AGENT-HOOKS-0.1 (Freehand:Hooks:Enabled); заглушки по умолчанию
+                                пишут в журнал строку «⚑ hook <точка>» и ничего не блокируют
       -h, --help                эта справка
 
     Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (имя подключения), Model и
@@ -114,7 +116,7 @@ internal class Program
         string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null, thinking = null;
         string? hyperlightBackend = null, hyperlightModule = null;
         int? timeout = null, contextWindow = null;
-        bool plain = false, noMcp = false, trustProjectMcp = false, noMemory = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false;
+        bool plain = false, noMcp = false, trustProjectMcp = false, noMemory = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false, noHooks = false;
         string? current = null, currentValue = null;
         try
         {
@@ -172,6 +174,12 @@ internal class Program
                 if (name is "--auto-approve")
                 {
                     autoApprove = true;
+                    continue;
+                }
+
+                if (name is "--no-hooks")
+                {
+                    noHooks = true;
                     continue;
                 }
 
@@ -276,6 +284,11 @@ internal class Program
         if (useMcpSkills)
         {
             arguments["Harness:EnableMcpSkills"] = "true";
+        }
+
+        if (noHooks)
+        {
+            arguments["Hooks:Enabled"] = "false";
         }
 
         var useTui = prompt is null && !plain && !Console.IsInputRedirected && !Console.IsOutputRedirected;
@@ -449,6 +462,10 @@ internal class Program
             return list;
         }
 
+        // Заглушки хуков пишут в журнал; в полноэкранном режиме журнал идёт только в файл, и строка показывается в ленте.
+        OpenCodeConsole? tui = null;
+        var hooks = HookStubs.Create(settings, journal, useTui ? line => tui?.ShowHook(line) : null);
+
         FreehandHarnessAgent? harnessAgent = null;
         AIAgent agent;
         if (settings.Harness.Enabled)
@@ -463,7 +480,8 @@ internal class Program
                     skillPrompt,
                     autoApproveOverride: prompt is not null && settings.Harness.AutoApproveAllTools ? true : null,
                     mcpSkillClients: mcp.Clients,
-                    chatHistoryProvider: settings.Valkey.HarnessChatHistory ? valkey?.Connection.CreateChatHistoryProvider() : null));
+                    chatHistoryProvider: settings.Valkey.HarnessChatHistory ? valkey?.Connection.CreateChatHistoryProvider() : null,
+                    hooks: hooks));
             agent = harnessAgent;
         }
         else
@@ -473,7 +491,8 @@ internal class Program
                 Path.Combine(home, "sessions"),
                 directory => selection.CreateAgentOptions(
                     directory, workingDirectory, commandTimeout, BuildAdditionalTools(), combinedSystemPrompt,
-                    memory: settings.Memory));
+                    memory: settings.Memory),
+                hooks);
         }
 
         using var harnessAgentScope = harnessAgent;
@@ -499,7 +518,7 @@ internal class Program
             + $"лимит контекста {selection.ContextLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
-            + $"сессия {sessionInfo}");
+            + $"сессия {sessionInfo}, хуки {(hooks is null ? "выключены" : "включены (заглушки)")}");
         journal.Write(LogEventLevel.Information, $"freehand-agents: проект — {workingDirectory}");
         if (valkey is not null)
         {
@@ -553,7 +572,7 @@ internal class Program
             }
 
             using var voiceScope = voiceSession;
-            var tui = new OpenCodeConsole(
+            tui = new OpenCodeConsole(
                 settings,
                 selection,
                 agent,

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -46,6 +47,7 @@ public sealed partial class OpenCodeConsole
     private readonly VoiceInputSession? voice;
     private readonly List<string> history = [];
     private readonly Lock cancelGate = new();
+    private readonly ConcurrentQueue<string> hookLines = new();
 
     private ModelSelection currentSelection;
     private AgentSession session;
@@ -91,6 +93,12 @@ public sealed partial class OpenCodeConsole
         this.voice = voice;
         this.afterTask = afterTask;
     }
+
+    /// <summary>
+    /// Ставит строку заглушки хука в ленту. Хуки срабатывают и в потоке ядра, поэтому строка ждёт в очереди
+    /// и выводится тем же потоком, что и остальная лента задачи.
+    /// </summary>
+    public void ShowHook(string line) => this.hookLines.Enqueue(line);
 
     /// <summary>Прерывает текущую задачу агента (вызывается из обработчика <c>Console.CancelKeyPress</c>).</summary>
     public bool CancelCurrent()
@@ -1169,6 +1177,11 @@ public sealed partial class OpenCodeConsole
 
                 await foreach (var update in this.agent.RunStreamingAsync(nextMessages, this.session, cancellationToken: cts.Token))
                 {
+                    while (this.hookLines.TryDequeue(out var hookLine))
+                    {
+                        this.WriteTranscript($"{Dim}{hookLine}{Reset}");
+                    }
+
                     switch (update.RawRepresentation)
                     {
                         case ModelThinkingEvent thinking:
@@ -1361,6 +1374,11 @@ public sealed partial class OpenCodeConsole
             lock (this.cancelGate)
             {
                 this.runningCts = null;
+            }
+
+            while (this.hookLines.TryDequeue(out var hookLine))
+            {
+                this.WriteTranscript($"{Dim}{hookLine}{Reset}");
             }
 
             this.activity = "Готов";

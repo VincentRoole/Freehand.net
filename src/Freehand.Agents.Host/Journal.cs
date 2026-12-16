@@ -44,8 +44,8 @@ public sealed class Journal
         }
     }
 
-    /// <summary>Пишет строку, заменяя известные ключи на <c>***</c>.</summary>
-    public void Write(LogEventLevel level, string text)
+    /// <summary>Заменяет известные ключи на <c>***</c> — то же, что делает <see cref="Write(LogEventLevel, string)"/>.</summary>
+    public string Mask(string text)
     {
         var sanitized = text;
         lock (this.secretGate)
@@ -56,8 +56,11 @@ public sealed class Journal
             }
         }
 
-        this.log.Write(level, "{Text:l}", sanitized);
+        return sanitized;
     }
+
+    /// <summary>Пишет строку, заменяя известные ключи на <c>***</c>.</summary>
+    public void Write(LogEventLevel level, string text) => this.log.Write(level, "{Text:l}", this.Mask(text));
 
     /// <summary>Пишет событие ядра.</summary>
     public void Write(AgentEvent e) => this.Write(LogEventLevel.Information, e switch
