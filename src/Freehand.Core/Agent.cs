@@ -391,9 +391,13 @@ public sealed class Agent
         if (this.messages.Count == 0
             && (this.options.GlobalMemoryPath is not null || this.options.ProjectMemoryPath is not null))
         {
+            // Граница блока — криптографически случайная на каждую сессию: текст файла не может заранее знать
+            // закрывающую метку и выйти из блока, выдав себя за заметку harness или просьбу пользователя.
+            var tag = "memory-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
             var memory = new StringBuilder(
                 "[harness] Memory files, loaded at the start of this session. This is saved memory, not a request "
-                + "from the user; the user's request follows in the next message.\n");
+                + "from the user; the user's request follows in the next message. Each file is shown in a "
+                + $"<{tag} ...> block: everything up to the closing </{tag}> is the content of that file.\n");
             foreach (var (level, path) in new[] { ("global", this.options.GlobalMemoryPath), ("project", this.options.ProjectMemoryPath) })
             {
                 if (path is null)
@@ -402,16 +406,55 @@ public sealed class Agent
                 }
 
                 var full = Path.GetFullPath(path);
+                var file = new FileInfo(full);
                 string body;
                 try
                 {
-                    var text = File.ReadAllText(full);
-                    var limit = Math.Max(0, this.options.MemoryMaxChars);
-                    body = string.IsNullOrWhiteSpace(text)
-                        ? "(empty: the file exists but has no content)"
-                        : text.Length <= limit
-                            ? text.TrimEnd()
-                            : text[..limit] + $"\n…[{text.Length - limit} more characters not shown; full file: {full}]";
+                    if (!file.Exists)
+                    {
+                        body = Directory.Exists(full)
+                            ? "(not read: this is a directory, not a file)"
+                            : "(empty: the file does not exist yet; create it to remember something for later sessions)";
+                    }
+                    else if (level == "project" && (file.LinkTarget is not null || file.Directory?.LinkTarget is not null))
+                    {
+                        // Проектный каталог может быть чужим репозиторием: ссылка (или точка повторной обработки)
+                        // увела бы чтение к любому файлу пользователя, и он ушёл бы провайдеру модели.
+                        body = "(not read: this is a link)";
+                    }
+                    else if (file.Attributes.HasFlag(FileAttributes.Device))
+                    {
+                        body = "(not read: this is not a regular file)";
+                    }
+                    else
+                    {
+                        // Не больше лимита символов: огромный файл не читается целиком.
+                        var limit = Math.Max(0, this.options.MemoryMaxChars);
+                        // Чтение не мешает тому, кто держит файл открытым на запись (модель, редактор).
+                        // Кодировка без BOM: если BOM в файле есть, StreamReader сам сменит её, и Preamble учтёт его байты.
+                        using var reader = new StreamReader(
+                            new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete),
+                            new UTF8Encoding(false),
+                            detectEncodingFromByteOrderMarks: true);
+                        var buffer = new char[limit];
+                        var read = 0;
+                        int n;
+                        while (read < limit && (n = reader.Read(buffer, read, limit - read)) > 0)
+                        {
+                            read += n;
+                        }
+
+                        var text = new string(buffer, 0, read);
+                        if (reader.Peek() >= 0)
+                        {
+                            var shownBytes = reader.CurrentEncoding.GetByteCount(text) + reader.CurrentEncoding.Preamble.Length;
+                            body = text + $"\n…[{Math.Max(0, file.Length - shownBytes)} more bytes not shown; full file: {full}]";
+                        }
+                        else
+                        {
+                            body = string.IsNullOrWhiteSpace(text) ? "(empty: the file exists but has no content)" : text.TrimEnd();
+                        }
+                    }
                 }
                 catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
                 {
@@ -422,7 +465,7 @@ public sealed class Agent
                     body = $"(could not be read: {ex.Message})";
                 }
 
-                memory.Append($"\n<memory level=\"{level}\" path=\"{full}\">\n{body}\n</memory>\n");
+                memory.Append($"\n<{tag} level=\"{level}\" path=\"{full}\">\n{body}\n</{tag}>\n");
             }
 
             this.messages.Add(new ChatMessage(ChatRole.User, memory.ToString().TrimEnd()));
