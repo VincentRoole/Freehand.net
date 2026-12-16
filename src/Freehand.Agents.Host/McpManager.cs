@@ -37,6 +37,12 @@ public sealed class McpServerSettings
 
     /// <summary>Таймаут подключения в секундах (по умолчанию 30).</summary>
     public int TimeoutSeconds { get; set; } = 30;
+
+    /// <summary>
+    /// Каталог файла, где описан доверенный сервер: от него отсчитывается команда с относительным путём.
+    /// <see langword="null"/> — от рабочего каталога сервера. Из JSON не читается.
+    /// </summary>
+    internal string? DeclaredIn { get; set; }
 }
 
 /// <summary>Состояние подключения одного MCP-сервера.</summary>
@@ -94,6 +100,9 @@ public sealed class McpManager : IAsyncDisposable
     /// <summary>Серверы рабочего каталога, которым не доверяют (см. <see cref="McpTrust"/>): не запускаются, но видны в статусах.</summary>
     public IReadOnlyList<McpServerStatus> Untrusted { get; init; } = [];
 
+    /// <summary>Куда сообщить, что сервер не запущен.</summary>
+    public Action<string>? Warn { get; init; }
+
     /// <summary>Количество успешно подключённых серверов.</summary>
     public int ConnectedCount => this.statuses.Count(s => s.Connected);
 
@@ -111,6 +120,10 @@ public sealed class McpManager : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(freehandHome))
         {
             MergeJsonFile(merged, Path.Combine(freehandHome, "mcp.json"));
+            foreach (var cfg in merged.Values)
+            {
+                cfg.DeclaredIn = Path.GetFullPath(freehandHome);
+            }
         }
 
         if (fromSettings is not null)
@@ -119,6 +132,7 @@ public sealed class McpManager : IAsyncDisposable
             {
                 if (!string.IsNullOrWhiteSpace(name))
                 {
+                    cfg.DeclaredIn = AppContext.BaseDirectory;
                     merged[name] = cfg;
                 }
             }
@@ -295,16 +309,25 @@ public sealed class McpManager : IAsyncDisposable
                 if (transportKind == "stdio")
                 {
                     var env = new Dictionary<string, string?>(cfg.Env, StringComparer.Ordinal);
+                    var serverDirectory = Path.Combine(this.workingDirectory, cfg.WorkingDirectory ?? string.Empty);
+                    var searchPath = env.FirstOrDefault(p => p.Key.Equals("PATH", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)).Value
+                        ?? Environment.GetEnvironmentVariable("PATH");
+                    var resolved = McpCommand.Resolve(cfg.Command!, cfg.DeclaredIn ?? serverDirectory, this.workingDirectory, searchPath);
+                    if (resolved is null)
+                    {
+                        var reason = $"команда не найдена в PATH или по указанному пути: «{cfg.Command}».";
+                        this.statuses.Add(new McpServerStatus(name, transportKind, false, [], reason));
+                        this.Warn?.Invoke($"freehand-agents: MCP-сервер «{name}» не запущен: {reason}");
+                        continue;
+                    }
+
+                    var (command, commandArguments) = McpCommand.Launch(cfg.Command!, resolved, cfg.Args);
                     transport = new StdioClientTransport(new StdioClientTransportOptions
                     {
                         Name = name,
-                        Command = cfg.Command!,
-                        Arguments = cfg.Args,
-                        WorkingDirectory = string.IsNullOrWhiteSpace(cfg.WorkingDirectory)
-                            ? this.workingDirectory
-                            : Path.IsPathRooted(cfg.WorkingDirectory)
-                                ? cfg.WorkingDirectory
-                                : Path.Combine(this.workingDirectory, cfg.WorkingDirectory),
+                        Command = command,
+                        Arguments = commandArguments,
+                        WorkingDirectory = serverDirectory,
                         EnvironmentVariables = env.Count > 0 ? env : null,
                     });
                 }
