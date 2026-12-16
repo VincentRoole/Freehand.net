@@ -136,7 +136,7 @@ public static class McpTrust
             {
                 var question = new StringBuilder();
                 question.AppendLine();
-                question.AppendLine("MCP-сервер из рабочего каталога просит разрешения на запуск.");
+                question.AppendLine("MCP-сервер из проекта просит разрешения на запуск.");
                 if (known.Count > 0)
                 {
                     question.AppendLine("  ВНИМАНИЕ: его конфигурация изменилась с прошлого разрешения.");
@@ -198,7 +198,7 @@ public static class McpTrust
                     question.AppendLine("  заменит одноимённый глобальный сервер; при отказе работает глобальный.");
                 }
 
-                question.AppendLine("Сервер работает с вашими правами. Разрешайте, только если доверяете этому каталогу.");
+                question.AppendLine("Сервер работает с вашими правами. Разрешайте, только если доверяете этому проекту.");
                 question.Append("Разрешить и запомнить? [y/N]: ");
 
                 allowed = ask(question.ToString());
@@ -243,7 +243,7 @@ public static class McpTrust
                     string.IsNullOrWhiteSpace(cfg.Command) ? "http" : "stdio",
                     false,
                     [],
-                    $"не доверен: сервер из {Path.GetFileName(file)} рабочего каталога не запущен."));
+                    $"не доверен: сервер из {Path.GetFileName(file)} проекта не запущен."));
                 continue;
             }
 

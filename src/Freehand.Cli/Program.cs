@@ -28,7 +28,7 @@ internal class Program
       -m, --model <id>          модель (или FREEHAND_MODEL / OPENAI_MODEL)
           --base-url <url>      OpenAI-совместимый endpoint, например http://localhost:11434/v1
                                 (или FREEHAND_BASE_URL / OPENAI_BASE_URL; по умолчанию api.openai.com)
-      -C, --workdir <каталог>   где выполняются команды (по умолчанию текущий)
+      -C, --workdir <каталог>   папка проекта (по умолчанию текущая)
           --session <каталог>   каталог сессии с context.json; существующий — продолжить
                                 (по умолчанию <FREEHAND_HOME>/sessions/<дата-время>, FREEHAND_HOME — ~/.freehand)
           --timeout <сек>       таймаут команды по умолчанию (120)
@@ -37,7 +37,7 @@ internal class Program
           --price-out <цена>    цена миллиона выходных токенов
           --price-cached <цена> цена миллиона кэшированных входных токенов
           --no-memory           без памяти: глобальный <FREEHAND_HOME>/MEMORY.md и проектный
-                                <рабочий каталог>/.freehand/MEMORY.md не читаются
+                                <проект>/.freehand/MEMORY.md не читаются
       -h, --help                эта справка
 
     Ключ API — только из переменной окружения FREEHAND_API_KEY или OPENAI_API_KEY
@@ -173,6 +173,7 @@ internal class Program
 
         Console.Error.WriteLine($"freehand: модель {model}, оболочка {agent.Shell.Name} ({agent.Shell.ExecutablePath}), "
                                 + $"контекст {agent.ContextPath}");
+        Console.Error.WriteLine($"freehand: проект — {Path.GetFullPath(workdir ?? Environment.CurrentDirectory)}");
         // Пути и размеры файлов памяти, без содержимого.
         string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
         Console.Error.WriteLine(noMemory
