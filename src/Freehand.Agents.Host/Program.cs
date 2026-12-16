@@ -51,6 +51,7 @@ internal class Program
           --thinking <уровень>  рассуждения модели (off, low, medium, high, extrahigh)
           --plain, --no-tui     простой линейный режим ввода без TUI OpenCode
           --no-mcp              запуск без подключения MCP-серверов
+          --no-memory           без памяти: MEMORY.md (глобальный и проектный) не читаются (Freehand:Memory:Enabled)
           --harness             режим Microsoft.Agents.AI.Harness (компакция, файловый доступ, подтверждения)
           --hyperlight          включить микро-ВМ песочницу Microsoft.Agents.AI.Hyperlight (execute_code)
           --hyperlight-backend  гостевой бэкенд Hyperlight: python (по умолчанию), js, wasm
@@ -72,7 +73,7 @@ internal class Program
         string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null, thinking = null;
         string? hyperlightBackend = null, hyperlightModule = null;
         int? timeout = null, contextWindow = null;
-        bool plain = false, noMcp = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false;
+        bool plain = false, noMcp = false, noMemory = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false;
         string? current = null, currentValue = null;
         try
         {
@@ -94,6 +95,12 @@ internal class Program
                 if (name is "--no-mcp")
                 {
                     noMcp = true;
+                    continue;
+                }
+
+                if (name is "--no-memory")
+                {
+                    noMemory = true;
                     continue;
                 }
 
@@ -158,12 +165,8 @@ internal class Program
         }
 
         // Каталог журнала в appsettings.json задан как %FREEHAND_HOME%/logs, чтобы не писать в рабочий каталог модели.
-        var home = Environment.GetEnvironmentVariable("FREEHAND_HOME");
-        if (string.IsNullOrWhiteSpace(home))
-        {
-            home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".freehand");
-            Environment.SetEnvironmentVariable("FREEHAND_HOME", home);
-        }
+        var home = FreehandPaths.Home();
+        Environment.SetEnvironmentVariable("FREEHAND_HOME", home);
 
         // В журнале — текст модели и команды, а в них могут оказаться секреты: на Unix каталог доступен только владельцу.
         if (!OperatingSystem.IsWindows())
@@ -268,6 +271,8 @@ internal class Program
 
         var workingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory);
         var commandTimeout = timeout ?? 120;
+        settings.Memory.Enabled &= !noMemory;
+        settings.Memory.ResolvePaths(home, workingDirectory);
 
         // Скиллы (SKILL.md + индекс index.json) и MCP-серверы
         var skills = SkillRegistry.Discover(workingDirectory, home, settings.SkillDirectories);
@@ -362,7 +367,8 @@ internal class Program
                 selection.Provider.CreateChatClient(selection.Connection),
                 Path.Combine(home, "sessions"),
                 directory => selection.CreateAgentOptions(
-                    directory, workingDirectory, commandTimeout, BuildAdditionalTools(), combinedSystemPrompt));
+                    directory, workingDirectory, commandTimeout, BuildAdditionalTools(), combinedSystemPrompt,
+                    memory: settings.Memory));
         }
 
         using var harnessAgentScope = harnessAgent;
@@ -389,6 +395,14 @@ internal class Program
             + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
             + $"сессия {sessionInfo}");
+        // Пути и размеры файлов памяти — без содержимого: в нём могут быть сведения, которым не место в журнале.
+        string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
+        journal.Write(LogEventLevel.Information,
+            settings.Memory.Enabled && !settings.Harness.Enabled
+                ? $"freehand-agents: память — глобальная {MemoryInfo(settings.Memory.GlobalPath)}, проектная {MemoryInfo(settings.Memory.ProjectPath)}"
+                : settings.Harness.Enabled
+                    ? "freehand-agents: память MEMORY.md в режиме --harness не используется"
+                    : "freehand-agents: память выключена");
         if (!selection.ModelListed)
         {
             journal.Write(LogEventLevel.Warning,

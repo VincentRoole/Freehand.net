@@ -30,12 +30,14 @@ internal class Program
                                 (или FREEHAND_BASE_URL / OPENAI_BASE_URL; по умолчанию api.openai.com)
       -C, --workdir <каталог>   где выполняются команды (по умолчанию текущий)
           --session <каталог>   каталог сессии с context.json; существующий — продолжить
-                                (по умолчанию ~/.freehand/sessions/<дата-время>)
+                                (по умолчанию <FREEHAND_HOME>/sessions/<дата-время>, FREEHAND_HOME — ~/.freehand)
           --timeout <сек>       таймаут команды по умолчанию (120)
           --context-window <n>  окно контекста модели — для строки счётчика
           --price-in <цена>     цена миллиона входных токенов — включает стоимость в счётчике
           --price-out <цена>    цена миллиона выходных токенов
           --price-cached <цена> цена миллиона кэшированных входных токенов
+          --no-memory           без памяти: глобальный <FREEHAND_HOME>/MEMORY.md и проектный
+                                <рабочий каталог>/.freehand/MEMORY.md не читаются
       -h, --help                эта справка
 
     Ключ API — только из переменной окружения FREEHAND_API_KEY или OPENAI_API_KEY
@@ -48,6 +50,7 @@ internal class Program
         int? timeout = null, contextWindow = null;
         decimal? priceIn = null, priceOut = null, priceCached = null;
         string? current = null, currentValue = null;
+        var noMemory = false;
         try
         {
             for (var i = 0; i < args.Length; i++)
@@ -57,6 +60,12 @@ internal class Program
                 {
                     Console.WriteLine(Help);
                     return 0;
+                }
+
+                if (name is "--no-memory")
+                {
+                    noMemory = true;
+                    continue;
                 }
 
                 if (i + 1 >= args.Length)
@@ -125,12 +134,15 @@ internal class Program
                 model,
                 new ApiKeyCredential(key),
                 endpoint is null ? new OpenAIClientOptions() : new OpenAIClientOptions { Endpoint = endpoint });
+            var home = FreehandPaths.Home();
+            var workingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory);
             agent = new Agent(chat.AsIChatClient(), new AgentOptions
             {
-                WorkingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory),
+                WorkingDirectory = workingDirectory,
                 SessionDirectory = session ?? Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                    ".freehand", "sessions", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)),
+                    home, "sessions", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)),
+                GlobalMemoryPath = noMemory ? null : FreehandPaths.GlobalMemory(home),
+                ProjectMemoryPath = noMemory ? null : FreehandPaths.ProjectMemory(workingDirectory),
                 DefaultTimeoutSeconds = timeout ?? 120,
                 ContextWindow = contextWindow,
                 Pricing = priceIn is { } pin && priceOut is { } pout ? new ModelPricing(pin, pout, priceCached) : null,
@@ -161,6 +173,12 @@ internal class Program
 
         Console.Error.WriteLine($"freehand: модель {model}, оболочка {agent.Shell.Name} ({agent.Shell.ExecutablePath}), "
                                 + $"контекст {agent.ContextPath}");
+        // Пути и размеры файлов памяти, без содержимого.
+        string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
+        Console.Error.WriteLine(noMemory
+            ? "freehand: память выключена (--no-memory)"
+            : $"freehand: память — глобальная {MemoryInfo(FreehandPaths.GlobalMemory(FreehandPaths.Home()))}, "
+              + $"проектная {MemoryInfo(FreehandPaths.ProjectMemory(Path.GetFullPath(workdir ?? Environment.CurrentDirectory)))}");
 
         CancellationTokenSource? running = null;
         Console.CancelKeyPress += (_, e) =>

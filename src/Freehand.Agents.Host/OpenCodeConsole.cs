@@ -1501,7 +1501,7 @@ public sealed partial class OpenCodeConsole
                 fa.SwitchModel(
                     client,
                     directory => next.CreateAgentOptions(
-                        directory, this.workingDirectory, this.timeoutSeconds, this.toolsProvider(), this.additionalSystemPrompt, this.currentReasoning),
+                        directory, this.workingDirectory, this.timeoutSeconds, this.toolsProvider(), this.additionalSystemPrompt, this.currentReasoning, this.settings.Memory),
                     next.ContextLimit,
                     next.OutputLimit,
                     next.Pricing,
