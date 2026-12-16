@@ -483,3 +483,54 @@ public sealed class ValkeyTests : IDisposable
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"подключение отказало за {clock.Elapsed}");
     }
 }
+
+/// <summary>Раздел <c>Freehand:Valkey</c> настроек программы <c>freehand-agents</c>.</summary>
+public sealed class ValkeySettingsTests : IDisposable
+{
+    private readonly string directory = Directory.CreateTempSubdirectory("freehand-valkey-settings-").FullName;
+
+    public void Dispose() => Directory.Delete(this.directory, recursive: true);
+
+    private Freehand.Agents.Host.FreehandSettings Load(string main, string? local = null, System.Collections.Hashtable? environment = null)
+    {
+        File.WriteAllText(Path.Combine(this.directory, "appsettings.json"), main);
+        var localPath = Path.Combine(this.directory, "appsettings.Local.json");
+        File.Delete(localPath);
+        if (local is not null)
+        {
+            File.WriteAllText(localPath, local);
+        }
+
+        return Freehand.Agents.Host.FreehandSettings.Load(this.directory, new Dictionary<string, string?>(), environment ?? []).Settings;
+    }
+
+    [Fact]
+    public void WithoutSection_ValkeyIsOff()
+    {
+        var valkey = this.Load("""{ "Freehand": {} }""").Valkey;
+
+        Assert.False(valkey.Enabled);
+        Assert.Equal("localhost:6379", valkey.Connection);
+        Assert.Equal(string.Empty, valkey.Password);
+    }
+
+    [Fact]
+    public void Password_FromMainFileIsIgnored_FromLocalFileOrVariableIsUsed()
+    {
+        const string main = """{ "Freehand": { "Valkey": { "Enabled": true, "Password": "from-git" } } }""";
+
+        Assert.Equal(string.Empty, this.Load(main).Valkey.Password);
+        Assert.Equal("local", this.Load(main, """{ "Freehand": { "Valkey": { "Password": "local" } } }""").Valkey.Password);
+        Assert.Equal("env", this.Load(main, null, new System.Collections.Hashtable { [ValkeyOptions.PasswordVariable] = "env" }).Valkey.Password);
+        Assert.Equal(string.Empty, this.Load(main, null, new System.Collections.Hashtable { ["FREEHAND_Valkey__Password"] = "other" }).Valkey.Password);
+    }
+
+    [Fact]
+    public void ConnectionVariable_EnablesStore_LikeCliProgram()
+    {
+        var valkey = this.Load("""{ "Freehand": {} }""", null, new System.Collections.Hashtable { [ValkeyOptions.ConnectionVariable] = "cache:6380" }).Valkey;
+
+        Assert.True(valkey.Enabled);
+        Assert.Equal("cache:6380", valkey.Connection);
+    }
+}

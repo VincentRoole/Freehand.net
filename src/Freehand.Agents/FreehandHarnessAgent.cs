@@ -177,6 +177,9 @@ public sealed class FreehandHarnessOptions
 
     /// <summary>Настройки песочницы <see cref="HyperlightCodeActProvider"/>.</summary>
     public FreehandHyperlightOptions? Hyperlight { get; init; }
+
+    /// <summary>Хранилище истории разговора (например, <c>ValkeyChatHistoryProvider</c>); <see langword="null"/> — история в памяти сессии.</summary>
+    public ChatHistoryProvider? ChatHistoryProvider { get; init; }
 }
 
 /// <summary>
@@ -283,6 +286,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
                 AutoApprovalRules = autoApprovalRules,
             },
             AIContextProviders = contextProviders.Count > 0 ? contextProviders : null,
+            ChatHistoryProvider = options.ChatHistoryProvider,
             ChatOptions = chatOptions,
         };
 

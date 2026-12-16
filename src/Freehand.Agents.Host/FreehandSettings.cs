@@ -3,9 +3,12 @@ using Freehand.Agents;
 using Freehand.Anthropic;
 using Freehand.Core;
 using Freehand.OpenAI;
+using Freehand.Valkey;
+using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Hyperlight;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Json;
 using ModelContextProtocol.Client;
 
 namespace Freehand.Agents.Host;
@@ -311,7 +314,8 @@ public sealed record ModelSelection(
         string? instructions = null,
         ReasoningOptions? reasoningOverride = null,
         bool? autoApproveOverride = null,
-        IReadOnlyList<McpClient>? mcpSkillClients = null) => new()
+        IReadOnlyList<McpClient>? mcpSkillClients = null,
+        ChatHistoryProvider? chatHistoryProvider = null) => new()
     {
         WorkingDirectory = workingDirectory,
         Instructions = instructions,
@@ -332,6 +336,7 @@ public sealed record ModelSelection(
         AdditionalTools = additionalTools,
         McpSkillClients = harnessSettings.EnableMcpSkills ? mcpSkillClients : null,
         Hyperlight = hyperlightOptions,
+        ChatHistoryProvider = chatHistoryProvider,
     };
 }
 
@@ -387,6 +392,9 @@ public sealed class FreehandSettings
     /// <summary>Двухуровневая память (<c>Freehand:Memory</c>).</summary>
     public MemorySettings Memory { get; set; } = new();
 
+    /// <summary>Хранилище Valkey для памяти, скиллов, ключей модели и истории <c>--harness</c> (<c>Freehand:Valkey</c>).</summary>
+    public ValkeyOptions Valkey { get; set; } = new();
+
     /// <summary>
     /// Читает настройки. Источники по возрастанию приоритета: <c>appsettings.json</c>, <c>appsettings.Local.json</c>,
     /// переменные окружения <c>FREEHAND_*</c>, аргументы командной строки.
@@ -402,6 +410,19 @@ public sealed class FreehandSettings
         {
             var name = (string)entry.Key;
             var value = entry.Value as string;
+            if (name.Equals(ValkeyOptions.ConnectionVariable, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
+            {
+                // FREEHAND_VALKEY — та же переменная, что у программы freehand: адрес сервера и включение хранилища.
+                overrides["Freehand:Valkey:Connection"] = value;
+                overrides["Freehand:Valkey:Enabled"] = "true";
+                continue;
+            }
+
+            if (name.Equals(ValkeyOptions.PasswordVariable, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;   // пароль Valkey задаётся ниже, только из этой переменной или appsettings.Local.json
+            }
+
             if (name.StartsWith("FREEHAND_", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
             {
                 // FREEHAND_APIKEY и прежнее FREEHAND_API_KEY — один ключ настройки; с «__» — путь внутри раздела,
@@ -425,6 +446,16 @@ public sealed class FreehandSettings
             .Build();
         var settings = new FreehandSettings();
         configuration.GetSection("Freehand").Bind(settings);
+
+        // Пароль Valkey — только из FREEHAND_VALKEY_PASSWORD или appsettings.Local.json (он не попадает в git):
+        // значение из appsettings.json, других переменных и аргументов не используется.
+        var localPassword = configuration.Providers.OfType<JsonConfigurationProvider>()
+            .Where(p => string.Equals(p.Source.Path, "appsettings.Local.json", StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.TryGet("Freehand:Valkey:Password", out var v) ? v : null)
+            .FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        settings.Valkey.Password = environment[ValkeyOptions.PasswordVariable] is string { Length: > 0 } valkeyPassword
+            ? valkeyPassword
+            : localPassword ?? string.Empty;
 
         if (settings.Providers.TryGetValue(settings.Provider, out var selected))
         {
