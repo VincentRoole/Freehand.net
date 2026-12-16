@@ -69,7 +69,7 @@ public sealed class ValkeySync(
             foreach (var level in levels)
             {
                 var stamp = this.time.GetLocalNow().ToString("yyyyMMdd-HHmmss");
-                var name = level.Project ? "проекта" : "глобальная";
+                var name = level.Project ? "проекта" : "глобального уровня";
 
                 // Файл состояния: ключ на сервере → хеш содержимого на момент последней синхронизации.
                 var state = new Dictionary<string, string>(StringComparer.Ordinal);

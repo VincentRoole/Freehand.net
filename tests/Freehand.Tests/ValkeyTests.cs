@@ -80,6 +80,7 @@ public sealed class ValkeyTests : IDisposable
     private readonly FakeKeyValueStore store = new();
     private readonly ManualTime time = new();
     private readonly ValkeyKeys keys = new("freehand", "p1");
+    private int connects;
 
     public ValkeyTests()
     {
@@ -337,7 +338,15 @@ public sealed class ValkeyTests : IDisposable
     {
         var output = new StringWriter();
         var error = new StringWriter();
-        var code = await KvCommand.RunAsync(args, this.store, this.keys, 64, "freehand-agents", new StringReader(input), output, error, Token);
+        var code = await KvCommand.RunAsync(
+            args,
+            () =>
+            {
+                this.connects++;
+                return Task.FromResult<KeyValueStore?>(this.store);
+            },
+            this.keys,
+            64, "freehand-agents", new StringReader(input), output, error, Token);
         return (code, output.ToString().ReplaceLineEndings("\n"), error.ToString());
     }
 
@@ -397,6 +406,7 @@ public sealed class ValkeyTests : IDisposable
 
         Assert.Equal(2, result.Code);
         Assert.Empty(this.store.Data);
+        Assert.Equal(0, this.connects);   // неверная команда не ждёт сервера
     }
 
     [Fact]
@@ -407,6 +417,7 @@ public sealed class ValkeyTests : IDisposable
         Assert.Equal(1, large.Code);
         Assert.Contains("64", large.Err);
         Assert.Empty(this.store.Data);
+        Assert.Equal(0, this.connects);
     }
 
     [Fact]
@@ -429,7 +440,8 @@ public sealed class ValkeyTests : IDisposable
         var help = await this.Kv("--help");
 
         Assert.Equal(0, help.Code);
-        Assert.Contains("freehand-agents kv get <ключ>", help.Out);
+        Assert.Contains("Запуск: freehand-agents kv <команда>", help.Out);
+        Assert.Contains("kv get <ключ>", help.Out);
         Assert.Contains("64 байт", help.Out);
     }
 
@@ -511,7 +523,7 @@ public sealed class ValkeyTests : IDisposable
         var output = new StringWriter();
         var error = new StringWriter();
         Assert.Equal(0, await ValkeySession.RunKvAsync(["--help"], new ValkeyOptions(), this.Work, "fh", TextReader.Null, output, error, Token));
-        Assert.Contains("fh kv set <ключ>", output.ToString());
+        Assert.Contains("Запуск: fh kv", output.ToString());
 
         Assert.Equal(2, await ValkeySession.RunKvAsync(["get", "x"], new ValkeyOptions(), this.Work, "fh", TextReader.Null, output, error, Token));
 
@@ -522,6 +534,11 @@ public sealed class ValkeyTests : IDisposable
         Assert.Equal(string.Empty, downOutput.ToString());
         Assert.Contains("недоступен", downError.ToString());
         Assert.DoesNotContain("s3cret-pass", downError.ToString());
+
+        // неверный ключ отвергается до подключения: код 2 и ни слова о сервере
+        var badError = new StringWriter();
+        Assert.Equal(2, await ValkeySession.RunKvAsync(["set", "a b", "v"], down, this.Work, "fh", TextReader.Null, downOutput, badError, Token));
+        Assert.DoesNotContain("недоступен", badError.ToString());
     }
 
     [Fact]

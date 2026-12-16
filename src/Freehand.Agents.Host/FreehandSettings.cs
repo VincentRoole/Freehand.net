@@ -418,9 +418,10 @@ public sealed class FreehandSettings
                 continue;
             }
 
-            if (name.Equals(ValkeyOptions.PasswordVariable, StringComparison.OrdinalIgnoreCase))
+            if (name.Equals(ValkeyOptions.PasswordVariable, StringComparison.OrdinalIgnoreCase)
+                || name.Equals(ValkeyOptions.ProjectVariable, StringComparison.OrdinalIgnoreCase))
             {
-                continue;   // пароль Valkey задаётся ниже, только из этой переменной или appsettings.Local.json
+                continue;   // пароль Valkey задаётся ниже (только эта переменная или appsettings.Local.json); папку проекта читает kv
             }
 
             if (name.StartsWith("FREEHAND_", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))

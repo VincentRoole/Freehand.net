@@ -15,6 +15,9 @@ public sealed class ValkeyOptions
     /// <summary>Переменная окружения с паролем.</summary>
     public const string PasswordVariable = "FREEHAND_VALKEY_PASSWORD";
 
+    /// <summary>Переменная окружения с папкой проекта сессии агента: по ней подкоманда <c>kv</c> из оболочки модели находит ключи проекта.</summary>
+    public const string ProjectVariable = "FREEHAND_VALKEY_PROJECT";
+
     /// <summary>Переменная окружения со строкой подключения для программы <c>freehand</c> (у неё нет файла настроек).</summary>
     public const string ConnectionVariable = "FREEHAND_VALKEY";
 

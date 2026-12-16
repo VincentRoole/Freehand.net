@@ -216,29 +216,56 @@ public sealed class ValkeySession : IAsyncDisposable
             return 2;
         }
 
-        foreach (var warning in ValkeyConnection.SecurityWarnings(options))
+        ValkeyKeys keys;
+        try
         {
-            await error.WriteLineAsync(warning);
+            keys = ValkeyKeys.Create(options, workingDirectory);
+        }
+        catch (ArgumentException ex)
+        {
+            await error.WriteLineAsync(ex.Message);
+            return 2;
         }
 
-        var (connection, failure) = await ValkeyConnection.TryConnectAsync(options, workingDirectory, cancellationToken);
-        if (connection is null)
+        // Подключение — только когда команда уже проверена: неверные аргументы не ждут сервера.
+        ValkeyConnection? connection = null;
+        try
         {
-            await error.WriteLineAsync(failure);
+            return await KvCommand.RunAsync(
+                args,
+                async () =>
+                {
+                    foreach (var warning in ValkeyConnection.SecurityWarnings(options))
+                    {
+                        await error.WriteLineAsync(warning);
+                    }
+
+                    (connection, var failure) = await ValkeyConnection.TryConnectAsync(options, workingDirectory, cancellationToken);
+                    if (connection is null)
+                    {
+                        await error.WriteLineAsync(failure);
+                    }
+
+                    return connection?.Store;
+                },
+                keys,
+                options.KvMaxValueBytes,
+                selfCommand,
+                input,
+                output,
+                error,
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await error.WriteLineAsync($"Valkey {ValkeyConnection.DescribeEndpoint(options)}: {ex.Message.Split('\n')[0].Trim()}");
             return 3;
         }
-
-        await using (connection)
+        finally
         {
-            try
+            if (connection is not null)
             {
-                return await KvCommand.RunAsync(
-                    args, connection.Store, connection.Keys, options.KvMaxValueBytes, selfCommand, input, output, error, cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                await error.WriteLineAsync($"Valkey {ValkeyConnection.DescribeEndpoint(options)}: {ex.Message.Split('\n')[0].Trim()}");
-                return 3;
+                await connection.DisposeAsync();
             }
         }
     }

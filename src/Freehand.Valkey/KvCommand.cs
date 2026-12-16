@@ -18,15 +18,16 @@ public static class KvCommand
     /// <summary>Справка подкоманды; <c>{0}</c> — команда запуска программы.</summary>
     public const string HelpTemplate = """
         Хранилище ключей Valkey: заметки, промежуточные данные, всё, что стоит сохранить между сессиями и машинами.
+        Запуск: {0} kv <команда> ...
 
-          {0} kv get <ключ>                   значение ключа (нет ключа — код выхода 1)
-          {0} kv set <ключ> [значение]        записать; без значения или «-» — значение из stdin
-                [--ttl 90s|30m|12h|7d]        срок жизни ключа (без него — бессрочно)
-          {0} kv del <ключ>                   удалить
-          {0} kv list [префикс]               ключи страницами
-                [--limit N] [--cursor C]      размер страницы (до 1000) и продолжение списка
+          kv get <ключ>                   значение ключа (нет ключа — код выхода 1)
+          kv set <ключ> [значение]        записать; без значения или «-» — значение из stdin
+            [--ttl 90s|30m|12h|7d]        срок жизни ключа (без него — бессрочно)
+          kv del <ключ>                   удалить (нет ключа — код выхода 1)
+          kv list [префикс]               ключи страницами
+            [--limit N] [--cursor C]      размер страницы (до 1000) и продолжение списка
 
-          --scope project|global              пространство проекта (по умолчанию) или общее для всех проектов
+          --scope project|global          пространство проекта (по умолчанию) или общее для всех проектов
 
         Ключ: до 200 символов — латинские буквы, цифры и . _ : / -, первый символ — буква или цифра.
         Значение: текст до {1} байт UTF-8.
@@ -38,10 +39,15 @@ public static class KvCommand
             ? $"Неподходящий ключ «{key}»: до {MaxKeyLength} символов, латинские буквы, цифры и . _ : / -, первый — буква или цифра."
             : null;
 
-    /// <summary>Выполняет подкоманду; <paramref name="args"/> — аргументы после <c>kv</c>. Возвращает код выхода.</summary>
+    /// <summary>
+    /// Выполняет подкоманду; <paramref name="args"/> — аргументы после <c>kv</c>. Аргументы, ключ и размер значения
+    /// проверяются до подключения: <paramref name="connect"/> вызывается только для верной команды
+    /// (<see langword="null"/> — сервер недоступен, сообщение уже выведено). Коды выхода: 0 — успех, 1 — ключа нет
+    /// или значение велико, 2 — ошибка в аргументах, 3 — сервер недоступен.
+    /// </summary>
     public static async Task<int> RunAsync(
         IReadOnlyList<string> args,
-        KeyValueStore store,
+        Func<Task<KeyValueStore?>> connect,
         ValkeyKeys keys,
         int maxValueBytes,
         string selfCommand,
@@ -115,9 +121,44 @@ public static class KvCommand
             return 2;
         }
 
+        string? text = null;
+        var filter = string.Empty;
         switch (verb)
         {
-            case "get" when positional.Count == 2:
+            case "get" or "del" when positional.Count == 2:
+                break;
+            case "set" when positional.Count is 2 or 3:
+                text = positional.Count == 3 && positional[2] != "-" ? positional[2] : await input.ReadToEndAsync(cancellationToken);
+                var bytes = Encoding.UTF8.GetByteCount(text);
+                if (bytes > maxValueBytes)
+                {
+                    await error.WriteLineAsync($"Значение {bytes} байт больше предела {maxValueBytes} байт (Freehand:Valkey:KvMaxValueBytes).");
+                    return 1;
+                }
+
+                break;
+            case "list" when positional.Count is 1 or 2:
+                filter = positional.Count == 2 ? positional[1] : string.Empty;
+                if (filter.Length > 0 && ValidateKey(filter) is { } badFilter)
+                {
+                    await error.WriteLineAsync(badFilter);
+                    return 2;
+                }
+
+                break;
+            default:
+                await error.WriteLineAsync($"Неизвестная команда. Справка: {selfCommand} kv --help");
+                return 2;
+        }
+
+        if (await connect() is not { } store)
+        {
+            return 3;
+        }
+
+        switch (verb)
+        {
+            case "get":
                 var found = await store.GetAsync(prefix + key, cancellationToken);
                 if (found is null)
                 {
@@ -133,19 +174,11 @@ public static class KvCommand
 
                 return 0;
 
-            case "set" when positional.Count is 2 or 3:
-                var text = positional.Count == 3 && positional[2] != "-" ? positional[2] : await input.ReadToEndAsync(cancellationToken);
-                var bytes = Encoding.UTF8.GetByteCount(text);
-                if (bytes > maxValueBytes)
-                {
-                    await error.WriteLineAsync($"Значение {bytes} байт больше предела {maxValueBytes} байт (Freehand:Valkey:KvMaxValueBytes).");
-                    return 1;
-                }
-
-                await store.SetAsync(prefix + key, text, ttl, cancellationToken);
+            case "set":
+                await store.SetAsync(prefix + key, text!, ttl, cancellationToken);
                 return 0;
 
-            case "del" when positional.Count == 2:
+            case "del":
                 if (!await store.DeleteAsync(prefix + key, cancellationToken))
                 {
                     await error.WriteLineAsync($"Ключа «{key}» нет.");
@@ -154,14 +187,7 @@ public static class KvCommand
 
                 return 0;
 
-            case "list" when positional.Count is 1 or 2:
-                var filter = positional.Count == 2 ? positional[1] : string.Empty;
-                if (filter.Length > 0 && ValidateKey(filter) is { } badFilter)
-                {
-                    await error.WriteLineAsync(badFilter);
-                    return 2;
-                }
-
+            default:
                 var page = await store.ListAsync(prefix + filter, cursor, limit, cancellationToken);
                 foreach (var name in page.Keys.Order(StringComparer.Ordinal))
                 {
@@ -174,10 +200,6 @@ public static class KvCommand
                 }
 
                 return 0;
-
-            default:
-                await error.WriteLineAsync($"Неизвестная команда. Справка: {selfCommand} kv --help");
-                return 2;
         }
     }
 }
