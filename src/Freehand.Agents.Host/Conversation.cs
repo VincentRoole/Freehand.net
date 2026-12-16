@@ -13,13 +13,15 @@ namespace Freehand.Agents.Host;
 /// <param name="sessionFile">Файл для сериализованной сессии; пишется после каждой задачи.</param>
 /// <param name="approvalHandler">Обработчик подтверждений <see cref="ToolApprovalRequestContent"/> для <c>HarnessAgent</c>; если <see langword="null"/> — применяется <paramref name="autoApproveTools"/>.</param>
 /// <param name="autoApproveTools">Автоматически одобрять запросы инструментов, если <paramref name="approvalHandler"/> не задан.</param>
+/// <param name="afterTask">Действие после каждой задачи, в том числе прерванной (синхронизация с Valkey).</param>
 public sealed class Conversation(
     AIAgent agent,
     AgentSession session,
     Journal journal,
     string? sessionFile,
     Func<ToolApprovalRequestContent, bool>? approvalHandler = null,
-    bool autoApproveTools = false)
+    bool autoApproveTools = false,
+    Func<Task>? afterTask = null)
 {
     private readonly Lock gate = new();
     private CancellationTokenSource? running;
@@ -164,6 +166,11 @@ public sealed class Conversation(
             {
                 this.running = null;
             }
+        }
+
+        if (afterTask is not null)
+        {
+            await afterTask();
         }
 
         if (sessionFile is not null)

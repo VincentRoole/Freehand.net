@@ -3,7 +3,7 @@ using System.Reflection;
 namespace Freehand.Valkey;
 
 /// <summary>
-/// Valkey на время сессии агента: подключение, первая синхронизация до создания агента, синхронизация после каждого хода
+/// Valkey на время сессии агента: подключение, первая синхронизация до создания агента, синхронизация после каждой задачи
 /// и абзац для системного промпта. Хранилище не настроено или недоступно — сессии нет, программа работает на файлах.
 /// </summary>
 public sealed class ValkeySession : IAsyncDisposable
@@ -131,7 +131,7 @@ public sealed class ValkeySession : IAsyncDisposable
         var text = "A Valkey key-value store is connected";
         text += synced is null
             ? "."
-            : $": {synced}. The framework syncs them before the session and after every turn, so your edits reach other sessions and machines; "
+            : $": {synced}. The framework syncs them before the session and after every task, so your edits reach other sessions and machines; "
               + "if a file and the store changed independently, the store's version wins and yours is saved beside it.";
         if (options.Kv)
         {
@@ -147,7 +147,7 @@ public sealed class ValkeySession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Синхронизация после хода. Отказ сервера — предупреждение один раз за интервал повтора; в интервале к серверу
+    /// Синхронизация после задачи. Отказ сервера — предупреждение один раз за интервал повтора; в интервале к серверу
     /// не обращаемся, так что ход не ждёт таймаута.
     /// </summary>
     public async Task AfterTurnAsync(CancellationToken cancellationToken = default)

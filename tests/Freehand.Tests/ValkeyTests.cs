@@ -434,6 +434,37 @@ public sealed class ValkeyTests : IDisposable
     }
 
     [Fact]
+    public async Task Conversation_SyncsAfterEachTask_IncludingFailedOne()
+    {
+        var sync = this.Sync();
+        var model = new FakeChatClient();
+        // «модель» правит файл памяти во время задачи
+        model.Script.Enqueue(_ =>
+        {
+            Write(this.ProjectMemory, "запомнено в задаче");
+            return FakeChatClient.Reply("ok");
+        });
+        var log = new Serilog.LoggerConfiguration().WriteTo.Sink(new MemorySink()).CreateLogger();
+        var agent = new Freehand.Agents.FreehandAgent(
+            model,
+            Path.Combine(this.root, "sessions"),
+            directory => new AgentOptions { SessionDirectory = directory, WorkingDirectory = this.Work });
+        var conversation = new Freehand.Agents.Host.Conversation(
+            agent,
+            await agent.CreateSessionAsync(Token),
+            new Freehand.Agents.Host.Journal(log, "key"),
+            null,
+            afterTask: () => sync.SyncAsync());
+
+        Assert.Equal(0, await conversation.RunTaskAsync("запомни", null));
+        Assert.Equal("запомнено в задаче", this.store.Data["freehand:project:p1:memory"]);
+
+        Write(this.ProjectMemory, "правка перед сбоем");
+        Assert.Equal(1, await conversation.RunTaskAsync("сбой: сценарий исчерпан", null));
+        Assert.Equal("правка перед сбоем", this.store.Data["freehand:project:p1:memory"]);
+    }
+
+    [Fact]
     public void PromptText_DescribesWhatIsSynced_AndKvCommand_WithoutRules()
     {
         var full = ValkeySession.PromptText(new ValkeyOptions(), memory: true, "bash", []);
