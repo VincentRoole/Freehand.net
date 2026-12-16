@@ -309,6 +309,8 @@ public sealed class McpManager : IAsyncDisposable
                 if (transportKind == "stdio")
                 {
                     var env = new Dictionary<string, string?>(cfg.Env, StringComparer.Ordinal);
+                    // cmd.exe сервера и его дочерних .cmd не ищет программы по короткому имени в рабочем каталоге.
+                    env["NoDefaultCurrentDirectoryInExePath"] = "1";
                     var serverDirectory = Path.Combine(this.workingDirectory, cfg.WorkingDirectory ?? string.Empty);
                     var searchPath = env.FirstOrDefault(p => p.Key.Equals("PATH", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)).Value
                         ?? Environment.GetEnvironmentVariable("PATH");

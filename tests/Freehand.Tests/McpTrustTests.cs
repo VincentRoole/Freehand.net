@@ -234,14 +234,16 @@ public sealed class McpTrustTests : IDisposable
         if (!byFlag)
         {
             var question = Assert.Single(this.questions);
-            Assert.Contains("будут отброшены: BASH_ENV, DYLD_INSERT_LIBRARIES, ENV, NODE_OPTIONS, PYTHONPATH, Path, PythonStartup, ld_preload", question);
-            Assert.Contains("окружение: API_TOKEN, MODE (значения скрыты)", question);
-            Assert.DoesNotContain("secret", question);
+            Assert.Contains(
+                "  окружение:\n    API_TOKEN = secret-9\n    MODE = test\n  окружение, будут отброшены:\n    BASH_ENV = secret-3\n"
+                + "    DYLD_INSERT_LIBRARIES = secret-8\n    ENV = secret-4\n    NODE_OPTIONS = secret-2\n    PYTHONPATH = secret-6\n"
+                + "    Path = secret-1\n    PythonStartup = secret-5\n    ld_preload = secret-7\n",
+                question.ReplaceLineEndings("\n"));
         }
     }
 
     [Fact]
-    public void HeaderValues_AreNotShown()
+    public void HeaderValues_AreShownInQuestion_ButNotLoggedOrStored()
     {
         File.WriteAllText(Path.Combine(this.work, ".mcp.json"), """{ "mcpServers": { "web": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer secret" } } } }""");
 
@@ -249,8 +251,7 @@ public sealed class McpTrustTests : IDisposable
 
         var question = Assert.Single(this.questions);
         Assert.Contains("https://example.com/mcp", question);
-        Assert.Contains("заголовки: Authorization (значения скрыты)", question);
-        Assert.DoesNotContain("secret", question);
+        Assert.Contains("Authorization: Bearer secret", question);
         Assert.DoesNotContain(this.log, l => l.Text.Contains("secret"));
         Assert.DoesNotContain("secret", File.ReadAllText(Path.Combine(this.home, "trusted-mcp.json")));
     }
