@@ -238,8 +238,8 @@ repository. Servers from `Freehand:McpServers` and `~/.freehand/mcp.json` are tr
 `mcp.json` in the working directory are not:
 
 - **Interactive run** (TUI or `--plain`): before a new project server is started, Freehand shows its name, source file,
-  full command line (or URL), working directory and the names of its environment variables and headers (never their
-  values) and asks. The default answer is no.
+  full command line (or URL), working directory, and its environment variables and headers with their values (long
+  values are truncated), then asks. The default answer is no. Values are shown on screen only; the log gets names.
 - **Yes** starts the server and remembers it in `<FREEHAND_HOME>/trusted-mcp.json` for this directory, server name and
   SHA-256 of its configuration. Any change to the command, arguments, env, URL or headers asks again. The hash covers
   the configuration only, not the contents of scripts the command runs.
@@ -247,12 +247,16 @@ repository. Servers from `Freehand:McpServers` and `~/.freehand/mcp.json` are tr
   same name as a global one, the global one is used.
 - **`-p` or redirected stdin**: there is nobody to ask, so untrusted project servers are skipped with a warning.
 - **`--trust-project-mcp`** starts them all for this run and saves nothing. `--auto-approve` does not affect this.
-- For project servers, `PATH`, `NODE_OPTIONS`, `BASH_ENV`, `ENV`, `PYTHONSTARTUP`, `PYTHONPATH`, `LD_*` and `DYLD_*`
-  are always removed from `env`, even when the server is trusted.
+- For project servers, variables that commonly change what code gets loaded are always removed from `env`, even when
+  the server is trusted: `PATH`, `PATHEXT`, `COMSPEC`, `NoDefaultCurrentDirectoryInExePath`, `NODE_OPTIONS`, `NODE_PATH`,
+  `BASH_ENV`, `ENV`, `PYTHONSTARTUP`, `PYTHONPATH`, `PYTHONHOME`, `PYTHONINSPECT`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`,
+  `JDK_JAVA_OPTIONS`, `PERL5OPT`, `PERL5LIB`, `RUBYOPT`, `RUBYLIB`, `DOTNET_STARTUP_HOOKS`, `LD_*`, `DYLD_*`, `CORECLR_*`,
+  `COR_*`, `GIT_*`, `npm_config_*`. The list cannot be complete — read the values before you approve.
 - For every stdio server, trusted or not, a command without a directory (`npx`) is looked up in `PATH` only, never in
   the working or current directory; if it is not found, the server is not started. A relative path (`./tools/x`) is
   resolved against the directory of `~/.freehand/mcp.json` or `appsettings.json` for trusted servers and against the
-  server's working directory for project servers.
+  server's working directory for project servers. Every stdio server also gets `NoDefaultCurrentDirectoryInExePath=1`,
+  so on Windows `cmd` does not pick a same-named file from the working directory when the server calls a program by name.
 
 ---
 

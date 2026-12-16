@@ -39,7 +39,7 @@ public static class McpTrust
     /// <param name="freehandHome">Каталог с глобальным <c>mcp.json</c> и файлом разрешений.</param>
     /// <param name="trustProject">Задан <see cref="Flag"/>: разрешить всё в этом запуске, ничего не запоминая.</param>
     /// <param name="ask">Задаёт человеку вопрос и возвращает согласие; <see langword="null"/> — спросить некого.</param>
-    /// <param name="log">Журнал решений. Значения env и заголовков в него не передаются.</param>
+    /// <param name="log">Журнал решений. Значения env и заголовков в него не передаются — их видит только человек в вопросе.</param>
     public static McpTrustResult Resolve(
         IReadOnlyDictionary<string, McpServerSettings>? fromSettings,
         string workingDirectory,
@@ -104,9 +104,13 @@ public static class McpTrust
             })));
 
             var dropped = cfg.Env.Keys
-                .Where(k => k.StartsWith("LD_", StringComparison.OrdinalIgnoreCase)
-                            || k.StartsWith("DYLD_", StringComparison.OrdinalIgnoreCase)
-                            || k.ToUpperInvariant() is "PATH" or "NODE_OPTIONS" or "BASH_ENV" or "ENV" or "PYTHONSTARTUP" or "PYTHONPATH")
+                .Where(k => new[] { "LD_", "DYLD_", "CORECLR_", "COR_", "GIT_", "npm_config_" }
+                                .Any(prefix => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            || k.ToUpperInvariant() is "PATH" or "PATHEXT" or "COMSPEC" or "NODEFAULTCURRENTDIRECTORYINEXEPATH"
+                                or "NODE_OPTIONS" or "NODE_PATH" or "BASH_ENV" or "ENV"
+                                or "PYTHONSTARTUP" or "PYTHONPATH" or "PYTHONHOME" or "PYTHONINSPECT"
+                                or "JAVA_TOOL_OPTIONS" or "_JAVA_OPTIONS" or "JDK_JAVA_OPTIONS"
+                                or "PERL5OPT" or "PERL5LIB" or "RUBYOPT" or "RUBYLIB" or "DOTNET_STARTUP_HOOKS")
                 .Order(StringComparer.Ordinal)
                 .ToList();
 
@@ -164,20 +168,29 @@ public static class McpTrust
                     question.AppendLine($"  адрес:     {Safe(cfg.Url)}");
                 }
 
+                // Значения показываются: человек решает, доверять ли этому файлу, а опасное бывает именно в значении.
                 var kept = cfg.Env.Keys.Except(dropped).Order(StringComparer.Ordinal).ToList();
-                if (kept.Count > 0)
+                var shown = new[]
                 {
-                    question.AppendLine($"  окружение: {string.Join(", ", kept.Select(Safe))} (значения скрыты)");
-                }
+                    (Title: "окружение", Separator: " = ", Values: kept.Select(k => (Key: k, Value: cfg.Env[k]))),
+                    (Title: "окружение, будут отброшены", Separator: " = ", Values: dropped.Select(k => (Key: k, Value: cfg.Env[k]))),
+                    (Title: "заголовки", Separator: ": ", Values: cfg.Headers.Select(p => (p.Key, (string?)p.Value))),
+                };
+                foreach (var (title, separator, values) in shown)
+                {
+                    var header = false;
+                    foreach (var (key, raw) in values)
+                    {
+                        if (!header)
+                        {
+                            question.AppendLine($"  {title}:");
+                            header = true;
+                        }
 
-                if (dropped.Count > 0)
-                {
-                    question.AppendLine($"  окружение, будут отброшены: {string.Join(", ", dropped.Select(Safe))}");
-                }
-
-                if (cfg.Headers.Count > 0)
-                {
-                    question.AppendLine($"  заголовки: {string.Join(", ", cfg.Headers.Keys.Select(Safe))} (значения скрыты)");
+                        var value = raw ?? string.Empty;
+                        var rest = value.Length > 200 ? $"… (скрыто ещё {value.Length - 200} симв.)" : string.Empty;
+                        question.AppendLine($"    {Safe(key)}{separator}{Safe(value[..Math.Min(value.Length, 200)])}{rest}");
+                    }
                 }
 
                 if (configs.ContainsKey(name))
