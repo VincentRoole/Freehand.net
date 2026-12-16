@@ -51,6 +51,9 @@ internal class Program
           --thinking <уровень>  рассуждения модели (off, low, medium, high, extrahigh)
           --plain, --no-tui     простой линейный режим ввода без TUI OpenCode
           --no-mcp              запуск без подключения MCP-серверов
+          --trust-project-mcp   запустить MCP-серверы из .mcp.json / mcp.json рабочего каталога без вопроса
+                                (только в этом запуске). Без флага о каждом новом или изменённом сервере диалог
+                                спрашивает, а с -p и перенаправленным вводом такие серверы не запускаются
           --no-memory           без памяти: MEMORY.md (глобальный и проектный) не читаются (Freehand:Memory:Enabled)
           --harness             режим Microsoft.Agents.AI.Harness (компакция, файловый доступ, подтверждения)
           --hyperlight          включить микро-ВМ песочницу Microsoft.Agents.AI.Hyperlight (execute_code)
@@ -73,7 +76,7 @@ internal class Program
         string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null, thinking = null;
         string? hyperlightBackend = null, hyperlightModule = null;
         int? timeout = null, contextWindow = null;
-        bool plain = false, noMcp = false, noMemory = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false;
+        bool plain = false, noMcp = false, trustProjectMcp = false, noMemory = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false;
         string? current = null, currentValue = null;
         try
         {
@@ -95,6 +98,12 @@ internal class Program
                 if (name is "--no-mcp")
                 {
                     noMcp = true;
+                    continue;
+                }
+
+                if (name is McpTrust.Flag)
+                {
+                    trustProjectMcp = true;
                     continue;
                 }
 
@@ -279,11 +288,37 @@ internal class Program
         var skillPrompt = skills.BuildSystemPromptSection();
         var skillTools = skills.CreateTools();
 
-        var mcpConfigs = noMcp
-            ? new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase)
-            : McpManager.LoadConfigurations(settings.McpServers, workingDirectory, home);
-        await using var mcp = new McpManager(mcpConfigs, workingDirectory, noMcp ? null : settings.McpProviders);
-        if (!noMcp && (mcpConfigs.Count > 0 || settings.McpProviders.Count > 0))
+        var journal = new Journal(log, selection.Connection.ApiKey);
+        foreach (var provider in settings.McpProviders.Values)
+        {
+            journal.AddSecret(provider.ApiKey);
+        }
+
+        // Вопрос о доверии задаётся тем же вводом, что и диалог: клавиша в TUI, строка в простом режиме.
+        // С -p и перенаправленным вводом спрашивать некого.
+        Func<string, bool>? askTrust = prompt is not null || Console.IsInputRedirected
+            ? null
+            : question =>
+            {
+                Console.Error.Write(question);
+                if (!useTui)
+                {
+                    return Console.In.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes" or "д" or "да";
+                }
+
+                var approved = Console.ReadKey(intercept: true).Key == ConsoleKey.Y;
+                Console.Error.WriteLine(approved ? "y" : "n");
+                return approved;
+            };
+        var mcpTrust = noMcp
+            ? new McpTrustResult(new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase), [])
+            : McpTrust.Resolve(settings.McpServers, workingDirectory, home, trustProjectMcp, askTrust, journal.Write);
+        var mcpConfigs = mcpTrust.Configs;
+        await using var mcp = new McpManager(mcpConfigs, workingDirectory, noMcp ? null : settings.McpProviders)
+        {
+            Untrusted = mcpTrust.Untrusted,
+        };
+        if (!noMcp && (mcpConfigs.Count > 0 || mcpTrust.Untrusted.Count > 0 || settings.McpProviders.Count > 0))
         {
             await mcp.ConnectAllAsync(
                 new HashSet<string>(["bash", "pwsh", "load_skill", "search_skills", "save_skill"], StringComparer.OrdinalIgnoreCase));
@@ -340,11 +375,6 @@ internal class Program
             return list;
         }
 
-        var journal = new Journal(log, selection.Connection.ApiKey);
-        foreach (var provider in settings.McpProviders.Values)
-        {
-            journal.AddSecret(provider.ApiKey);
-        }
         FreehandHarnessAgent? harnessAgent = null;
         AIAgent agent;
         if (settings.Harness.Enabled)
