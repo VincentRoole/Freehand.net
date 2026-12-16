@@ -16,19 +16,38 @@ namespace Freehand.Agents.Host;
 /// не меняет и не бросает: сбой её же вывода перехватывается — иначе пакет счёл бы его запретом (<c>host_error</c>).
 /// </summary>
 /// <remarks>
-/// Своя логика — в теле нужной заглушки, вместо <c>return Allow</c>. Точку без обработчика пакет запрещает
-/// (<c>host_error:no_interceptor</c>), поэтому из <see cref="Hooks"/> заглушку не удалять, а заменять.
+/// Своя логика — в теле нужной заглушки, вместо <c>return Allow</c>; применяться она будет только с
+/// <c>Freehand:Hooks:Enforce = true</c>. Точку без обработчика пакет запрещает (<c>host_error:no_interceptor</c>),
+/// поэтому из <see cref="Hooks"/> заглушку не удалять, а заменять.
 /// </remarks>
 /// <param name="journal">Журнал: через него идёт вывод и маскируются ключи API.</param>
 /// <param name="show">Дополнительный показ строки (лента полноэкранного режима); <see langword="null"/> — только журнал.</param>
-public sealed partial class HookStubs(Journal journal, Action<string>? show = null)
+/// <param name="enforce">Применять вердикты; по умолчанию — режим наблюдения.</param>
+public sealed partial class HookStubs(Journal journal, Action<string>? show = null, bool enforce = false)
 {
     // Кириллица в аргументах — как есть, а не \uXXXX: строка для человека, не для HTML.
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>Хуки по настройке <c>Freehand:Hooks:Enabled</c> (её выключает <c>--no-hooks</c>); выключены — <see langword="null"/>.</summary>
-    public static FreehandHooks? Create(FreehandSettings settings, Journal journal, Action<string>? show = null) =>
-        settings.Hooks.Enabled ? new HookStubs(journal, show).Hooks : null;
+    /// <summary>
+    /// Хуки по настройкам <c>Freehand:Hooks</c>: выключены (<c>Enabled = false</c> или <c>--no-hooks</c>) — <see langword="null"/>.
+    /// В режиме наблюдения ядро пакета сначала проверяется: если оно не работает на этой платформе, — одно предупреждение
+    /// и <see langword="null"/>, программа работает без хуков.
+    /// </summary>
+    public static async Task<FreehandHooks?> CreateAsync(FreehandSettings settings, Journal journal, Action<string>? show = null)
+    {
+        if (!settings.Hooks.Enabled)
+        {
+            return null;
+        }
+
+        if (!settings.Hooks.Enforce && await FreehandHooks.CheckAsync() is { } failure)
+        {
+            journal.Write(LogEventLevel.Warning, $"freehand-agents: хуки недоступны и не подключены: {failure}");
+            return null;
+        }
+
+        return new HookStubs(journal, show, settings.Hooks.Enforce).Hooks;
+    }
 
     /// <summary>Все восемь заглушек, каждая — на свою точку.</summary>
     public FreehandHooks Hooks => new(
@@ -41,7 +60,15 @@ public sealed partial class HookStubs(Journal journal, Action<string>? show = nu
         (InterceptionPoint.PostToolCall, "stub:post_tool_call", this.OnPostToolCall),
         (InterceptionPoint.Output, "stub:output", this.OnOutput),
         (InterceptionPoint.AgentShutdown, "stub:agent_shutdown", this.OnAgentShutdown),
-    ]);
+    ],
+    enforce,
+    line =>
+    {
+        // Строка о неприменённом вердикте или сбое подсистемы хуков; ключи вырезаются так же, как в блоке заглушки.
+        var masked = Secrets().Replace(journal.Mask(line), "$1***");
+        journal.Write(LogEventLevel.Warning, masked);
+        show?.Invoke(masked);
+    });
 
     /// <summary>
     /// <c>agent_startup</c> — начало запуска, до ввода. Можно вернуть <c>Verdict.Deny(...)</c>: запуск не начнётся.

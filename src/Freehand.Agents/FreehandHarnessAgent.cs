@@ -195,7 +195,8 @@ public sealed class FreehandHarnessOptions
 /// С хуками (<see cref="FreehandHarnessOptions.Hooks"/>) запуск проходит все восемь точек AGENT-HOOKS-0.1: <c>agent_startup</c>,
 /// <c>input</c>, <c>output</c> и <c>agent_shutdown</c> — вокруг запуска, <c>pre_model_call</c>/<c>post_model_call</c> — в клиенте
 /// модели под циклом вызова функций (каждый запрос отдельно), <c>pre_tool_call</c>/<c>post_tool_call</c> — в промежуточном
-/// слое вызова функций агента. Запрет средства, как в пакете, не выполняет его и возвращает модели ошибку средства.
+/// слое вызова функций агента. При принуждении запрет средства, как в пакете, не выполняет его и возвращает модели ошибку
+/// средства; в режиме наблюдения вердикты только печатаются.
 /// ponytail: идущий запуск хранится в поле агента — один запуск на экземпляр за раз (так работает freehand-agents);
 /// для параллельных запусков нужен AsyncLocal, переживающий границы yield.
 /// </remarks>
@@ -396,14 +397,14 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         AgentRunOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        if (this.hooks is null)
+        var run = this.hooks?.Begin(
+            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+        if (run is null)
         {
             return await this.harness.RunAsync(messages, session, options, cancellationToken);
         }
 
         var list = messages as IReadOnlyCollection<ChatMessage> ?? [.. messages];
-        var run = this.hooks.Begin(
-            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
         this.activeRun = run;
         var reason = "error";
         try
@@ -434,7 +435,9 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         AgentRunOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (this.hooks is null)
+        var run = this.hooks?.Begin(
+            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+        if (run is null)
         {
             await foreach (var update in this.harness.RunStreamingAsync(messages, session, options, cancellationToken))
             {
@@ -447,8 +450,6 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         // Обновления запуска не буферизуются (иначе вызовы средств и подтверждения пришли бы только в конце):
         // вердикт output приходит после того, как текст уже выдан, и запрет лишь завершает поток исключением.
         var list = messages as IReadOnlyCollection<ChatMessage> ?? [.. messages];
-        var run = this.hooks.Begin(
-            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
         this.activeRun = run;
         var reason = "error";
         try

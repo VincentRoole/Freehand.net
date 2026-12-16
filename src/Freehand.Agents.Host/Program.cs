@@ -100,7 +100,8 @@ internal class Program
           --mcp-skills          загружать удалённые скиллы (SEP-2640) с подключённых MCP-серверов в режиме --harness
           --auto-approve        автоматически одобрять вызовы инструментов в режиме --harness
           --no-hooks            без хуков AGENT-HOOKS-0.1 (Freehand:Hooks:Enabled); заглушки по умолчанию
-                                пишут в журнал строку «⚑ hook <точка>» и ничего не блокируют
+                                пишут в журнал строку «⚑ hook <точка>» и ничего не блокируют; вердикты
+                                применяются только с Freehand:Hooks:Enforce = true
       -h, --help                эта справка
 
     Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (имя подключения), Model и
@@ -464,7 +465,7 @@ internal class Program
 
         // Заглушки хуков пишут в журнал; в полноэкранном режиме журнал идёт только в файл, и строка показывается в ленте.
         OpenCodeConsole? tui = null;
-        var hooks = HookStubs.Create(settings, journal, useTui ? line => tui?.ShowHook(line) : null);
+        var hooks = await HookStubs.CreateAsync(settings, journal, useTui ? line => tui?.ShowHook(line) : null);
 
         FreehandHarnessAgent? harnessAgent = null;
         AIAgent agent;
@@ -518,7 +519,7 @@ internal class Program
             + $"лимит контекста {selection.ContextLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
-            + $"сессия {sessionInfo}, хуки {(hooks is null ? "выключены" : "включены (заглушки)")}");
+            + $"сессия {sessionInfo}, хуки {(hooks is null ? "выключены" : hooks.Enforce ? "применяются (заглушки)" : "наблюдение (заглушки)")}");
         journal.Write(LogEventLevel.Information, $"freehand-agents: проект — {workingDirectory}");
         if (valkey is not null)
         {

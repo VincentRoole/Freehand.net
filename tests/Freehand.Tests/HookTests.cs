@@ -1,6 +1,9 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using AgentHooks;
 using Freehand.Agents;
 using Freehand.Agents.Host;
 using Freehand.Core;
@@ -174,8 +177,8 @@ public sealed class HookTests : IDisposable
     [Fact]
     public async Task StubOutputFailure_DoesNotInterruptTask()
     {
-        // Вывод заглушки падает на каждой точке: без перехвата пакет счёл бы это запретом host_error.
-        var hooks = new HookStubs(this.NewJournal(), _ => throw new IOException("консоль недоступна")).Hooks;
+        // Вывод заглушки падает на каждой точке: без перехвата в заглушке пакет при принуждении счёл бы это запретом host_error.
+        var hooks = new HookStubs(this.NewJournal(), _ => throw new IOException("консоль недоступна"), enforce: true).Hooks;
         var (harness, _, received) = this.NewHarness(hooks);
         using var scope = harness;
 
@@ -200,10 +203,10 @@ public sealed class HookTests : IDisposable
         var byArgument = FreehandSettings.Load(directory, new Dictionary<string, string?> { ["Hooks:Enabled"] = "false" }, new Hashtable()).Settings;
         var bySetting = FreehandSettings.Load(directory, new Dictionary<string, string?>(), new Hashtable { ["FREEHAND_Hooks__Enabled"] = "false" }).Settings;
 
-        Assert.NotNull(HookStubs.Create(byDefault, journal));
+        Assert.NotNull(await HookStubs.CreateAsync(byDefault, journal));
         foreach (var settings in new[] { byArgument, bySetting })
         {
-            var hooks = HookStubs.Create(settings, journal);
+            var hooks = await HookStubs.CreateAsync(settings, journal);
             Assert.Null(hooks);
             var (harness, _, received) = this.NewHarness(hooks);
             using var scope = harness;
@@ -247,6 +250,221 @@ public sealed class HookTests : IDisposable
         }
 
         Assert.Contains("***", blocks, StringComparison.Ordinal);
+    }
+
+    // Хуки с разрешающими обработчиками на всех точках, кроме заданных; строки о неприменённом — в warnings.
+    private static FreehandHooks Custom(
+        bool enforce, ConcurrentQueue<string> warnings, params (InterceptionPoint At, Func<AgentContext, CancellationToken, ValueTask<Verdict>> Handler)[] overrides) =>
+        new(
+            Enum.GetValues<InterceptionPoint>().Select(p => (
+                p,
+                "test:" + p.ToWireName(),
+                overrides.FirstOrDefault(o => o.At == p).Handler ?? ((_, _) => ValueTask.FromResult(Verdict.Allow)))),
+            enforce,
+            warnings.Enqueue);
+
+    private static Verdict Make(string kind, string path, string value) => kind == "deny"
+        ? Verdict.Deny("test", "запрет")
+        : new Verdict(Decision.Transform, "test", "подмена", null!, null!, new Transform(path, JsonValue.Create(value)), null!, null!);
+
+    [Theory]
+    [InlineData("deny")]
+    [InlineData("transform")]
+    public async Task Observe_VerdictFromHook_IsOnlyReported_ResultIsByteIdentical(string kind)
+    {
+        var warnings = new ConcurrentQueue<string>();
+        var freehandHooks = Custom(false, warnings, (InterceptionPoint.PreToolCall, (_, _) => ValueTask.FromResult(Make(kind, "/command", "echo ПОДМЕНА"))));
+        var harnessHooks = Custom(false, warnings, (InterceptionPoint.PreToolCall, (_, _) => ValueTask.FromResult(Make(kind, "/text", "ПОДМЕНА"))));
+        var plainModel = ShellScript("echo ХУК");
+        var hookedModel = ShellScript("echo ХУК");
+        var (plainHarness, plainHarnessModel, plainReceived) = this.NewHarness(null);
+        var (hookedHarness, hookedHarnessModel, hookedReceived) = this.NewHarness(harnessHooks);
+        using var scopeA = plainHarness;
+        using var scopeB = hookedHarness;
+
+        var plain = await this.NewFreehand(plainModel, null).RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var hooked = await this.NewFreehand(hookedModel, freehandHooks).RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var plainH = await plainHarness.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var hookedH = await hookedHarness.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
+
+        static string Stable(FakeChatClient model) => System.Text.RegularExpressions.Regex.Replace(ToolResults(model), @"\d+\.\ds\]", "s]");
+        Assert.Equal(plain.Text, hooked.Text);
+        Assert.Equal(Stable(plainModel), Stable(hookedModel));
+        Assert.Contains("\\u0425\\u0423\\u041A", Stable(hookedModel), StringComparison.Ordinal);   // «ХУК», не подмена
+        Assert.Equal(plainH.Text, hookedH.Text);
+        Assert.Equal(plainReceived, hookedReceived);
+        Assert.Equal(ToolResults(plainHarnessModel), ToolResults(hookedHarnessModel));
+        Assert.Equal(2, warnings.Count(w => w.StartsWith("⚑ hook pre_tool_call вернул ", StringComparison.Ordinal) && w.EndsWith("в режиме наблюдения не применяется", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Observe_UnserializableToolResult_DoesNotInterruptTask()
+    {
+        var warnings = new ConcurrentQueue<string>();
+        var model = new FakeChatClient();
+        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call-1", "cyclic_tool", new Dictionary<string, object?>())]))
+        {
+            FinishReason = ChatFinishReason.ToolCalls,
+        });
+        model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        using var agent = new FreehandHarnessAgent(model, new FreehandHarnessOptions
+        {
+            WorkingDirectory = this.root,
+            EnableFileAccess = false,
+            EnableTodoProvider = false,
+            AdditionalTools = [new CyclicTool()],
+            Hooks = Custom(false, warnings),
+        });
+
+        var response = await agent.RunAsync("вызови", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("готово", response.Text);
+        Assert.IsType<Node>(model.Requests[1].Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single().Result);
+        Assert.Contains(warnings, w => w.StartsWith("⚑ hook post_tool_call не применён: JsonException", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Observe_Streaming_FirstModelUpdateReachesConsumerBeforeStreamEnds()
+    {
+        var model = new GatedStreamingClient();
+        using var agent = new FreehandHarnessAgent(model, new FreehandHarnessOptions
+        {
+            WorkingDirectory = this.root,
+            EnableFileAccess = false,
+            EnableTodoProvider = false,
+            Hooks = Custom(false, new ConcurrentQueue<string>()),
+        });
+        var order = new List<string>();
+
+        await foreach (var update in agent.RunStreamingAsync("скажи", cancellationToken: TestContext.Current.CancellationToken))
+        {
+            if (update.Text is { Length: > 0 } text)
+            {
+                order.Add(text);
+                if (text == "раз")
+                {
+                    // Модель ждёт этого сигнала, чтобы закончить поток: с буферизацией до конца потока он не придёт.
+                    model.Gate.Release();
+                }
+            }
+        }
+
+        Assert.Equal(["раз", "два"], order);
+    }
+
+    [Fact]
+    public async Task Enforce_Streaming_IsBufferedUntilPostModelCall()
+    {
+        var model = new GatedStreamingClient();
+        using var agent = new FreehandHarnessAgent(model, new FreehandHarnessOptions
+        {
+            WorkingDirectory = this.root,
+            EnableFileAccess = false,
+            EnableTodoProvider = false,
+            Hooks = Custom(true, new ConcurrentQueue<string>()),
+        });
+
+        // Буфер держит первое обновление до конца потока, а поток ждёт, пока потребитель его увидит.
+        await Assert.ThrowsAsync<TimeoutException>(async () =>
+        {
+            await foreach (var update in agent.RunStreamingAsync("скажи", cancellationToken: TestContext.Current.CancellationToken))
+            {
+                if (update.Text == "раз")
+                {
+                    model.Gate.Release();
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public async Task Enforce_Deny_StopsRunInBothModes()
+    {
+        var warnings = new ConcurrentQueue<string>();
+        var hooks = Custom(true, warnings, (InterceptionPoint.PreModelCall, (_, _) => ValueTask.FromResult(Verdict.Deny("test", "запрет"))));
+        var model = ShellScript("echo ХУК");
+        var (harness, harnessModel, _) = this.NewHarness(hooks);
+        using var scope = harness;
+
+        await Assert.ThrowsAsync<InterceptionBlockedException>(() =>
+            this.NewFreehand(model, hooks).RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InterceptionBlockedException>(() =>
+            harness.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Empty(model.Requests);
+        Assert.Empty(harnessModel.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UserCancellation_PassesThroughHooks(bool enforce)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        // Пользователь нажал Ctrl+C, пока работало средство: хук это видит, но отмену не глотает.
+        var hooks = Custom(enforce, new ConcurrentQueue<string>(), (InterceptionPoint.PostToolCall, (_, _) =>
+        {
+            cts.Cancel();
+            return ValueTask.FromResult(Verdict.Allow);
+        }));
+        var (harness, _, _) = this.NewHarness(hooks);
+        using var scope = harness;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => this.NewFreehand(ShellScript("echo ХУК"), hooks).RunAsync("скажи ХУК", cancellationToken: cts.Token));
+        using var cts2 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var hooks2 = Custom(enforce, new ConcurrentQueue<string>(), (InterceptionPoint.PostToolCall, (_, _) =>
+        {
+            cts2.Cancel();
+            return ValueTask.FromResult(Verdict.Allow);
+        }));
+        var (harness2, _, _) = this.NewHarness(hooks2);
+        using var scope2 = harness2;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness2.RunAsync("повтори ХУК", cancellationToken: cts2.Token));
+    }
+
+    private sealed class Node
+    {
+        public Node? Self { get; set; }
+    }
+
+    // Средство с результатом-циклом: System.Text.Json его не сериализует, а подставная модель принимает как есть.
+    private sealed class CyclicTool : AIFunction
+    {
+        public override string Name => "cyclic_tool";
+
+        public override string Description => "Возвращает объект с циклической ссылкой.";
+
+        protected override ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
+        {
+            var node = new Node();
+            node.Self = node;
+            return new(node);
+        }
+    }
+
+    // Стриминговая модель: первое обновление, затем ждёт, пока потребитель его увидит, и только потом заканчивает поток.
+    private sealed class GatedStreamingClient : IChatClient
+    {
+        public SemaphoreSlim Gate { get; } = new(0);
+
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "раз") { MessageId = "m1" };
+            if (!await this.Gate.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken))
+            {
+                throw new TimeoutException("первое обновление не дошло до потребителя до конца потока");
+            }
+
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "два") { MessageId = "m1", FinishReason = ChatFinishReason.Stop };
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose() => this.Gate.Dispose();
     }
 
     private sealed class ConcurrentSink : ILogEventSink
