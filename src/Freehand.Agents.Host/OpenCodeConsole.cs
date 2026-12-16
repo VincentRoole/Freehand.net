@@ -169,7 +169,7 @@ public sealed partial class OpenCodeConsole
         this.WriteTranscript($"{Bold}{Cyan}Freehand{Reset} {Dim}(OpenCode • {modeLabel}){Reset}");
         this.WriteTranscript(
             $"{Dim}Модель:{Reset} {Bold}{this.currentSelection.Name}/{this.currentSelection.Connection.Model}{Reset}"
-            + $"  {Dim}Каталог:{Reset} {this.workingDirectory}");
+            + $"  {Dim}Проект:{Reset} {this.workingDirectory}");
         this.WriteTranscript(
             $"{Dim}MCP:{Reset} {this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} серверов ({this.mcp.Tools.Count} инстр.)"
             + $"  {Dim}Скиллы:{Reset} {this.skills.Skills.Count}"

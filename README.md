@@ -197,7 +197,7 @@ Add pricing fields to any model in `Providers.<name>.Models[]` to display live U
     --provider <name>       Provider key from Freehand:Providers
 -m, --model <id>            Model ID
     --base-url <url>        Override endpoint URL (e.g. http://localhost:11434/v1)
--C, --workdir <dir>         Working directory for shell commands
+-C, --workdir <dir>         Project folder (default: current)
     --session <file.json>   Load/save serialized session state
     --timeout <sec>         Default shell command timeout (default: 120)
     --context-window <n>    Override context window size for the meter
@@ -207,6 +207,21 @@ Add pricing fields to any model in `Providers.<name>.Models[]` to display live U
     --trust-project-mcp     Start MCP servers from the working directory without asking (this run only)
 -h, --help                  Show help
 ```
+
+---
+
+## Project
+
+The **project** is the agent's working folder: the directory the program was started in, or the one given with `-C`.
+The system prompt names its full path and tells the model:
+
+- inside the project it reads and changes files as the task needs;
+- outside the project it reads files when you ask or when the task cannot be done without them;
+- anything outside the project is changed only at your request — otherwise it ends the turn with a question to you.
+  The agent's own memory files and context file are exempt.
+
+This is an agreement stated in the prompt, **not a protection**: the program does not check or block anything, and a
+model can ignore it. With `-p` there is no dialog, so a question from the model ends the task.
 
 ---
 

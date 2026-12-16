@@ -43,7 +43,7 @@ internal class Program
           --provider <имя>      подключение из Freehand:Providers (Freehand:Provider)
       -m, --model <id>          модель подключения (Freehand:Model)
           --base-url <url>      свой endpoint (Freehand:BaseUrl), например http://localhost:11434/v1
-      -C, --workdir <каталог>   где выполняются команды (по умолчанию текущий)
+      -C, --workdir <каталог>   папка проекта (по умолчанию текущая)
           --session <файл.json> сериализованная сессия агента: существующий файл — продолжить разговор,
                                 после каждой задачи сессия записывается в него (каталоги сессий — ~/.freehand/sessions)
           --timeout <сек>       таймаут команды по умолчанию (120)
@@ -51,7 +51,7 @@ internal class Program
           --thinking <уровень>  рассуждения модели (off, low, medium, high, extrahigh)
           --plain, --no-tui     простой линейный режим ввода без TUI OpenCode
           --no-mcp              запуск без подключения MCP-серверов
-          --trust-project-mcp   запустить MCP-серверы из .mcp.json / mcp.json рабочего каталога без вопроса
+          --trust-project-mcp   запустить MCP-серверы из .mcp.json / mcp.json проекта без вопроса
                                 (только в этом запуске). Без флага о каждом новом или изменённом сервере диалог
                                 спрашивает, а с -p и перенаправленным вводом такие серверы не запускаются
           --no-memory           без памяти: MEMORY.md (глобальный и проектный) не читаются (Freehand:Memory:Enabled)
@@ -426,6 +426,7 @@ internal class Program
             + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
             + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
             + $"сессия {sessionInfo}");
+        journal.Write(LogEventLevel.Information, $"freehand-agents: проект — {workingDirectory}");
         // Пути и размеры файлов памяти — без содержимого: в нём могут быть сведения, которым не место в журнале.
         string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
         journal.Write(LogEventLevel.Information,
@@ -505,7 +506,7 @@ internal class Program
         }
 
         Console.Error.WriteLine(
-            $"Введите задачу. Команды выполняются в {workingDirectory}; "
+            $"Введите задачу. Команды выполняются в проекте {workingDirectory}; "
             + "Ctrl+C — прервать задачу, exit — выход.");
         return await conversation.RunDialogAsync(Console.In, Console.Error);
     }

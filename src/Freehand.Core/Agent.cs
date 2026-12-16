@@ -210,7 +210,8 @@ public sealed class Agent
             {
                 memory += " Their contents are included in the first message of each new session, marked as memory and "
                           + "separate from the user's request; a missing file is reported as empty. You can create and edit "
-                          + "these files with {tool_name} like any other file: what they contain is what the next session sees.\n\n";
+                          + "these files with {tool_name} like any other file: what they contain is what the next session sees. "
+                          + "These memory files and the context file are your own files, so changing them is not a change outside the project.\n\n";
             }
 
             var basePrompt = reader.ReadToEnd()
@@ -218,7 +219,8 @@ public sealed class Agent
                 .Replace("{memory}\n\n", memory)
                 .Replace("{tool_name}", this.Shell.Name)
                 .Replace("{transcript_path}", this.ContextPath)
-                .Replace("{image_part}", """{"$type": "data", "uri": "data:image/png;base64,..."}""");
+                .Replace("{image_part}", """{"$type": "data", "uri": "data:image/png;base64,..."}""")
+                .Replace("{project_path}", Path.GetFullPath(options.WorkingDirectory));
             this.systemPrompt = string.IsNullOrWhiteSpace(options.AdditionalSystemPrompt)
                 ? basePrompt
                 : basePrompt.TrimEnd() + "\n\n" + options.AdditionalSystemPrompt.Trim();
