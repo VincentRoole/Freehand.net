@@ -17,6 +17,8 @@
   настройки из `appsettings.json` (раздел `Freehand`: именованные подключения `Providers` и их модели с лимитами;
   ключи — только в `appsettings.Local.json` или `FREEHAND_APIKEY`) и журнал Serilog.
 - `src/Freehand.OpenAI/`, `src/Freehand.Anthropic/` — провайдеры модели: реализации `IChatClientProvider` из ядра.
+- `src/Freehand.Valkey/` — необязательное хранилище Valkey (`Valkey.Glide`): сверка `MEMORY.md` и скиллов (файлы — рабочая копия,
+  Valkey — источник истины), подкоманда `kv`, `ValkeyChatHistoryProvider` для `--harness`. Тесты — подставное хранилище, без сервера.
 - `tests/Freehand.Tests/` — модульные тесты ядра и harness.
 - `Freehand.slnx` — решение. Версии пакетов — в `Directory.Packages.props` (central package management).
 - `.reference/FreeHand/` — клон оригинала только для чтения, в git не попадает. Лежит в основной папке:
