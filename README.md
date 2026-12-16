@@ -249,6 +249,10 @@ repository. Servers from `Freehand:McpServers` and `~/.freehand/mcp.json` are tr
 - **`--trust-project-mcp`** starts them all for this run and saves nothing. `--auto-approve` does not affect this.
 - For project servers, `PATH`, `NODE_OPTIONS`, `BASH_ENV`, `ENV`, `PYTHONSTARTUP`, `PYTHONPATH`, `LD_*` and `DYLD_*`
   are always removed from `env`, even when the server is trusted.
+- For every stdio server, trusted or not, a command without a directory (`npx`) is looked up in `PATH` only, never in
+  the working or current directory; if it is not found, the server is not started. A relative path (`./tools/x`) is
+  resolved against the directory of `~/.freehand/mcp.json` or `appsettings.json` for trusted servers and against the
+  server's working directory for project servers.
 
 ---
 

@@ -317,6 +317,7 @@ internal class Program
         await using var mcp = new McpManager(mcpConfigs, workingDirectory, noMcp ? null : settings.McpProviders)
         {
             Untrusted = mcpTrust.Untrusted,
+            Warn = message => journal.Write(LogEventLevel.Warning, message),
         };
         if (!noMcp && (mcpConfigs.Count > 0 || mcpTrust.Untrusted.Count > 0 || settings.McpProviders.Count > 0))
         {

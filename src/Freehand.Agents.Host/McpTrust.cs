@@ -147,8 +147,15 @@ public static class McpTrust
 
                 if (!string.IsNullOrWhiteSpace(cfg.Command))
                 {
-                    var command = cfg.Args.Prepend(cfg.Command).Select(a => Safe(JsonSerializer.Serialize(a, json)));
+                    // Показывается файл, который на самом деле запустится; PATH из конфигурации проекта не учитывается.
+                    var resolved = McpCommand.Resolve(
+                        cfg.Command, Path.Combine(directory, cfg.WorkingDirectory ?? string.Empty), directory, Environment.GetEnvironmentVariable("PATH"));
+                    var command = cfg.Args.Prepend(resolved ?? cfg.Command).Select(a => Safe(JsonSerializer.Serialize(a, json).Replace(@"\\", @"\")));
                     question.AppendLine($"  команда:   {string.Join(' ', command)}");
+                    if (resolved is null)
+                    {
+                        question.AppendLine("             команда не найдена в PATH или по указанному пути — сервер не запустится");
+                    }
                     question.AppendLine($"  каталог:   {Safe(Path.Combine(directory, cfg.WorkingDirectory ?? string.Empty))}");
                 }
 
