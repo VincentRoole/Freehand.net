@@ -422,6 +422,16 @@ public sealed class HookTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness2.RunAsync("повтори ХУК", cancellationToken: cts2.Token));
     }
 
+    [Fact]
+    public void ObserveMode_WithoutWarnSink_IsRejected()
+    {
+        var handlers = Enum.GetValues<InterceptionPoint>()
+            .Select(p => (p, p.ToWireName(), (Func<AgentContext, CancellationToken, ValueTask<Verdict>>)((_, _) => ValueTask.FromResult(Verdict.Allow))));
+
+        Assert.Throws<ArgumentNullException>("warn", () => new FreehandHooks(handlers, enforce: false, warn: null));
+        Assert.NotNull(new FreehandHooks(handlers, enforce: true, warn: null));
+    }
+
     private sealed class Node
     {
         public Node? Self { get; set; }

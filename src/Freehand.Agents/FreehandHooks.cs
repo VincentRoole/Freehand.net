@@ -33,13 +33,24 @@ public sealed class FreehandHooks
 
     /// <summary>Регистрирует обработчики: каждый — на одну точку.</summary>
     /// <param name="handlers">Обработчики точек.</param>
-    /// <param name="enforce">Применять вердикты (<see langword="true"/>) или только наблюдать.</param>
-    /// <param name="warn">Куда писать строку о неприменённом вердикте или сбое подсистемы в режиме наблюдения.</param>
+    /// <param name="enforce">
+    /// Применять вердикты (<see langword="true"/>) или только наблюдать. Значения по умолчанию нет: режим выбирает вызывающий.
+    /// </param>
+    /// <param name="warn">
+    /// Куда писать строку о неприменённом вердикте или сбое подсистемы. В режиме наблюдения обязателен: иначе неприменённый
+    /// запрет пропал бы бесследно.
+    /// </param>
+    /// <exception cref="ArgumentNullException">Режим наблюдения без <paramref name="warn"/>.</exception>
     public FreehandHooks(
         IEnumerable<(InterceptionPoint At, string Name, Func<AgentContext, CancellationToken, ValueTask<Verdict>> Handler)> handlers,
-        bool enforce = false,
-        Action<string>? warn = null)
+        bool enforce,
+        Action<string>? warn)
     {
+        if (!enforce)
+        {
+            ArgumentNullException.ThrowIfNull(warn);
+        }
+
         this.handlers = [.. handlers.Select(h => (h.At, h.Name, (IInterceptor)new Interceptor(h.Handler)))];
         this.Enforce = enforce;
         this.warn = warn;
