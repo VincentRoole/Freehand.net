@@ -85,6 +85,7 @@ flowchart TB
 | `src/Freehand.OpenAI/` | OpenAI and OpenAI-compatible provider (`IChatClientProvider`). |
 | `src/Freehand.Anthropic/` | Anthropic Messages API provider (`IChatClientProvider`) with native reasoning support. |
 | `src/Freehand.Cli/` | Minimal standalone `freehand` CLI directly over `Freehand.Core`. |
+| `src/Freehand.Valkey/` | Optional Valkey store: memory and skills sync, the `kv` subcommand, `ValkeyChatHistoryProvider` for `--harness` (`Microsoft.Agents.AI.Valkey`, `Valkey.Glide`). |
 | `tests/Freehand.Tests/` | xUnit v3 unit test suite (71 tests) using a fake `IChatClient` (no network or API keys required). |
 
 ---
@@ -328,6 +329,71 @@ description: Review local git changes for bugs, security issues, and test covera
 1. Run `git diff` to inspect all staged and unstaged changes.
 2. Check for nullability, edge cases, and missing unit tests.
 ```
+
+## Valkey store (optional)
+
+Memory and skills can live in Valkey (or Redis OSS; no search modules needed) so that sessions and machines share
+them. The files stay: **Valkey is the source of truth, the files are the working copy**. The model still edits memory
+as a file with its shell; the program reconciles the files with the store.
+
+**Enable** — `Freehand:Valkey:Enabled = true` in `appsettings.json`, or `FREEHAND_VALKEY=<host:port>` (the same
+variable enables it for the `freehand` CLI, which has no settings file). The password comes **only** from
+`FREEHAND_VALKEY_PASSWORD` or `appsettings.Local.json`; a value in `appsettings.json` is ignored. The password never
+reaches the log or messages; the address is shown without it.
+
+```json
+"Valkey": {
+  "Enabled": false, "Connection": "localhost:6379", "User": "", "UseSsl": false,
+  "ConnectTimeoutMs": 500, "ResponseTimeoutMs": 1000, "KeyPrefix": "freehand", "ProjectId": "",
+  "Memory": true, "Skills": true, "Kv": true, "KvMaxValueBytes": 262144,
+  "HarnessChatHistory": false, "RetrySeconds": 60
+}
+```
+
+| What | Valkey key | Working copy |
+|---|---|---|
+| Global memory | `freehand:global:memory` | `<FREEHAND_HOME>/MEMORY.md` |
+| Project memory | `freehand:project:<id>:memory` | `<project>/.freehand/MEMORY.md` |
+| Skill (whole folder: `SKILL.md`, `scripts/…`) | `freehand:{global\|project:<id>}:skill:<name>` | `<FREEHAND_HOME>/skills/<name>`, `<project>/.freehand/skills/<name>` |
+| Model's own keys (`kv`) | `freehand:{global\|project:<id>}:kv:<key>` | none |
+| `--harness` history (`HarnessChatHistory`) | `freehand:history:<conversation>` | none |
+
+`<id>` is `ProjectId` or a hash of the project folder's full path (case-insensitive on Windows); set `ProjectId` to
+share a project's memory across machines. The skills `index.json` is not stored — it is rebuilt from `SKILL.md` files.
+
+- **When**: before the session starts and **after every task** (also an interrupted or failed one), not after every
+  model step inside a task — a memory edit made in the middle of a long task reaches Valkey when the task ends.
+- **How**: three versions are compared — the file, the Valkey value and the hash of the last sync
+  (`valkey-sync.json` in `<FREEHAND_HOME>/` and `<project>/.freehand/`). One side changed → copied to the other.
+  Both changed → the file gets the Valkey version and the local one is kept beside it (`MEMORY.local-<time>.md`,
+  `skills-conflicts/<name>-<time>`), with a note in the log (and, at session start, for the model). A deleted file
+  deletes the key; a key missing from Valkey never deletes a file — the file is uploaded again.
+- Project memory or skills behind a link (symlink, junction) are neither read nor written; a skill from the server
+  with paths outside its folder is rejected. Existing `MEMORY.md` and skills are uploaded on the first sync.
+- **Not configured** → nothing changes. **Unavailable** → one connection attempt (`ConnectTimeoutMs`), a warning,
+  the session runs on files and the prompt says nothing about Valkey. **Lost mid-session** → files untouched, one
+  warning, next attempt after `RetrySeconds`. The native Valkey.Glide log is off, so stdout carries only the answer.
+- **The model** is told, when the store is up, that memory and skills are working copies of Valkey entries and that it
+  has its own keys: `<program> kv --help`. No rules on when to use them. Not added in `--harness` (no shell there).
+
+`kv` is a separate run of the program — no model, MCP, trust prompts or API key:
+
+```powershell
+freehand-agents kv set notes/plan "step 1" --ttl 12h
+freehand-agents kv get notes/plan
+freehand-agents kv list notes/ --limit 50
+freehand-agents kv del notes/plan --scope global
+```
+
+Keys are up to 200 characters of `A-Z a-z 0-9 . _ : / -`, values up to `KvMaxValueBytes`; the project scope is the
+default. Exit codes: 0 ok, 1 missing key or value too large, 2 bad arguments or store disabled, 3 server unavailable.
+
+**Security**: a remote address without a password or TLS gets a startup warning. Projects are separated by key prefix,
+not by permissions — use Valkey ACLs on a shared server. Valkey content reaches the model like the memory file: as data
+in a randomly delimited block, never in the system prompt.
+
+**Checking against a real server** (the tests use an in-memory store): see the step list in
+[README.ru.md](README.ru.md#хранилище-valkey-необязательно).
 
 ---
 

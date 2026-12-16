@@ -7,6 +7,7 @@
     <Project Path="src/Freehand.Core/Freehand.Core.csproj" />
     <Project Path="src/Freehand.Mcp/Freehand.Mcp.csproj" />
     <Project Path="src/Freehand.OpenAI/Freehand.OpenAI.csproj" />
+    <Project Path="src/Freehand.Valkey/Freehand.Valkey.csproj" />
     <Project Path="src/Freehand.Voice/Freehand.Voice.csproj" />
   </Folder>
   <Folder Name="/tests/">

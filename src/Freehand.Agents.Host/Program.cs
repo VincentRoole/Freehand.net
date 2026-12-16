@@ -4,6 +4,7 @@ using System.Text.Json;
 using Freehand.Agents;
 using Freehand.Agents.Host;
 using Freehand.Core;
+using Freehand.Valkey;
 using Freehand.Voice;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Hyperlight;
@@ -17,6 +18,19 @@ using Serilog.Events;
 
 internal class Program
 {
+    /// <summary>Имя оболочки модели для записи команды kv; оболочки нет — bash (о ней сообщит создание агента).</summary>
+    private static string ShellName()
+    {
+        try
+        {
+            return Shell.Detect().Name;
+        }
+        catch (InvalidOperationException)
+        {
+            return "bash";
+        }
+    }
+
     private static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
@@ -30,6 +44,28 @@ internal class Program
             Console.InputEncoding = Encoding.Unicode;
         }
 
+        // freehand-agents kv ... — отдельный запуск без модели, MCP и вопросов о доверии: только настройки и Valkey.
+        if (args.Length > 0 && args[0] == "kv")
+        {
+            FreehandSettings kvSettings;
+            try
+            {
+                kvSettings = FreehandSettings.Load(AppContext.BaseDirectory, new Dictionary<string, string?>(), Environment.GetEnvironmentVariables()).Settings;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"freehand-agents: {ex.Message}");
+                return 2;
+            }
+
+            // Проект — тот, в котором запущена сессия агента (переменная задаётся ею), иначе текущая папка.
+            var kvProject = Environment.GetEnvironmentVariable(ValkeyOptions.ProjectVariable) is { Length: > 0 } fromSession
+                ? fromSession
+                : Environment.CurrentDirectory;
+            return await ValkeySession.RunKvAsync(
+                args[1..], kvSettings.Valkey, kvProject, ValkeySession.SelfCommand(ShellName()), Console.In, Console.Out, Console.Error);
+        }
+
         const string Help = """
     freehand-agents — Freehand как агент Microsoft Agent Framework (AIAgent).
 
@@ -37,6 +73,8 @@ internal class Program
       freehand-agents -p "задача" [параметры]   одна задача: активность — в stderr, итог — в stdout
       freehand-agents [параметры]               диалог: задача — строка ввода, разговор общий;
                                                 Ctrl+C прерывает задачу, exit или Ctrl+Z/Ctrl+D — выход
+      freehand-agents kv <команда> ...           хранилище ключей Valkey без модели: get, set, del, list
+                                                (справка — freehand-agents kv --help)
 
     Параметры:
       -p, --prompt <текст>      задача без диалога
@@ -283,12 +321,39 @@ internal class Program
         settings.Memory.Enabled &= !noMemory;
         settings.Memory.ResolvePaths(home, workingDirectory);
 
+        var journal = new Journal(log, selection.Connection.ApiKey);
+        journal.AddSecret(settings.Valkey.Password);
+
+        // Valkey — до поиска скиллов: первая синхронизация может принести скиллы и память с сервера.
+        // Подкоманда kv из оболочки модели узнаёт проект по этой переменной, даже если модель сменила папку.
+        Environment.SetEnvironmentVariable(ValkeyOptions.ProjectVariable, workingDirectory);
+        var memoryInUse = settings.Memory.Enabled && !settings.Harness.Enabled;   // в --harness MEMORY.md не используется
+        await using var valkey = await ValkeySession.StartAsync(
+            settings.Valkey,
+            home,
+            workingDirectory,
+            memoryInUse ? settings.Memory.GlobalPath : null,
+            memoryInUse ? settings.Memory.ProjectPath : null,
+            ShellName(),
+            message => journal.Write(LogEventLevel.Warning, $"freehand-agents: {message}"));
+        Func<Task>? afterTask = valkey is null ? null : () => valkey.AfterTurnAsync();
+
         // Скиллы (SKILL.md + индекс index.json) и MCP-серверы
         var skills = SkillRegistry.Discover(workingDirectory, home, settings.SkillDirectories);
         var skillPrompt = skills.BuildSystemPromptSection();
         var skillTools = skills.CreateTools();
+        if (valkey is { SkillsPulled: true })
+        {
+            // Скиллы пришли с сервера: индекс index.json — производный, пересобирается по найденным SKILL.md.
+            foreach (var root in new[] { skills.ProjectSkillsRoot, skills.GlobalSkillsRoot })
+            {
+                if (root is not null && Directory.Exists(root))
+                {
+                    skills.WriteIndex(root);
+                }
+            }
+        }
 
-        var journal = new Journal(log, selection.Connection.ApiKey);
         foreach (var provider in settings.McpProviders.Values)
         {
             journal.AddSecret(provider.ApiKey);
@@ -350,6 +415,14 @@ internal class Program
         using var standaloneHyperlightScope = standaloneHyperlight;
 
         var combinedSystemPrompt = skillPrompt;
+        if (valkey is not null && !settings.Harness.Enabled)
+        {
+            // Абзац о Valkey — для модели с оболочкой: kv вызывается командой; в --harness оболочки нет.
+            combinedSystemPrompt = string.IsNullOrWhiteSpace(combinedSystemPrompt)
+                ? valkey.PromptSection
+                : combinedSystemPrompt.TrimEnd() + "\n\n" + valkey.PromptSection;
+        }
+
         if (standaloneHyperlight is not null)
         {
             var codeActPrompt = standaloneHyperlight.BuildInstructions(
@@ -389,7 +462,8 @@ internal class Program
                     BuildAdditionalTools(),
                     skillPrompt,
                     autoApproveOverride: prompt is not null && settings.Harness.AutoApproveAllTools ? true : null,
-                    mcpSkillClients: mcp.Clients));
+                    mcpSkillClients: mcp.Clients,
+                    chatHistoryProvider: settings.Valkey.HarnessChatHistory ? valkey?.Connection.CreateChatHistoryProvider() : null));
             agent = harnessAgent;
         }
         else
@@ -427,6 +501,18 @@ internal class Program
             + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
             + $"сессия {sessionInfo}");
         journal.Write(LogEventLevel.Information, $"freehand-agents: проект — {workingDirectory}");
+        if (valkey is not null)
+        {
+            journal.Write(LogEventLevel.Information,
+                $"freehand-agents: Valkey {ValkeyConnection.DescribeEndpoint(settings.Valkey)} — память и скиллы синхронизируются, "
+                + $"ключи проекта {valkey.Connection.Keys.Scope(project: true)}"
+                + (settings.Harness.Enabled && settings.Valkey.HarnessChatHistory ? ", история --harness — в Valkey" : string.Empty));
+        }
+        else if (settings.Valkey.Enabled && settings.Harness.Enabled && settings.Valkey.HarnessChatHistory)
+        {
+            journal.Write(LogEventLevel.Warning, "freehand-agents: Valkey недоступен — история --harness хранится только в памяти сессии");
+        }
+
         // Пути и размеры файлов памяти — без содержимого: в нём могут быть сведения, которым не место в журнале.
         string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
         journal.Write(LogEventLevel.Information,
@@ -480,7 +566,8 @@ internal class Program
                 sessionFile,
                 BuildAdditionalTools,
                 combinedSystemPrompt,
-                voiceSession);
+                voiceSession,
+                afterTask);
             Console.CancelKeyPress += (_, e) =>
             {
                 e.Cancel = tui.CancelCurrent();
@@ -493,7 +580,8 @@ internal class Program
             session,
             journal,
             sessionFile,
-            autoApproveTools: settings.Harness.AutoApproveAllTools);
+            autoApproveTools: settings.Harness.AutoApproveAllTools,
+            afterTask: afterTask);
         Console.CancelKeyPress += (_, e) =>
         {
             // Ctrl+C во время задачи прерывает её (и идущую команду); в ожидании ввода — завершает программу.

@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Text;
 using Freehand.Core;
+using Freehand.Valkey;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Chat;
@@ -11,6 +12,19 @@ using OpenAI.Chat;
 
 internal class Program
 {
+    /// <summary>Имя оболочки модели для записи команды kv; оболочки нет — bash (о ней сообщит создание агента).</summary>
+    private static string ShellName()
+    {
+        try
+        {
+            return Shell.Detect().Name;
+        }
+        catch (InvalidOperationException)
+        {
+            return "bash";
+        }
+    }
+
     private static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
@@ -22,6 +36,7 @@ internal class Program
     Использование:
       freehand -p "задача"      выполнить задачу без диалога: активность в stderr, итог в stdout
       freehand                  интерактивный режим: задача — строка ввода; exit или Ctrl+Z/Ctrl+D — выход
+      freehand kv <команда>     хранилище ключей Valkey без модели: get, set, del, list (freehand kv --help)
 
     Параметры:
       -p, --prompt <текст>      задача (headless)
@@ -43,8 +58,31 @@ internal class Program
     Ключ API — только из переменной окружения FREEHAND_API_KEY или OPENAI_API_KEY
     (для локального сервера без ключа задайте любое значение).
 
+    Valkey: FREEHAND_VALKEY=<host:port> включает хранилище — память синхронизируется с ним до сессии и после
+    каждой задачи, у модели появляется подкоманда kv; пароль — FREEHAND_VALKEY_PASSWORD. Сервер недоступен —
+    работа идёт на файлах.
+
     Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
     """;
+
+        // Valkey у freehand — только из переменных окружения (файла настроек нет); скиллов у freehand нет.
+        var valkeyOptions = new ValkeyOptions
+        {
+            Enabled = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ValkeyOptions.ConnectionVariable)),
+            Connection = Environment.GetEnvironmentVariable(ValkeyOptions.ConnectionVariable) ?? string.Empty,
+            Password = Environment.GetEnvironmentVariable(ValkeyOptions.PasswordVariable) ?? string.Empty,
+            Skills = false,
+        };
+
+        // freehand kv ... — отдельный запуск без модели и ключа API.
+        if (args.Length > 0 && args[0] == "kv")
+        {
+            var kvProject = Environment.GetEnvironmentVariable(ValkeyOptions.ProjectVariable) is { Length: > 0 } fromSession
+                ? fromSession
+                : Environment.CurrentDirectory;
+            return await ValkeySession.RunKvAsync(
+                args[1..], valkeyOptions, kvProject, ValkeySession.SelfCommand(ShellName()), Console.In, Console.Out, Console.Error);
+        }
 
         string? prompt = null, model = null, baseUrl = null, workdir = null, session = null;
         int? timeout = null, contextWindow = null;
@@ -127,6 +165,29 @@ internal class Program
             return 2;
         }
 
+        var home = FreehandPaths.Home();
+        var workingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory);
+        Shell? shell = null;
+        try
+        {
+            shell = Shell.Detect();
+        }
+        catch (InvalidOperationException)
+        {
+            // Оболочки нет — сообщение об этом даст создание агента ниже.
+        }
+
+        // Valkey — до создания агента: первая синхронизация может принести память с сервера.
+        Environment.SetEnvironmentVariable(ValkeyOptions.ProjectVariable, workingDirectory);
+        await using var valkey = await ValkeySession.StartAsync(
+            valkeyOptions,
+            home,
+            workingDirectory,
+            noMemory ? null : FreehandPaths.GlobalMemory(home),
+            noMemory ? null : FreehandPaths.ProjectMemory(workingDirectory),
+            shell?.Name ?? "bash",
+            message => Console.Error.WriteLine($"freehand: {message}"));
+
         Agent agent;
         try
         {
@@ -134,10 +195,10 @@ internal class Program
                 model,
                 new ApiKeyCredential(key),
                 endpoint is null ? new OpenAIClientOptions() : new OpenAIClientOptions { Endpoint = endpoint });
-            var home = FreehandPaths.Home();
-            var workingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory);
             agent = new Agent(chat.AsIChatClient(), new AgentOptions
             {
+                Shell = shell,
+                AdditionalSystemPrompt = valkey?.PromptSection,
                 WorkingDirectory = workingDirectory,
                 SessionDirectory = session ?? Path.Combine(
                     home, "sessions", DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)),
@@ -211,6 +272,14 @@ internal class Program
                 Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
                 return 1;
             }
+            finally
+            {
+                // Синхронизация с Valkey после задачи, в том числе прерванной или упавшей.
+                if (valkey is not null)
+                {
+                    await valkey.AfterTurnAsync();
+                }
+            }
         }
 
         while (true)
@@ -245,6 +314,10 @@ internal class Program
             {
                 running.Dispose();
                 running = null;
+                if (valkey is not null)
+                {
+                    await valkey.AfterTurnAsync();
+                }
             }
         }
     }

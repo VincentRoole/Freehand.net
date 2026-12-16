@@ -21,6 +21,7 @@
     <ProjectReference Include="..\Freehand.Anthropic\Freehand.Anthropic.csproj" />
     <ProjectReference Include="..\Freehand.Mcp\Freehand.Mcp.csproj" />
     <ProjectReference Include="..\Freehand.OpenAI\Freehand.OpenAI.csproj" />
+    <ProjectReference Include="..\Freehand.Valkey\Freehand.Valkey.csproj" />
     <ProjectReference Include="..\Freehand.Voice\Freehand.Voice.csproj" />
   </ItemGroup>
   <ItemGroup>

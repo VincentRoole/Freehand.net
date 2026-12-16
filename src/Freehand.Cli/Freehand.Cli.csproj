@@ -9,5 +9,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
+    <ProjectReference Include="..\Freehand.Valkey\Freehand.Valkey.csproj" />
   </ItemGroup>
 </Project>

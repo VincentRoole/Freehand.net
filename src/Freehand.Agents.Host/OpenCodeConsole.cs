@@ -54,6 +54,7 @@ public sealed partial class OpenCodeConsole
     private bool showThinking = true;
     private string activity = "Готов";
     private CancellationTokenSource? runningCts;
+    private readonly Func<Task>? afterTask;
     private int width;
     private int height;
 
@@ -71,7 +72,8 @@ public sealed partial class OpenCodeConsole
         string? sessionFile,
         Func<IReadOnlyList<AIFunction>> toolsProvider,
         string? additionalSystemPrompt,
-        VoiceInputSession? voice = null)
+        VoiceInputSession? voice = null,
+        Func<Task>? afterTask = null)
     {
         this.settings = settings;
         this.currentSelection = initialSelection;
@@ -87,6 +89,7 @@ public sealed partial class OpenCodeConsole
         this.toolsProvider = toolsProvider;
         this.additionalSystemPrompt = additionalSystemPrompt;
         this.voice = voice;
+        this.afterTask = afterTask;
     }
 
     /// <summary>Прерывает текущую задачу агента (вызывается из обработчика <c>Console.CancelKeyPress</c>).</summary>
@@ -1364,6 +1367,12 @@ public sealed partial class OpenCodeConsole
             this.RenderStatusOnly();
             this.NotifyTaskCompleted();
             this.SaveCurrentSessionDetails();
+        }
+
+        // Синхронизация с Valkey после задачи (в том числе прерванной).
+        if (this.afterTask is not null)
+        {
+            await this.afterTask();
         }
 
         if (this.sessionFile is not null)
