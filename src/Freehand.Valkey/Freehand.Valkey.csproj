@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Freehand.Valkey</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Пакет приносит ValkeyChatHistoryProvider (история режима harness) и клиент Valkey.Glide. -->
+    <PackageReference Include="Microsoft.Agents.AI.Valkey" />
+  </ItemGroup>
+
+</Project>
