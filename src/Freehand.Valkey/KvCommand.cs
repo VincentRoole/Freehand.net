@@ -13,7 +13,7 @@ public static class KvCommand
     /// <summary>Наибольшая длина имени ключа.</summary>
     public const int MaxKeyLength = 200;
 
-    private static readonly Regex KeyName = new("^[A-Za-z0-9][A-Za-z0-9._:/-]*$", RegexOptions.CultureInvariant);
+    private static readonly Regex KeyName = new(@"^[A-Za-z0-9][A-Za-z0-9._:/-]*\z", RegexOptions.CultureInvariant);
 
     /// <summary>Справка подкоманды; <c>{0}</c> — команда запуска программы.</summary>
     public const string HelpTemplate = """

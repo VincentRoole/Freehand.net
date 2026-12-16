@@ -390,6 +390,7 @@ public sealed class ValkeyTests : IDisposable
     [InlineData("-flag")]
     [InlineData("../up")]
     [InlineData("ключ")]
+    [InlineData("key\n")]
     public async Task Kv_RejectsBadKeyNames_WithoutTouchingStore(string key)
     {
         var result = await this.Kv("set", key, "v");
@@ -433,6 +434,66 @@ public sealed class ValkeyTests : IDisposable
     }
 
     [Fact]
+    public void PromptText_DescribesWhatIsSynced_AndKvCommand_WithoutRules()
+    {
+        var full = ValkeySession.PromptText(new ValkeyOptions(), memory: true, "bash", []);
+        Assert.Contains("memory files and the skill directories are working copies", full);
+        Assert.Contains($"`{ValkeySession.SelfCommand("bash")} kv --help`", full);
+        Assert.DoesNotContain("\\", ValkeySession.SelfCommand("bash"));   // Git Bash: прямые косые черты
+        Assert.DoesNotContain("must", full, StringComparison.OrdinalIgnoreCase);
+
+        var noKv = ValkeySession.PromptText(new ValkeyOptions { Kv = false, Skills = false }, memory: true, "pwsh", ["конфликт X"]);
+        Assert.DoesNotContain("kv --help", noKv);
+        Assert.Contains("the memory files are working copies", noKv);
+        Assert.EndsWith("- конфликт X", noKv);
+    }
+
+    private static int ClosedPort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    [Fact]
+    public async Task Session_DisabledOrUnavailable_IsNull_SoNoPromptPhrase_AndWarnsOnce()
+    {
+        var warnings = new List<string>();
+        Assert.Null(await ValkeySession.StartAsync(new ValkeyOptions(), this.Home, this.Work, this.GlobalMemory, this.ProjectMemory, "bash", warnings.Add, Token));
+        Assert.Empty(warnings);
+
+        var options = new ValkeyOptions { Enabled = true, Connection = $"127.0.0.1:{ClosedPort()}" };
+        var clock = Stopwatch.StartNew();
+        var session = await ValkeySession.StartAsync(options, this.Home, this.Work, this.GlobalMemory, this.ProjectMemory, "bash", warnings.Add, Token);
+
+        Assert.Null(session);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"старт ждал {clock.Elapsed}");
+        Assert.Contains("только в файлах", Assert.Single(warnings));
+        Assert.False(File.Exists(Path.Combine(this.Work, ".freehand", "valkey-sync.json")));
+    }
+
+    [Fact]
+    public async Task KvProgram_HelpWithoutServer_DisabledIsError2_UnavailableIsError3()
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        Assert.Equal(0, await ValkeySession.RunKvAsync(["--help"], new ValkeyOptions(), this.Work, "fh", TextReader.Null, output, error, Token));
+        Assert.Contains("fh kv set <ключ>", output.ToString());
+
+        Assert.Equal(2, await ValkeySession.RunKvAsync(["get", "x"], new ValkeyOptions(), this.Work, "fh", TextReader.Null, output, error, Token));
+
+        var down = new ValkeyOptions { Enabled = true, Connection = $"127.0.0.1:{ClosedPort()}", Password = "s3cret-pass" };
+        var downError = new StringWriter();
+        var downOutput = new StringWriter();
+        Assert.Equal(3, await ValkeySession.RunKvAsync(["get", "x"], down, this.Work, "fh", TextReader.Null, downOutput, downError, Token));
+        Assert.Equal(string.Empty, downOutput.ToString());
+        Assert.Contains("недоступен", downError.ToString());
+        Assert.DoesNotContain("s3cret-pass", downError.ToString());
+    }
+
+    [Fact]
     public void Keys_ProjectIdIsPathHash_OrSetting_AndBadValuesAreRejected()
     {
         var a = ValkeyKeys.Create(new ValkeyOptions(), this.Work);
@@ -467,10 +528,7 @@ public sealed class ValkeyTests : IDisposable
     public async Task ClosedPort_FailsFast_WithMessageWithoutPassword()
     {
         // Свободный порт, который никто не слушает: тест не зависит от того, запущен ли у пользователя Valkey на 6379.
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = ClosedPort();
         var options = new ValkeyOptions { Connection = $"127.0.0.1:{port}", Password = "s3cret-pass", ConnectTimeoutMs = 500 };
 
         var clock = Stopwatch.StartNew();

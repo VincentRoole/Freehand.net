@@ -124,7 +124,7 @@ public sealed class GlideKeyValueStore(IConnectionMultiplexer connection) : KeyV
 /// <param name="ProjectId">Идентификатор проекта.</param>
 public sealed record ValkeyKeys(string Prefix, string ProjectId)
 {
-    private static readonly Regex SafeName = new("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant);
+    private static readonly Regex SafeName = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// Ключи для рабочего каталога: идентификатор проекта — из настроек или хеш полного пути каталога

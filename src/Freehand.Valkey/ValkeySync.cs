@@ -44,7 +44,7 @@ public sealed class ValkeySync(
     /// <summary>Больше этого размера память или скилл не синхронизируются, байт.</summary>
     public const int MaxItemBytes = 1_048_576;
 
-    private static readonly Regex SkillSlug = new("^[a-z0-9][a-z0-9._-]{0,99}$", RegexOptions.CultureInvariant);
+    private static readonly Regex SkillSlug = new(@"^[a-z0-9][a-z0-9._-]{0,99}\z", RegexOptions.CultureInvariant);
     private static readonly JsonSerializerOptions StateJson = new() { WriteIndented = true };
 
     private readonly TimeProvider time = time ?? TimeProvider.System;
@@ -140,15 +140,28 @@ public sealed class ValkeySync(
                                 var copy = Path.Combine(
                                     Path.GetDirectoryName(full)!,
                                     $"{Path.GetFileNameWithoutExtension(full)}.local-{stamp}{Path.GetExtension(full)}");
-                                await File.WriteAllTextAsync(copy, local!, new UTF8Encoding(false), cancellationToken);
+                                // CreateNew: существующий файл или ссылка на месте копии не открывается и не перезаписывается.
+                                await using (var copyStream = new FileStream(copy, FileMode.CreateNew, FileAccess.Write))
+                                await using (var copyWriter = new StreamWriter(copyStream, new UTF8Encoding(false)))
+                                {
+                                    await copyWriter.WriteAsync(local!.AsMemory(), cancellationToken);
+                                }
+
                                 report.Notices.Add(
                                     $"Память {name}: файл и сервер изменились независимо. В {full} — версия с сервера, "
                                     + $"прежняя локальная сохранена в {copy}.");
                                 goto case Action.Pull;
                             case Action.Pull:
                                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-                                var temp = full + ".valkey-tmp";
-                                await File.WriteAllTextAsync(temp, remote!, new UTF8Encoding(false), cancellationToken);
+                                // Временный файл со случайным именем и CreateNew: заранее подложенная ссылка не будет открыта;
+                                // перемещение заменяет сам файл (или ссылку), а не цель ссылки.
+                                var temp = $"{full}.{Guid.NewGuid():N}.tmp";
+                                await using (var tempStream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                                await using (var tempWriter = new StreamWriter(tempStream, new UTF8Encoding(false)))
+                                {
+                                    await tempWriter.WriteAsync(remote!.AsMemory(), cancellationToken);
+                                }
+
                                 File.Move(temp, full, overwrite: true);
                                 newState[key] = Hash(remote!);
                                 break;
@@ -289,8 +302,15 @@ public sealed class ValkeySync(
                                     break;
                                 case Action.Conflict:
                                     var conflicts = Path.Combine(Path.GetDirectoryName(root)!, "skills-conflicts");
-                                    Directory.CreateDirectory(conflicts);
                                     var copy = Path.Combine(conflicts, $"{slug}-{stamp}");
+                                    if (new DirectoryInfo(conflicts).LinkTarget is not null || Path.Exists(copy))
+                                    {
+                                        // Каталог конфликтов — ссылка или место занято: локальная версия не переносится и не теряется.
+                                        report.Notices.Add($"Скилл {slug}: каталог и сервер изменились независимо, но {copy} недоступен — оставлена локальная версия.");
+                                        continue;
+                                    }
+
+                                    Directory.CreateDirectory(conflicts);
                                     Directory.Move(dir, copy);
                                     report.Notices.Add(
                                         $"Скилл {slug}: каталог и сервер изменились независимо. В {dir} — версия с сервера, "
