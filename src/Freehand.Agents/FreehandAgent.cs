@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Freehand.Core;
 using Microsoft.Agents.AI;
@@ -197,6 +198,27 @@ public sealed class FreehandAgent : AIAgent
             freehand.Core = new Agent(
                 this.hooks is null ? this.client : new HookedChatClient(this.client, () => freehand.Hooks), coreOptions);
             freehand.ToolNames = [freehand.Core.Shell.Name, .. coreOptions.AdditionalTools?.Select(t => t.Name) ?? []];
+
+            // session.json — сведения о сессии для списков и выбора по каталогу (как у сессий ACP и оригинала).
+            var sessionInfoPath = Path.Combine(freehand.Directory, "session.json");
+            if (!File.Exists(sessionInfoPath))
+            {
+                try
+                {
+                    var sessionInfo = new JsonObject
+                    {
+                        ["id"] = Path.GetFileName(freehand.Directory),
+                        ["cwd"] = coreOptions.WorkingDirectory,
+                        ["created"] = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
+                        ["interactive"] = coreOptions.Interactive,
+                    };
+                    File.WriteAllText(sessionInfoPath, sessionInfo.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // сведения о сессии необязательны — ход из-за них не прерывается
+                }
+            }
         }
 
         var core = freehand.Core;

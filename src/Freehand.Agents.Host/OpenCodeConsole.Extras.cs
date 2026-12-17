@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Freehand.Core;
 using Serilog.Events;
 
@@ -50,7 +53,14 @@ public sealed partial class OpenCodeConsole
             ["/branch"] = "создать ветку и перейти в неё",
             ["/worktree"] = "отдельный worktree для новой беседы",
             ["/merge-back"] = "слить ветку worktree в основную",
-            ["/connections"] = "именованные подключения из настроек",
+            ["/connections"] = "именованные подключения: список, активация, правка",
+            ["/theme"] = "тема терминала: тёмная, светлая, по фону",
+            ["/models"] = "модели настроек и подключений",
+            ["/status"] = "модель, учётные данные, контекст, токены, MCP, навыки",
+            ["/usage"] = "то же, что /status",
+            ["/doctor"] = "офлайн-самопроверка окружения и безопасности",
+            ["/gc"] = "очистка ~/.freehand",
+            ["/limits"] = "остаток тарифного плана (нужен Freehand.Auth)",
             ["/suggest"] = "предсказать следующее сообщение (по запросу)",
         };
         foreach (var command in UserCommands.Available(
@@ -210,9 +220,9 @@ public sealed partial class OpenCodeConsole
 
         if (images.Count > 0)
         {
+            this.pendingImages.AddRange(images);
             var names = string.Join(", ", images.Select(i => $"{Path.GetFileName(i.Path)} ({i.Data.Length / 1024} КБ)"));
-            this.WriteTranscript(
-                $"{Dim}Вложения: {names}. Передача картинок модели пока недоступна: ядру Freehand.NET нужен API submit(text, images).{Reset}");
+            this.WriteTranscript($"{Dim}Вложения: {names}. {CoreIntegration.ImagesPendingMessage}{Reset}");
         }
     }
 
@@ -243,9 +253,9 @@ public sealed partial class OpenCodeConsole
                 .DefaultIfEmpty(0).Max() + 1;
             var target = Path.Combine(folder, number.ToString("0000", CultureInfo.InvariantCulture) + ext);
             File.WriteAllBytes(target, data);
+            this.pendingImages.Add((target, data));
             this.WriteTranscript(
-                $"{Dim}Картинка из буфера сохранена: {target} ({data.Length / 1024} КБ). "
-                + "Передача картинок модели пока недоступна: нужен API submit(text, images) ядра Freehand.NET.{Reset}");
+                $"{Dim}Картинка из буфера сохранена: {target} ({data.Length / 1024} КБ). {CoreIntegration.ImagesPendingMessage}{Reset}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -735,9 +745,76 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    private void ShowConnections()
+    private readonly ConcurrentQueue<string> notices = new();
+    private readonly List<(string Path, byte[] Data)> pendingImages = [];
+
+    private void ShowConnections(string arg)
     {
-        this.WriteTranscript($"{Bold}Именованные подключения (Freehand:Providers):{Reset}");
+        var words = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var action = words.Length > 0 ? words[0].ToLowerInvariant() : "list";
+        if (action is "use" or "activate")
+        {
+            if (words.Length < 2)
+            {
+                this.WriteTranscript($"{Yellow}Укажите подключение: /connections use <id>{Reset}");
+                return;
+            }
+
+            try
+            {
+                ConnectionsStore.ActivateProfile(FreehandPaths.Home(), words[1]);
+                var next = ConnectionsStore.ResolveSelection(FreehandPaths.Home(), words[1]);
+                this.ApplySelection(next);
+                this.WriteTranscript($"{Green}✓ Подключение «{words[1]}» активно для новых сессий.{Reset}");
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                this.WriteTranscript($"{Yellow}{ex.Message}{Reset}");
+            }
+
+            return;
+        }
+
+        if (action == "add" || action == "set")
+        {
+            this.MutateConnection(action, words);
+            return;
+        }
+
+        if (action == "remove")
+        {
+            if (words.Length < 2)
+            {
+                this.WriteTranscript($"{Yellow}Укажите подключение: /connections remove <id>{Reset}");
+                return;
+            }
+
+            if (!this.Confirm($"Удалить подключение «{words[1]}»? Ключи в auth.json остаются."))
+            {
+                this.WriteTranscript($"{Dim}Оставлено.{Reset}");
+                return;
+            }
+
+            try
+            {
+                ConnectionsStore.RemoveProfile(FreehandPaths.Home(), words[1]);
+                this.WriteTranscript($"{Green}✓ Подключение удалено: {words[1]}{Reset}");
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                this.WriteTranscript($"{Yellow}{ex.Message}{Reset}");
+            }
+
+            return;
+        }
+
+        if (action != "list")
+        {
+            this.WriteTranscript($"{Yellow}Использование: /connections [list|use <id>|add <id> <имя> ключ=значение...|set <id> имя=<имя> ключ=значение...|remove <id>]{Reset}");
+            return;
+        }
+
+        this.WriteTranscript($"{Bold}Подключения из настроек (Freehand:Providers):{Reset}");
         foreach (var (key, connection) in this.settings.Providers.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
         {
             var current = key.Equals(this.currentSelection.Name, StringComparison.OrdinalIgnoreCase);
@@ -756,6 +833,359 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript($"    {Dim}{models}{Reset}");
             }
         }
+
+        var profiles = ConnectionsStore.Overview(FreehandPaths.Home());
+        this.WriteTranscript($"{Bold}Подключения из config.json:{Reset}");
+        if (profiles.Count == 0)
+        {
+            this.WriteTranscript($"{Dim}  Нет профилей: /connections add <id> <имя> provider=... api_base=... model=...{Reset}");
+            return;
+        }
+
+        foreach (var profile in profiles)
+        {
+            var marker = profile.Active ? $"{Green}●{Reset}" : " ";
+            var baseUrl = profile.ApiBase.Length > 0 ? profile.ApiBase : ConnectionsStore.DefaultApiBase(profile.Provider);
+            var credential = profile.Auth == "none" || profile.Auth == "chatgpt"
+                ? profile.Auth
+                : profile.CredentialSource.Length > 0
+                    ? $"{profile.CredentialVariable} ({profile.CredentialSource})"
+                    : profile.CredentialVariable.Length > 0 ? $"{profile.CredentialVariable} (нет ключа)" : "без ключа";
+            this.WriteTranscript(
+                $"  {marker} {Cyan}{profile.Id}{Reset} ({profile.Name}) — {profile.Provider}, {baseUrl}, модель {profile.Model}, ключ: {credential}"
+                + (profile.Active ? $" {Dim}[активно]{Reset}" : string.Empty));
+        }
+
+        this.WriteTranscript($"{Dim}  /connections use <id> — переключиться; add/set/remove — правка; ключи хранятся в auth.json (freehand-agents login --key-env NAME).{Reset}");
+    }
+
+    private void MutateConnection(string action, string[] words)
+    {
+        if (words.Length < 2)
+        {
+            this.WriteTranscript($"{Yellow}Использование: /connections {action} <id> [имя|имя=...] [provider=...] [api_base=...] [model=...] [api_key_env=...] [auth=...]{Reset}");
+            return;
+        }
+
+        var id = words[1];
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        var name = string.Empty;
+        var makeDefault = false;
+        for (var i = 2; i < words.Length; i++)
+        {
+            var equals = words[i].IndexOf('=');
+            if (equals <= 0)
+            {
+                if (name.Length > 0)
+                {
+                    this.WriteTranscript($"{Yellow}Непонятный аргумент «{words[i]}»: нужно имя или ключ=значение.{Reset}");
+                    return;
+                }
+
+                name = words[i];
+                continue;
+            }
+
+            var key = words[i][..equals].Replace('-', '_').ToLowerInvariant();
+            var value = words[i][(equals + 1)..];
+            if (key == "default")
+            {
+                makeDefault = value is "true" or "1" or "yes";
+            }
+            else if (key == "name")
+            {
+                name = value;
+            }
+            else
+            {
+                fields[key] = value;
+            }
+        }
+
+        try
+        {
+            var home = FreehandPaths.Home();
+            var data = ConnectionsStore.Materialize(UserConfig.Read(home));
+            var profiles = data["connections"] as JsonObject;
+            JsonObject config;
+            var existingProfile = profiles?[id] is JsonObject profileNode && profileNode["config"] is JsonObject storedConfig
+                ? (JsonObject)storedConfig.DeepClone()
+                : new JsonObject();
+            if (action == "add")
+            {
+                if (existingProfile.Count > 0)
+                {
+                    this.WriteTranscript($"{Yellow}Подключение «{id}» уже есть: /connections set {id} ...{Reset}");
+                    return;
+                }
+
+                if (name.Length == 0)
+                {
+                    this.WriteTranscript($"{Yellow}Укажите имя: /connections add {id} <имя> provider=... model=...{Reset}");
+                    return;
+                }
+
+                config = new JsonObject { ["provider"] = "openai-responses" };
+            }
+            else
+            {
+                if (existingProfile.Count == 0)
+                {
+                    this.WriteTranscript($"{Yellow}Подключение «{id}» не найдено.{Reset}");
+                    return;
+                }
+
+                config = existingProfile;
+                if (name.Length == 0)
+                {
+                    name = WebValue.String(profiles?[id], "name");
+                }
+            }
+
+            foreach (var (key, value) in fields)
+            {
+                if (key is not ("provider" or "api_base" or "model" or "api_key_env" or "auth" or "reasoning_effort"))
+                {
+                    this.WriteTranscript($"{Yellow}Неизвестное поле подключения «{key}». Допустимы: provider, api_base, model, api_key_env, auth, reasoning_effort.{Reset}");
+                    return;
+                }
+
+                config[key] = value;
+            }
+
+            var savedId = ConnectionsStore.SaveProfile(home, action == "add" ? null : id, name, config, makeDefault);
+            this.WriteTranscript($"{Green}✓ Подключение сохранено: {savedId} ({name}){Reset}"
+                + (makeDefault ? $" {Dim}[активно для новых сессий]{Reset}" : $"{Dim}; /connections use {savedId} — переключиться{Reset}"));
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or SettingsFileException)
+        {
+            this.WriteTranscript($"{Yellow}{ex.Message}{Reset}");
+        }
+    }
+
+    private void HandleTheme(string arg)
+    {
+        var setting = arg.Trim().ToLowerInvariant();
+        if (setting.Length == 0)
+        {
+            this.WriteTranscript($"{Bold}Тема:{Reset} {Cyan}{this.palette.Name}{Reset} ({this.runtime.Theme ?? "auto"}). Использование: /theme dark|light|auto");
+            return;
+        }
+
+        if (setting is not ("dark" or "light" or "auto"))
+        {
+            this.WriteTranscript($"{Yellow}Тема задаётся как dark, light или auto: /theme dark{Reset}");
+            return;
+        }
+
+        try
+        {
+            UserConfig.Set(FreehandPaths.Home(), "theme", JsonValue.Create(setting));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SettingsFileException)
+        {
+            this.WriteTranscript($"{Red}Не удалось сохранить тему: {ex.Message}{Reset}");
+            return;
+        }
+
+        this.palette = ThemePalette.Resolve(setting);
+        Console.Write("[2J[H");
+        this.ApplyScrollRegion();
+        this.WriteBanner();
+        this.WriteTranscript($"{Green}✓ Тема переключена:{Reset} {this.palette.Name}");
+    }
+
+    private void ShowModels()
+    {
+        var all = this.settings.ListAvailableModels();
+        this.WriteTranscript($"{Bold}Модели из настроек ({all.Count}):{Reset}");
+        if (all.Count == 0)
+        {
+            this.WriteTranscript($"{Dim}  В appsettings.json нет настроенных моделей.{Reset}");
+        }
+
+        foreach (var m in all)
+        {
+            var current = m.ProviderName.Equals(this.currentSelection.Name, StringComparison.OrdinalIgnoreCase)
+                          && m.ModelId == this.currentSelection.Connection.Model;
+            var ctx = m.ContextLimit is { } cw ? $" [{StatusBar.FormatTokens(cw)}]" : string.Empty;
+            var creds = m.HasCredentials ? string.Empty : " [нет ключа]";
+            this.WriteTranscript($"  {(current ? $"{Green}●{Reset}" : " ")} {Cyan}{m.ProviderName}{Reset} {m.ModelDisplayName} ({m.ModelId}){ctx}{creds}");
+        }
+
+        var profiles = ConnectionsStore.Overview(FreehandPaths.Home());
+        if (profiles.Count > 0)
+        {
+            this.WriteTranscript($"{Bold}Подключения из config.json:{Reset}");
+            foreach (var profile in profiles)
+            {
+                this.WriteTranscript($"  {(profile.Active ? $"{Green}●{Reset}" : " ")} {Cyan}{profile.Id}{Reset} ({profile.Name}) — {profile.Provider}, модель {profile.Model}");
+            }
+        }
+
+        this.WriteTranscript($"{Dim}  /models <запрос> — переключиться; /connections use <id> — подключение из config.json.{Reset}");
+    }
+
+    private void ShowStatus()
+    {
+        var usage = this.lastUsage ?? this.GetAgentUsage();
+        this.WriteTranscript($"{Bold}Статус:{Reset}");
+        this.WriteTranscript($"  Модель:     {this.currentSelection.Name}/{this.currentSelection.Connection.Model} ({this.currentSelection.Provider.Name})");
+        this.WriteTranscript($"  Сессия:     {(this.session is FreehandSession fs ? fs.Directory : "HarnessAgent (in-memory)")}");
+        this.WriteTranscript($"  Проект:     {this.workingDirectory}");
+        var login = AuthFile.HasLogin(FreehandPaths.Home());
+        var keys = AuthFile.FileApiKeys(FreehandPaths.Home()).Select(p => p.Key)
+            .Concat(LoginCommands.Services.Values.Select(s => s.ApiKeyEnv ?? string.Empty).Where(n => n.Length > 0 && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(n))))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        this.WriteTranscript($"  Вход:       {(login ? "ChatGPT (есть refresh-токен)" : "нет")}; ключи API: {(keys.Count > 0 ? string.Join(", ", keys) : "нет")}");
+        this.WriteTranscript($"  Модель/тема: модель {this.currentSelection.Connection.Model}, тема {this.palette.Name}, полоса {this.runtime.ContextBar}");
+        if (usage is not null)
+        {
+            this.WriteTranscript(
+                $"  Токены:     контекст {usage.ContextTokens:N0}" + (usage.ContextWindow is { } cw ? $" / {cw:N0}" : string.Empty)
+                + $", всего in {usage.InputTokens:N0} (cache {usage.CachedTokens:N0}), out {usage.OutputTokens:N0}, ходов {usage.Turn}");
+        }
+        else
+        {
+            this.WriteTranscript("  Токены:     ходов ещё не было.");
+        }
+
+        this.WriteTranscript($"  MCP:        {this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} серверов, {this.mcp.Tools.Count} инструментов");
+        this.WriteTranscript($"  Скиллы:     {this.skills.Skills.Count}");
+        this.WriteTranscript($"  Настройки:  {UserConfig.FilePath(FreehandPaths.Home())}");
+    }
+
+    private void RunMaintenance(string arg, bool doctor)
+    {
+        var output = new StringWriter();
+        var context = new CommandContext
+        {
+            Home = FreehandPaths.Home(),
+            WorkingDirectory = this.workingDirectory,
+            Out = output,
+            Error = output,
+            SettingsDirectory = AppContext.BaseDirectory,
+        };
+        var code = doctor
+            ? MaintenanceCommands.Doctor(context)
+            : MaintenanceCommands.Gc(arg.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), context);
+        foreach (var line in output.ToString().ReplaceLineEndings("\n").Split('\n'))
+        {
+            if (line.Length > 0)
+            {
+                this.WriteTranscript(line);
+            }
+        }
+
+        if (code != 0 && doctor)
+        {
+            this.WriteTranscript($"{Yellow}Часть проверок не прошла (код {code}).{Reset}");
+        }
+    }
+
+    // Удар полосы контекста при правке контекста моделью (meter.py): короткая анимация в нижних четырёх
+    // строках подвала, затем итоговая строка в ленте. Выезд и ожидание пропущены, чтобы не задерживать поток.
+    private async Task ShowContextEditAsync(ContextEditedEvent edited, CancellationToken token)
+    {
+        var window = this.lastUsage?.ContextWindow ?? this.currentSelection.ContextLimit;
+        var before = window is > 0 && this.lastUsage is { } usage ? Math.Clamp(usage.ContextTokens / (double)window.Value, 0.0, 1.0) : 0.0;
+        var after = Math.Clamp(before * (edited.MessagesBefore > 0 ? edited.MessagesAfter / (double)edited.MessagesBefore : 1.0), 0.0, 1.0);
+        var note = $"{edited.MessagesBefore} → {edited.MessagesAfter} сообщений";
+        if (Console.IsOutputRedirected || this.width < 64)
+        {
+            var plain = new Meter.Slam(before, after, note);
+            this.WriteTranscript(MeterCell.RenderRow(plain.Line(this.palette)));
+            return;
+        }
+
+        var start = Meter.Monotonic() - ((Meter.Travel + Meter.Wait + Meter.Arm) / (double)Meter.Fps);
+        var slam = new Meter.Slam(before, after, note, start);
+        var kind = this.runtime.ContextBar;
+        var barWidth = Math.Max(4, Meter.BarWidth(this.width, kind));
+        var origin = (X: Math.Max(0, this.width - barWidth - 5), N: barWidth);
+        var lastRow = Math.Max(1, this.height - 3);
+        var limit = Meter.Travel + Meter.Wait + Meter.Hit + 18;
+        while (slam.Clock() < limit && !token.IsCancellationRequested)
+        {
+            this.RefreshDimensions();
+            var rows = slam.Stage(this.width, this.palette, origin, kind: kind);
+            var sb = new StringBuilder("\x1b[?25l");
+            for (var r = 0; r < rows.Count && lastRow + r <= this.height; r++)
+            {
+                sb.Append($"\x1b[{lastRow + r};1H\x1b[2K").Append(MeterCell.RenderRow(rows[r]));
+            }
+
+            Console.Write(sb.ToString());
+            try
+            {
+                await Task.Delay(1000 / Meter.Refresh, token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        this.WriteTranscript(MeterCell.RenderRow(slam.Line(this.palette)));
+        this.RenderFooter(string.Empty, 0);
+    }
+
+    // Необязательное фоновое предсказание следующего сообщения после удачного хода (next_question).
+    private void QueueAutoSuggestion()
+    {
+        if (!this.runtime.NextQuestion || this.session is not FreehandSession fs || this.agent is not FreehandAgent)
+        {
+            return;
+        }
+
+        var directory = fs.Directory;
+        var selection = this.currentSelection;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var entries = SessionExport.Timeline(directory)
+                    .Where(e => e.Kind is "user" or "shared" or "assistant")
+                    .Select(e => (Role: e.Kind == "assistant" ? "assistant" : "user", Text: e.Text))
+                    .ToList();
+                if (entries.Count == 0)
+                {
+                    return;
+                }
+
+                var turn = "messages-" + entries.Count(e => e.Role == "user").ToString(CultureInfo.InvariantCulture);
+                var suggestions = new Suggestions(Path.Combine(directory, "suggestions.json"));
+                if (suggestions.Saved?.Turn == turn)
+                {
+                    return;
+                }
+
+                using var client = selection.Provider.CreateChatClient(selection.Connection);
+                var result = await suggestions.RequestAsync(client, turn, entries);
+                if (result.Status == "ready" && result.Text.Length > 0)
+                {
+                    this.notices.Enqueue($"{this.palette.Ansi("accent")}Подсказка:{Reset} {result.Text}");
+                    this.journal.Write(LogEventLevel.Information, $"freehand-agents: подсказка ({result.Status}): {result.Text}");
+                }
+            }
+            catch (Exception ex)
+            {
+                this.journal.Write(LogEventLevel.Debug, $"freehand-agents: предсказание не удалось: {ex.Message}");
+            }
+        });
+    }
+
+    // Сообщения из фоновых задач (подсказки), выводятся, когда терминал снова читает ввод.
+    private bool DrainNotices()
+    {
+        var any = false;
+        while (this.notices.TryDequeue(out var line))
+        {
+            this.WriteTranscript(line);
+            any = true;
+        }
+
+        return any;
     }
 
     private async Task SuggestNextAsync()

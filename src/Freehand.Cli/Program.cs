@@ -1,6 +1,7 @@
 ﻿using System.ClientModel;
 using System.Globalization;
 using System.Text;
+using Freehand.Cli;
 using Freehand.Core;
 using Freehand.Valkey;
 using Microsoft.Extensions.AI;
@@ -30,6 +31,35 @@ internal class Program
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
+        // Подкоманды (status, models, sessions, mcp, doctor, gc, acp, web и др.) — отдельный путь без модели.
+        if (args.Length > 0 && CliSubcommands.IsCommand(args[0]))
+        {
+            var commandHome = FreehandPaths.Home();
+            Environment.SetEnvironmentVariable("FREEHAND_HOME", commandHome);
+            using var commandCancel = new CancellationTokenSource();
+            ConsoleCancelEventHandler cancelHandler = (_, e) =>
+            {
+                e.Cancel = true;
+                commandCancel.Cancel();
+            };
+            Console.CancelKeyPress += cancelHandler;
+            try
+            {
+                var context = new CliCommandContext
+                {
+                    Home = commandHome,
+                    WorkingDirectory = Environment.CurrentDirectory,
+                    Cancellation = commandCancel.Token,
+                    Interactive = !Console.IsInputRedirected && !Console.IsOutputRedirected,
+                };
+                return await CliSubcommands.RunAsync(args, context);
+            }
+            finally
+            {
+                Console.CancelKeyPress -= cancelHandler;
+            }
+        }
+
         const string Help = """
     freehand — агент с одним средством оболочки, собственным файлом контекста и счётчиком.
 
@@ -37,6 +67,8 @@ internal class Program
       freehand -p "задача"      выполнить задачу без диалога: активность в stderr, итог в stdout
       freehand                  интерактивный режим: задача — строка ввода; exit или Ctrl+Z/Ctrl+D — выход
       freehand kv <команда>     хранилище ключей Valkey без модели: get, set, del, list (freehand kv --help)
+      freehand <подкоманда> ... login, status, models, check, sessions, trace, skills, mcp, gc, doctor, stats,
+                                update, acp, web — см. ниже
 
     Параметры:
       -p, --prompt <текст>      задача (headless)
@@ -97,6 +129,7 @@ internal class Program
                 if (name is "-h" or "--help" or "/?")
                 {
                     Console.WriteLine(Help);
+                    Console.WriteLine(CliSubcommands.Help);
                     return 0;
                 }
 
