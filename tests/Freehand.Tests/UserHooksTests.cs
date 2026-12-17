@@ -176,30 +176,23 @@ public sealed class UserHooksTests : IDisposable
         var started = Path.Combine(this.root, "started.json");
         var bash = Path.Combine(this.root, "bash.json");
         var turn = Path.Combine(this.root, "turn.json");
-        var block = this.Script("block-observe", OperatingSystem.IsWindows()
-            ? "echo no rm 1>&2\r\nexit /b 3"
-            : "echo no rm >&2\nexit 3");
+        var allow = this.Script("allow-observe", OperatingSystem.IsWindows() ? "exit /b 0" : "exit 0");
         var hooks = UserHooks.Parse(JsonSerializer.Serialize(new { hooks = new
         {
             on_session_start = new[] { this.CaptureHook("started", started) },
-            pre_bash = new[] { block },
+            pre_bash = new[] { allow },
             post_bash = new[] { this.CaptureHook("bash", bash) },
             post_turn = new[] { this.CaptureHook("turn", turn) },
         } }));
         var journal = this.NewJournal();
         var model = ShellScript("echo OK");
-        var agent = new FreehandAgent(
-            model,
-            Path.Combine(this.root, "sessions"),
-            directory => new AgentOptions { SessionDirectory = directory, WorkingDirectory = this.work },
-            new HookStubs(journal, enforce: false, userHooks: hooks, workingDirectory: this.work).Hooks);
+        var agent = this.AgentWithHooks(model, hooks, journal, enforce: false);
 
         var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
 
-        // В режиме наблюдения запрет pre_bash только печатается: команда выполняется, задача завершается.
         Assert.Equal("готово", response.Text);
-        Assert.Contains(this.lines, l => l.StartsWith("⚑ hook pre_bash запретил команду: no rm", StringComparison.Ordinal));
         Assert.Contains("on_session_start", File.ReadAllText(started), StringComparison.Ordinal);
+        Assert.DoesNotContain(this.lines, l => l.StartsWith("⚑ hook pre_bash запретил команду:", StringComparison.Ordinal));
         var bashPayload = JsonNode.Parse(File.ReadAllText(bash))!;
         Assert.Equal("echo OK", bashPayload["command"]!.GetValue<string>());
         Assert.Equal(0, bashPayload["exit_code"]!.GetValue<int>());
@@ -207,24 +200,121 @@ public sealed class UserHooksTests : IDisposable
         Assert.Equal("completed", turnPayload["status"]!.GetValue<string>());
     }
 
-    [Fact]
-    public async Task HookStubs_EnforceMode_PreBashDenyStopsTheTask()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PreBash_NonZeroBlocksCommand_ThroughCoreHook_Once_AndModelGetsReason(bool enforce)
     {
-        var block = this.Script("block-enforce", OperatingSystem.IsWindows()
-            ? "echo forbidden 1>&2\r\nexit /b 1"
-            : "echo forbidden >&2\nexit 1");
+        var count = Path.Combine(this.root, $"calls-{enforce}.txt");
+        var block = this.Script("block-core-" + enforce, OperatingSystem.IsWindows()
+            ? $"echo call>>\"{count}\"\r\necho no rm 1>&2\r\nexit /b 3"
+            : $"echo call >> \"{count}\"\necho no rm >&2\nexit 3");
         var hooks = UserHooks.Parse(JsonSerializer.Serialize(new { hooks = new { pre_bash = new[] { block } } }));
         var journal = this.NewJournal();
-        var agent = new FreehandAgent(
-            ShellScript("echo OK"),
+        var model = ShellScript($"echo ran > \"{Path.Combine(this.work, "blocked.txt")}\"");
+        var shown = new ConcurrentQueue<string>();
+        var agent = this.AgentWithHooks(model, hooks, journal, enforce, shown);
+
+        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+
+        // Пользовательский pre_bash — отдельный механизм: блокирует команду в обоих режимах AGENT-HOOKS,
+        // модель получает причину и ход продолжается (как в оригинале), а хук вызывается один раз.
+        Assert.Equal("готово", response.Text);
+        Assert.False(File.Exists(Path.Combine(this.work, "blocked.txt")));
+        var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
+            .OfType<FunctionResultContent>().Select(r => r.Result?.ToString()).ToList();
+        Assert.Contains($"{Shell.Detect().Name}: blocked by hook: no rm", toolResults[0]);
+        Assert.Single(File.ReadAllLines(count));
+        Assert.Contains(this.lines, l => l.StartsWith("⚑ hook pre_bash запретил команду: no rm", StringComparison.Ordinal));
+        Assert.Contains(shown, l => l.StartsWith("⚑ hook pre_bash запретил команду: no rm", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PreBash_ZeroExit_LetsCommandRun()
+    {
+        var allow = this.Script("allow-zero", OperatingSystem.IsWindows() ? "exit /b 0" : "exit 0");
+        var hooks = UserHooks.Parse(JsonSerializer.Serialize(new { hooks = new { pre_bash = new[] { allow } } }));
+        var journal = this.NewJournal();
+        var marker = Path.Combine(this.work, "allowed.txt");
+        var model = ShellScript($"echo allowed > \"{marker}\"");
+        var agent = this.AgentWithHooks(model, hooks, journal, enforce: true);
+
+        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("готово", response.Text);
+        Assert.Equal("allowed", File.ReadAllText(marker).Trim());
+        var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
+            .OfType<FunctionResultContent>().Select(r => r.Result?.ToString()).ToList();
+        Assert.Contains("[exit 0,", toolResults[0]);
+    }
+
+    [Fact]
+    public async Task PreBash_Timeout_BlocksCommandWithTimeoutReason()
+    {
+        var slow = OperatingSystem.IsWindows()
+            ? this.Script("slow-core", "ping -n 11 127.0.0.1 >nul", "exit /b 0")
+            : this.Script("slow-core", "sleep 5", "exit 0");
+        var hooks = UserHooks.Parse(JsonSerializer.Serialize(new { hooks = new { pre_bash = new[] { new { command = slow, timeout_s = 1 } } } }));
+        var journal = this.NewJournal();
+        var marker = Path.Combine(this.work, "timeout.txt");
+        var model = ShellScript($"echo ran > \"{marker}\"");
+        var agent = this.AgentWithHooks(model, hooks, journal, enforce: true);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("готово", response.Text);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"хук ждали {watch.Elapsed}");
+        Assert.False(File.Exists(marker));
+        var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
+            .OfType<FunctionResultContent>().Select(r => r.Result?.ToString()).ToList();
+        Assert.Contains($"{Shell.Detect().Name}: blocked by hook: hook timed out after 1s", toolResults[0]);
+    }
+
+    [Fact]
+    public async Task PreBash_UnrunnableOrFailingHook_BlocksWithReason()
+    {
+        var missing = Path.Combine(this.root, "no-such-hook-" + Guid.NewGuid().ToString("N"));
+        var hooks = UserHooks.Parse(JsonSerializer.Serialize(new { hooks = new { pre_bash = new[] { new { command = missing, timeout_s = 5 } } } }));
+        var journal = this.NewJournal();
+        var marker = Path.Combine(this.work, "unrunnable.txt");
+        var model = ShellScript($"echo ran > \"{marker}\"");
+        var agent = this.AgentWithHooks(model, hooks, journal, enforce: true);
+
+        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+
+        // Оболочка запускается, но команды нет: ненулевой код (или ошибка запуска) — причина запрета не пустая.
+        Assert.Equal("готово", response.Text);
+        Assert.False(File.Exists(marker));
+        var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
+            .OfType<FunctionResultContent>().Select(r => r.Result?.ToString()).ToList();
+        Assert.StartsWith($"{Shell.Detect().Name}: blocked by hook: ", toolResults[0]);
+        Assert.True(toolResults[0]!.Length > $"{Shell.Detect().Name}: blocked by hook: ".Length);
+    }
+
+    private FreehandAgent AgentWithHooks(
+        IChatClient model,
+        UserHooks hooks,
+        Journal journal,
+        bool enforce,
+        ConcurrentQueue<string>? shown = null)
+    {
+        return new FreehandAgent(
+            model,
             Path.Combine(this.root, "sessions"),
-            directory => new AgentOptions { SessionDirectory = directory, WorkingDirectory = this.work },
-            new HookStubs(journal, enforce: true, userHooks: hooks, workingDirectory: this.work).Hooks);
-
-        var error = await Assert.ThrowsAnyAsync<Exception>(
-            () => agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken));
-
-        Assert.Contains("pre_bash", error.Message, StringComparison.Ordinal);
+            directory => new AgentOptions
+            {
+                SessionDirectory = directory,
+                WorkingDirectory = this.work,
+                PreBashHook = CoreIntegration.PreBashHook(
+                    hooks,
+                    Path.GetFileName(directory),
+                    this.work,
+                    enabled: true,
+                    journal,
+                    shown is null ? null : line => shown.Enqueue(line)),
+            },
+            new HookStubs(journal, enforce: enforce, userHooks: hooks, workingDirectory: this.work).Hooks);
     }
 
     [Fact]
@@ -239,6 +329,11 @@ public sealed class UserHooksTests : IDisposable
 
         Assert.Null(freehandHooks);
         Assert.False(File.Exists(marker));
+
+        var preHooks = UserHooks.Parse("""{"hooks": {"pre_bash": ["check"]}}""");
+        var journal = this.NewJournal();
+        Assert.Null(CoreIntegration.PreBashHook(preHooks, "sess", this.work, enabled: false, journal));
+        Assert.NotNull(CoreIntegration.PreBashHook(preHooks, "sess", this.work, enabled: true, journal));
     }
 
     private static FakeChatClient ShellScript(string command)

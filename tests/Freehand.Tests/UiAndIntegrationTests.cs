@@ -24,19 +24,13 @@ public sealed class UiAndIntegrationTests : IDisposable
     }
 
     [Fact]
-    public void CoreIntegration_PrepareTurnAndQueueSteer()
+    public void CoreIntegration_ToAgentImages_KeepsOnlySupportedImages()
     {
-        var text = CoreIntegration.PrepareTurn("hello", [("a.png", [1, 2, 3])], out var pending);
-        Assert.Equal("hello", text);
-        Assert.True(pending);
-        Assert.Equal("hello", CoreIntegration.PrepareTurn("hello", [], out var none));
-        Assert.False(none);
-        Assert.Contains("Submit(text, images)", CoreIntegration.ImagesPendingMessage);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        var images = CoreIntegration.ToAgentImages([("a.png", png), ("bad.bin", [1, 2, 3])]);
 
-        var queue = new Queue<string>();
-        Assert.False(CoreIntegration.QueueSteer(queue, "  "));
-        Assert.True(CoreIntegration.QueueSteer(queue, "next"));
-        Assert.Equal("next", queue.Dequeue());
+        Assert.Single(images);
+        Assert.Empty(CoreIntegration.ToAgentImages([]));
     }
 
     [Fact]

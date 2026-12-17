@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AgentHooks;
 using Freehand.Agents;
+using Freehand.Core;
 using Serilog.Events;
 
 namespace Freehand.Agents.Host;
@@ -184,44 +185,21 @@ public sealed partial class HookStubs(
     /// </summary>
     public ValueTask<Verdict> OnPreToolCall(AgentContext context, CancellationToken ct)
     {
-        var verdict = Verdict.Allow;
         try
         {
             var call = context.Json["tool_call"];
             var args = call?["args"];
             var shown = args?["command"] is JsonValue command ? command.ToString() : args?.ToJsonString(Readable);
             this.Print(context, $"{call?["name"]}: {shown}");
-            // pre_bash из ~/.freehand/config.json: ненулевой код хука запрещает команду, причина — в вердикте.
-            var name = call?["name"] is JsonValue nameValue && nameValue.TryGetValue<string>(out var toolName) ? toolName : null;
-            if (userHooks is { IsEmpty: false }
-                && IsShellTool(name)
-                && args?["command"] is JsonValue commandValue
-                && commandValue.TryGetValue<string>(out var shellCommand))
-            {
-                var reason = userHooks.RunBlocking(
-                    UserHooks.PreBash,
-                    new JsonObject
-                    {
-                        ["session"] = SessionName(context),
-                        ["cwd"] = workingDirectory ?? string.Empty,
-                        ["command"] = shellCommand,
-                    },
-                    workingDirectory);
-                if (!string.IsNullOrEmpty(reason))
-                {
-                    var line = Secrets().Replace(journal.Mask($"⚑ hook pre_bash запретил команду: {reason}"), "$1***");
-                    journal.Write(LogEventLevel.Information, line);
-                    show?.Invoke(line);
-                    verdict = Verdict.Deny("pre_bash", reason);
-                }
-            }
+            // pre_bash из ~/.freehand/config.json сюда не входит: он подключён к AgentOptions.PreBashHook ядра и
+            // срабатывает до выполнения команды, в обоих режимах AGENT-HOOKS (это отдельный механизм, как в оригинале).
         }
         catch (Exception)
         {
             // Сбой вывода не должен стать запретом.
         }
 
-        return ValueTask.FromResult(verdict);
+        return ValueTask.FromResult(Verdict.Allow);
     }
 
     /// <summary>
@@ -257,17 +235,21 @@ public sealed partial class HookStubs(
                 }
 
                 var durationMs = result?["duration_ms"] is JsonValue d && d.TryGetValue<double>(out var ms) ? ms : 0.0;
-                userHooks.Run(
-                    UserHooks.PostBash,
-                    new JsonObject
-                    {
-                        ["session"] = SessionName(context),
-                        ["cwd"] = workingDirectory ?? string.Empty,
-                        ["command"] = shellCommand,
-                        ["exit_code"] = exitCode,
-                        ["duration_s"] = Math.Round(durationMs / 1000.0, 3),
-                    },
-                    workingDirectory);
+                // Команда, которую не выполняли (запрет pre_bash, неверные аргументы), post_bash не получает — как в оригинале.
+                if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\[(?:exit -?\d+|killed after \d+s timeout),? ?[\d.]*s?\]|\[killed after \d+s timeout\]"))
+                {
+                    userHooks.Run(
+                        UserHooks.PostBash,
+                        new JsonObject
+                        {
+                            ["session"] = SessionName(context),
+                            ["cwd"] = workingDirectory ?? string.Empty,
+                            ["command"] = shellCommand,
+                            ["exit_code"] = exitCode,
+                            ["duration_s"] = Math.Round(durationMs / 1000.0, 3),
+                        },
+                        workingDirectory);
+                }
             }
         }
         catch (Exception)
@@ -364,5 +346,5 @@ public sealed partial class HookStubs(
     // и ключи вида sk-…, ghp_….
     [GeneratedRegex(
         @"(?i)((?<![a-z0-9])(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd|pwd)(?![a-z0-9])[""']?(?:\s*[:=]\s*|\s+)[""']?|\bbearer\s+|(?<![a-z0-9])(?:sk|pk|rk|ghp|gho|ghs|xox[abp])[-_](?=[a-z0-9_-]{16}))[^\s""',;&]+")]
-    private static partial Regex Secrets();
+    internal static partial Regex Secrets();
 }

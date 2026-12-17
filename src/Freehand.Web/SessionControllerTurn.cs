@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Freehand.Core;
+using Microsoft.Extensions.AI;
 using SnapshotError = Freehand.Workbench.SnapshotException;
 
 namespace Freehand.Web;
@@ -30,6 +31,8 @@ public sealed partial class SessionController
         }
 
         text = text.Length > 0 ? text : "(see the image)";
+        // Не картинка (сигнатура не PNG/JPEG/GIF/WEBP) в модель не идёт — как image_part в оригинале.
+        images = images.Where(i => SessionStore.ImageMime(i.Data) is not null).ToList();
         string original = text;
         var modelMessage = text;
         int askedCount;
@@ -51,6 +54,21 @@ public sealed partial class SessionController
                 if (mode == "queue")
                 {
                     this.deferred.Add(entry);
+                }
+                else
+                {
+                    // Steer: сообщение уходит в inbox ядра и доставляется на следующем шаге этого же хода.
+                    try
+                    {
+                        var parts = images.Select(i => AgentImage.FromBytes(i.Data)).ToList();
+                        this.agent.QueueMessage(text, parts.Count > 0 ? parts : null);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        this.waiting.Remove(entry);
+                        this.queuedTexts.Remove(text);
+                        throw new ControlException(ex.Message);
+                    }
                 }
 
                 var queuedState = this.State();
@@ -155,54 +173,130 @@ public sealed partial class SessionController
                     break;
                 }
 
-                QueueEntry? next;
-                lock (this.gate)
+                // 1) Остаток inbox ядра (steer, пришедший после последнего шага модели) — новый ход с полными данными.
+                string? nextText = null;
+                var nextImages = new List<(string Name, byte[] Data)>();
+                var nextPics = new List<string>();
+                string? nextQueueId = null;
+                QueueEntry? nextEntry = null;
+                if (this.agent.TakePending(1) is [var leftover, ..])
                 {
-                    next = this.waiting.Count > 0 ? this.waiting[0] : null;
-                    if (next is not null)
+                    nextText = leftover.Text;
+                    foreach (var picture in leftover.Images)
                     {
-                        this.waiting.RemoveAt(0);
-                        this.queuedTexts.Remove(next.Text);
-                        this.deferred.Remove(next);
+                        var bytes = picture.Data.ToArray();
+                        var mime = picture.MediaType ?? SessionStore.ImageMime(bytes) ?? "image/png";
+                        nextImages.Add((picture.Name ?? "image", bytes));
+                        nextPics.Add($"data:{mime};base64,{Convert.ToBase64String(bytes)}");
+                    }
+
+                    lock (this.gate)
+                    {
+                        nextEntry = this.waiting.FirstOrDefault(e => e.Mode == "steer" && e.Text == nextText);
+                        if (nextEntry is not null)
+                        {
+                            this.waiting.Remove(nextEntry);
+                            this.queuedTexts.Remove(nextEntry.Text);
+                        }
+                    }
+
+                    nextQueueId = nextEntry?.Id;
+                }
+                else
+                {
+                    // 2) Отложенный отдельный ход (mode=queue): начинается после конца текущего.
+                    lock (this.gate)
+                    {
+                        nextEntry = this.deferred.Count > 0 ? this.deferred[0] : null;
+                        if (nextEntry is not null)
+                        {
+                            this.deferred.RemoveAt(0);
+                            this.waiting.Remove(nextEntry);
+                            this.queuedTexts.Remove(nextEntry.Text);
+                        }
+                    }
+
+                    if (nextEntry is not null)
+                    {
+                        nextText = nextEntry.Text;
+                        nextQueueId = nextEntry.Id;
+                        foreach (var image in nextEntry.Images)
+                        {
+                            var path = Path.Combine(this.Dir, ".state", "queue", "images", image.Picture);
+                            if (!File.Exists(path))
+                            {
+                                continue;
+                            }
+
+                            var bytes = await File.ReadAllBytesAsync(path, token);
+                            var mime = SessionStore.ImageMime(bytes) ?? "image/png";
+                            nextImages.Add((image.Name, bytes));
+                            nextPics.Add($"data:{mime};base64,{Convert.ToBase64String(bytes)}");
+                        }
                     }
                 }
 
-                if (next is null)
+                if (nextText is null)
                 {
                     break;
                 }
 
-                var loaded = new List<(string Name, byte[] Data)>();
-                foreach (var image in next.Images)
-                {
-                    var path = Path.Combine(this.Dir, ".state", "queue", "images", image.Picture);
-                    if (File.Exists(path))
-                    {
-                        loaded.Add((image.Name, await File.ReadAllBytesAsync(path, token)));
-                    }
-                }
-
-                foreach (var (_, data) in loaded)
-                {
-                    SessionStore.StoreImage(Path.Combine(this.Dir, "images"), data);
-                }
-
+                var nextN = this.AskedCount();
                 SessionJournal.Append(this.Dir, WebJson.Obj(
                     ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn), ("kind", "user"),
-                    ("text", next.Text), ("queued", false), ("images", next.Images.Count)));
+                    ("text", nextText), ("queued", false), ("images", nextImages.Count)));
                 this.Emit(WebJson.Obj(
-                    ("type", "user"), ("text", next.Text), ("images", next.Images.Count),
-                    ("queue_id", next.Id), ("pictures", next.Images.Select(i => i.Picture).ToList()),
-                    ("pics", new List<string>()), ("n", this.AskedCount())));
-                text = next.Text;
-                original = next.Text;
-                currentImages = loaded;
+                    ("type", "user"), ("text", nextText), ("images", nextImages.Count),
+                    ("queue_id", nextQueueId), ("pics", nextPics), ("n", nextN)));
+                text = nextText;
+                original = nextText;
+                currentImages = nextImages;
             }
         }
         finally
         {
+            // Неотправленные сообщения (ошибка хода, отложенные ходы) возвращаются в поле ввода, не теряются.
+            var pendingCore = this.agent.TakePending();
+            var returnedTexts = new List<string>();
+            var returnedImages = new List<object?>();
             lock (this.gate)
             {
+                foreach (var entry in this.deferred)
+                {
+                    returnedTexts.Add(entry.Text);
+                    foreach (var image in entry.Images)
+                    {
+                        var path = Path.Combine(this.Dir, ".state", "queue", "images", image.Picture);
+                        if (File.Exists(path))
+                        {
+                            var bytes = File.ReadAllBytes(path);
+                            var encoded = Convert.ToBase64String(bytes);
+                            var mime = SessionStore.ImageMime(bytes) ?? "image/png";
+                            returnedImages.Add(WebJson.Obj(
+                                ("name", image.Name), ("data", encoded),
+                                ("url", $"data:{mime};base64,{encoded}")));
+                        }
+                    }
+                }
+
+                foreach (var queued in pendingCore)
+                {
+                    if (!returnedTexts.Contains(queued.Text))
+                    {
+                        returnedTexts.Add(queued.Text);
+                    }
+
+                    foreach (var picture in queued.Images)
+                    {
+                        var bytes = picture.Data.ToArray();
+                        var encoded = Convert.ToBase64String(bytes);
+                        var mime = picture.MediaType ?? SessionStore.ImageMime(bytes) ?? "image/png";
+                        returnedImages.Add(WebJson.Obj(
+                            ("name", picture.Name ?? "image"), ("data", encoded),
+                            ("url", $"data:{mime};base64,{encoded}")));
+                    }
+                }
+
                 this.busy = false;
                 this.stopping = false;
                 this.turnCancel?.Dispose();
@@ -210,6 +304,12 @@ public sealed partial class SessionController
                 this.waiting.Clear();
                 this.deferred.Clear();
                 this.queuedTexts.Clear();
+            }
+
+            if (returnedTexts.Count > 0)
+            {
+                this.Emit(WebJson.Obj(
+                    ("type", "returned"), ("texts", returnedTexts), ("images", returnedImages)));
             }
 
             SessionStore.WriteMeta(this.Dir, this.meta);
@@ -255,16 +355,21 @@ public sealed partial class SessionController
         this.Emit(WebJson.Obj(("type", "model_call"), ("turn", this.baseTurn + this.agent.Usage.Turn + 1)));
         try
         {
-            await this.agent.RunAsync(text, token);
+            var attachments = images
+                .Select(i => AgentImage.FromDataContent(new DataContent(i.Data, SessionStore.ImageMime(i.Data) ?? "image/png") { Name = i.Name }))
+                .ToList();
+            var result = await this.agent.RunTurnAsync(text, attachments, token);
+            var status = result.Status is "done" or "replied" ? "replied" : result.Status;
+            var summary = status == "replied" ? string.Empty : result.Summary;
             this.ReportChanges(commit);
             SessionJournal.Append(this.Dir, WebJson.Obj(
                 ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn),
-                ("kind", "turn_end"), ("status", "replied"), ("summary", "")));
+                ("kind", "turn_end"), ("status", status), ("summary", summary)));
             this.SaveUsage("idle");
             var elapsed = Math.Round(WebJson.Now() - started, 1);
             this.Emit(WebJson.Obj(
-                ("type", "turn_end"), ("status", "replied"), ("summary", ""), ("elapsed_s", elapsed)));
-            return true;
+                ("type", "turn_end"), ("status", status), ("summary", summary), ("elapsed_s", elapsed)));
+            return status == "replied";
         }
         catch (OperationCanceledException)
         {
@@ -274,12 +379,21 @@ public sealed partial class SessionController
             SessionJournal.Append(this.Dir, WebJson.Obj(
                 ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn),
                 ("kind", "turn_end"), ("status", "interrupted"), ("summary", "")));
+            var pendingCore = this.agent.TakePending();
             List<string> dropped;
             List<string> giveBack;
             var returnedImages = new List<object?>();
             lock (this.gate)
             {
                 dropped = this.waiting.Select(e => e.Text).ToList();
+                foreach (var queued in pendingCore)
+                {
+                    if (!dropped.Contains(queued.Text))
+                    {
+                        dropped.Add(queued.Text);
+                    }
+                }
+
                 giveBack = this.queuedTexts.ToList();
                 foreach (var entry in this.waiting)
                 {
@@ -431,6 +545,37 @@ public sealed partial class SessionController
                     ("ts", WebJson.Now()), ("kind", "transcript_edit"), ("when", "during"),
                     ("items_before", edited.MessagesBefore), ("items_after", edited.MessagesAfter)));
                 break;
+            case QueuedMessageDeliveredEvent delivered:
+                // Ядро доставило сообщение в текущем ходу (на следующем шаге модели): журнал ведёт Web,
+                // поэтому запись, картинки и событие для страницы — здесь.
+                QueueEntry? deliveredEntry = null;
+                var deliveredPictures = new List<string>();
+                lock (this.gate)
+                {
+                    deliveredEntry = this.waiting.FirstOrDefault(e => e.Mode == "steer" && e.Text == delivered.Text);
+                    if (deliveredEntry is not null)
+                    {
+                        this.waiting.Remove(deliveredEntry);
+                        this.queuedTexts.Remove(deliveredEntry.Text);
+                        foreach (var image in deliveredEntry.Images)
+                        {
+                            var path = Path.Combine(this.Dir, ".state", "queue", "images", image.Picture);
+                            if (File.Exists(path))
+                            {
+                                deliveredPictures.Add(SessionStore.StoreImage(
+                                    Path.Combine(this.Dir, "images"), File.ReadAllBytes(path)));
+                            }
+                        }
+                    }
+                }
+
+                SessionJournal.Append(this.Dir, WebJson.Obj(
+                    ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn), ("kind", "user"),
+                    ("text", delivered.Text), ("queued", true), ("images", delivered.ImageCount)));
+                this.Emit(WebJson.Obj(
+                    ("type", "user"), ("text", delivered.Text), ("queued", true),
+                    ("queue_id", deliveredEntry?.Id), ("images", delivered.ImageCount), ("pictures", deliveredPictures)));
+                break;
             case MeterEvent:
                 this.SaveUsage("running");
                 break;
@@ -520,15 +665,21 @@ public sealed partial class SessionController
                 }
             }
 
-            if (entry is null || !this.queuedTexts.Contains(text))
+            // Steer-сообщение лежит в inbox ядра: забрать его можно, только пока модель не прочитала.
+            if (!this.queuedTexts.Contains(text) || !this.agent.Unqueue(text))
             {
                 throw new ControlException("The model has read it already.");
             }
 
-            this.waiting.Remove(entry);
-            this.queuedTexts.Remove(text);
+            var removedSteer = entry ?? this.waiting.LastOrDefault(e => e.Mode == "steer" && e.Text == text);
+            if (removedSteer is not null)
+            {
+                this.waiting.Remove(removedSteer);
+                this.queuedTexts.Remove(text);
+            }
+
             payload = WebJson.Obj(
-                ("type", "unqueued"), ("text", text), ("queue_id", entry.Id), ("state", this.State()));
+                ("type", "unqueued"), ("text", text), ("queue_id", removedSteer?.Id), ("state", this.State()));
             this.Emit(payload);
         }
     }

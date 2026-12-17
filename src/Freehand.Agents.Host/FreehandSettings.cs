@@ -301,7 +301,9 @@ public sealed record ModelSelection(
         ReasoningOptions? reasoningOverride = null,
         MemorySettings? memory = null,
         RuntimeSettings? runtime = null,
-        bool interactive = false) => new()
+        bool interactive = false,
+        Func<string, string?>? preBashHook = null,
+        Action<string, int, double>? postBashHook = null) => new()
     {
         SessionDirectory = sessionDirectory,
         GlobalMemoryPath = memory is { Enabled: true } ? memory.GlobalPath : null,
@@ -325,6 +327,8 @@ public sealed record ModelSelection(
         },
         AdditionalTools = additionalTools,
         AdditionalSystemPrompt = additionalSystemPrompt,
+        PreBashHook = preBashHook,
+        PostBashHook = postBashHook,
     };
 
     /// <summary>Настройки <see cref="FreehandHarnessAgent"/> (<c>Microsoft.Agents.AI.Harness</c> + <c>Hyperlight</c> + <c>Mcp</c>).</summary>

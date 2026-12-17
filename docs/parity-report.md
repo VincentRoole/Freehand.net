@@ -40,7 +40,7 @@
 
 | Область | Совпадает | Отличается намеренно | Ещё уступает | Не применимо |
 |---|---|---|---|---|
-| Ядро: промпт, средство `bash`, цикл | промпт, схема и описание `bash` (длинное описание сохранено), статус команды, обрезка с путём к полному выводу, заметки harness, пустые ответы, обрезанный ответ, отмена, лимиты, `<context>` | `pwsh` на Windows без Git Bash, `context.json` вместо `transcript.json`, `IChatClient` без потокового ядра, `$type: data` для картинок, заметки одним user-сообщением | окружение оболочки без фильтра; картинки пользователя в ядро не передаются; `FREEHAND_SESSION` не задаётся; `Interactive`-режим Host не включает `INTERACTIVE_NOTE`/прогресс | `accounts`/`gateway` как в оригинале (частично в Web) |
+| Ядро: промпт, средство `bash`, цикл | промпт, схема и описание `bash` (длинное описание сохранено), статус команды, обрезка с путём к полному выводу, заметки harness, пустые ответы, обрезанный ответ, отмена, лимиты, `<context>`, картинки пользователя (`AgentImage`, `RunAsync/RunTurnAsync(text, images)`, `QueueMessage(text, images)`, заморозка в `image-blobs`) | `pwsh` на Windows без Git Bash, `context.json` вместо `transcript.json`, `IChatClient` без потокового ядра, `$type: data` для картинок, заметки одним user-сообщением | окружение оболочки без фильтра; `FREEHAND_SESSION` не задаётся; `Interactive`-режим Host не включает `INTERACTIVE_NOTE`/прогресс; Host не перекодирует большие картинки (только бюджет) | `accounts`/`gateway` как в оригинале (частично в Web) |
 | Откат, пары, сжатие | `last_good`, откат при 400/422, ремонт пар, сжатие по порогу/краю/переполнению, архив `compaction-*.json`, `context_full` | формат `context.last_good.json` — сериализация `ChatMessage` | — | — |
 | Повторы и ошибки | 5xx/408/409/429 с экспонентой, `Retry-After`, отказ локального адреса после 3 попыток, коды без повтора, понятные тексты ошибок | счётчики `request_max_retries`/`stream_max_retries` в `AgentOptions` | нет `retry_budget_s`, `unbounded_connection_retries`, `stream_idle_timeout_ms`, `cache_keepalive_s/max` | — |
 | Счётчик и стоимость | строка счётчика, `meta.json` (ход, токены, стоимость, `t0`), встроенная таблица цен, длинный тариф, запись в кэш | формат meta-файла, `cost_known` шлюза не берётся | — | — |
@@ -79,11 +79,11 @@
 | Стоимость: встроенная таблица `PRICING`, `pricing_per_token`, длинный тариф, запись в кэш, `cost_usd` шлюза | `ModelPricingTable.cs` + `AccountUsage`: обычный/кэш/запись/выход, длинный тариф (`LongContextAbove`), `cost_usd` из ответа шлюза не берётся | совпадает / малая уступка |
 | Счётчик и `.state/meta.json` (ход, токены, стоимость, `t0`) | строка `MeterLine()` и `<сессия>/meta.json` (путь отличается: не `.state/`); переживает перезапуск (`LoadMeta`/`SaveMeta`), `status_line` всегда включён | совпадает (путь отличается) |
 | `<context>`: окружение, личный `~/.freehand/AGENTS.md`, проектные `AGENTS.md`/`CLAUDE.md` до корня git в доверенной папке, список скиллов | `ProjectContext.cs` (`BuildContextBlock`, `Trust`, `SetTrust`, `ProjectFiles`), `Agent` вставляет блок при `IncludeContextBlock` и `ProjectInstructions`; CLI спрашивает доверие в интерактиве | совпадает |
-| Картинки пользователя (`submit(text, images)`), восстановление при отказе API | ядро принимает только текст; картинки в веб-интерфейсе уходят отдельным путём `SessionStore`/`SessionContext` (см. Web); в `FreehandAgent` картинки из сообщений отбрасываются | **ещё уступает** (ядро) |
+| Картинки пользователя (`submit(text, images)`), восстановление при отказе API | `AgentImage` + `RunAsync/RunTurnAsync(text, images)` и `QueueMessage(text, images)`; `FreehandAgent` передаёт `DataContent` из сообщений в ядро, Web — картинки в `RunTurnAsync`; заморозка в `<сессия>/image-blobs/<sha256>` | **совпадает** (кроме автоматического удаления картинок, отвергнутых API) |
 | Заметки harness отдельными сообщениями, роли developer/system | все заметки и счётчик — user-сообщение | отличается намеренно (`IChatClient`) |
 | Межпроцессная блокировка `flock`, подхват чужого `sync` | только флаг `Running` в сессии `FreehandAgent` | **ещё уступает** (низкая) |
 | Память `MEMORY.md` | `Agent` читает глобальный и проектный файлы случайно размеченным блоком, лимит `MemoryMaxChars` (20 000), ссылки не читаются; `FreehandPaths` | совпадает |
-| Хуки `on_session_start`/`pre_bash`/`post_bash`/`post_turn` из `~/.freehand/config.json`, запрет команды ненулевым кодом | `UserHooks.cs` + `FreehandHooks` (AGENT-HOOKS-0.1), Host подключает оба режима; `pre_bash`-запрет из пользовательских хуков реализован в Host | совпадает |
+| Хуки `on_session_start`/`pre_bash`/`post_bash`/`post_turn` из `~/.freehand/config.json`, запрет команды ненулевым кодом | `Freehand.Core/UserHooks.cs` + `FreehandHooks` (AGENT-HOOKS-0.1); `pre_bash` подключён к `AgentOptions.PreBashHook` в `-p`, TUI и Web (работает в обоих режимах AGENT-HOOKS, причина уходит модели, строка — в журнал и ленту), `post_bash` не вызывается для заблокированной команды | совпадает |
 | Прогресс-инструкции в интерактиве по умолчанию | `AgentOptions.ProgressUpdates ?? Interactive`; CLI ставит `Interactive = prompt is null`; Host/Web `Interactive` не выставляют — в TUI прогресс-заметок нет | **ещё уступает** (Host) |
 
 ### 2. Провайдеры (`Freehand.OpenAI`, `Freehand.Anthropic`)
@@ -115,8 +115,12 @@
 (Freehand, Codex, Claude Code, `--by-model`), `/git`, `/commit`, `/push` (план и подтверждение), `/pull`
 (`--ff-only`), `/branch`, `/worktree`, `/merge-back`, `/connections`, `/suggest`; пользовательские команды
 `/init`, `/review`, `~/.freehand/commands/*.md`, `@файл`, `!команда`, `!!команда`; вложения и картинки
-(`Attachments.cs`, `ClipboardImage.cs`, `Inputs.cs`); снимки `Snapshots.cs`; хуки пользователя `UserHooks.cs` и
-AGENT-HOOKS (`HookStubs.cs`); MCP (`McpManager`, `McpTrust`); голос (`Freehand.Voice`); журнал Serilog с маской
+(`Attachments.cs`, `ClipboardImage.cs`, `Inputs.cs`): `Ctrl+V` ставит `[Image #n]`, пути картинок и вставленные
+картинки уходят в модель многочастным сообщением ядра; во время хода `Enter` ставит сообщение в очередь ядра
+(следующий шаг того же хода, `Agent.QueueMessage`/`FreehandAgent.QueueMessage`), `↑` на пустом вводе возвращает
+последнее из очереди, сообщения с картинками возвращаются в ввод до конца хода, `Esc`/`Ctrl+C` останавливают ход;
+`!команда` во время хода — в очередь, между ходами — `AddUserContext`; снимки `Snapshots.cs`; хуки пользователя
+`UserHooks.cs` и AGENT-HOOKS (`HookStubs.cs`); MCP (`McpManager`, `McpTrust`); голос (`Freehand.Voice`); журнал Serilog с маской
 секретов (`Journal.cs`); `--harness`, `--hyperlight`, `--mcp-skills`, `--auto-approve`, `--no-hooks`, `--plain`,
 `--no-mcp`, `--trust-project-mcp`.
 
@@ -139,7 +143,12 @@ AGENT-HOOKS (`HookStubs.cs`); MCP (`McpManager`, `McpTrust`); голос (`Freeh
 иконки моделей, файлы/PDF/картинки/CSV, Git-панель (status, diff, stage/unstage/discard, commit, push с `expect`,
 pull, fetch, ветки, worktree, stash, remote, PR), экспорт HTML/Markdown, `scripts`/`skills`/`advanced`/`health`,
 `branch`, `flag`, `title`, очередь/steer/unqueue, `interrupt`, `file-action` (открыть в редакторе/папке),
-`save-as`/`promote`, `workbench-ui` (JSON-файл).
+`save-as`/`promote`, `workbench-ui` (JSON-файл). Картинки сообщения (`images`/`pictures`) уходят в ядро
+(`RunTurnAsync(text, images)`), `mode=steer` во время хода кладётся в inbox ядра (`Agent.QueueMessage`) и
+доставляется на следующем шаге того же хода (событие `user` с `queued=true` и журнал), `mode=queue` — отдельным
+ходом после; `unqueue` забирает steer из inbox, пока модель его не прочитала; `!command` с `share` — контекст без
+хода (`AddUserContext`) между ходами или очередь ядра во время хода; `pre_bash` из `~/.freehand/config.json`
+подключён к `AgentOptions.PreBashHook`.
 
 **Ещё уступает** (видно в интерфейсе):
 - встроенный терминал: `/api/workbench/terminal` отвечает «Integrated terminals are not available…» (на Windows —

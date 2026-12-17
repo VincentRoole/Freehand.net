@@ -353,6 +353,11 @@ public sealed class WebServerTests
         Assert.Equal("started", sent.Value["result"]?.GetValue<string>());
         await WaitForAsync(async () => (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]?["busy"]?.GetValue<bool>() == false);
 
+        // Картинка ушла в модель вместе с текстом (многочастное сообщение ядра), а не только в историю.
+        var modelUser = fake.Requests[0].Messages.Last(m => m.Role == ChatRole.User);
+        var attachedImage = Assert.Single(modelUser.Contents.OfType<DataContent>());
+        Assert.Equal(png, attachedImage.Data.ToArray());
+
         var loaded = await host.GetJsonAsync($"/api/sessions/{id}");
         var ticket = loaded["asset_ticket"]!.GetValue<string>();
         var userEvent = loaded["history"]!.AsArray().First(e => e?["type"]?.GetValue<string>() == "user");
@@ -468,6 +473,169 @@ public sealed class WebServerTests
         Assert.Equal(HttpStatusCode.NotFound, (await host.SendAsync(HttpMethod.Get, "/api/sessions/nope", null)).StatusCode);
         var missingSession = await host.SendAsync(HttpMethod.Get, "/api/sessions/nope", null);
         Assert.Equal("No such session.", JsonNode.Parse(await missingSession.Content.ReadAsStringAsync())?["error"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Busy_Steer_IsInjectedInsideSameTurn_And_UnqueueWithdrawsIt()
+    {
+        var fake = new FakeChatClient();
+        using var release = new ManualResetEventSlim(false);
+        var shell = Freehand.Core.Shell.Detect().Name;
+        fake.Script.Enqueue(_ =>
+        {
+            Assert.True(release.Wait(TimeSpan.FromSeconds(15)));
+            return FakeChatClient.Call(shell, "echo first");
+        });
+        fake.Script.Enqueue(messages => messages.Any(m => m.Role == ChatRole.User && m.Text == "третье")
+            ? FakeChatClient.Reply("готово")
+            : FakeChatClient.Reply("steer не дошёл"));
+        await using var host = await WebTestHost.StartAsync(chat: fake);
+        var id = await host.CreateTrustedSessionAsync();
+
+        var first = await host.PostJsonAsync($"/api/sessions/{id}/message", new JsonObject { ["text"] = "первое" });
+        Assert.Equal("started", first.Value["result"]?.GetValue<string>());
+        await WaitForAsync(async () => fake.Requests.Count == 1);
+
+        var second = await host.PostJsonAsync($"/api/sessions/{id}/message", new JsonObject { ["text"] = "второе", ["mode"] = "steer" });
+        Assert.Equal("queued", second.Value["result"]?.GetValue<string>());
+        var waiting = (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]!["queued_messages"]!.AsArray();
+        Assert.Single(waiting);
+        Assert.Equal("steer", waiting[0]!["mode"]!.GetValue<string>());
+        var secondId = waiting[0]!["id"]!.GetValue<string>();
+
+        var third = await host.PostJsonAsync($"/api/sessions/{id}/message", new JsonObject { ["text"] = "третье", ["mode"] = "steer" });
+        Assert.Equal("queued", third.Value["result"]?.GetValue<string>());
+        var thirdId = (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]!["queued_messages"]!.AsArray()[^1]!["id"]!.GetValue<string>();
+
+        // Второе сообщение модель ещё не прочитала — его можно забрать, третье остаётся в inbox ядра.
+        var unqueued = await host.PostJsonAsync($"/api/sessions/{id}/unqueue", new JsonObject { ["text"] = "второе", ["queue_id"] = secondId });
+        Assert.Equal(HttpStatusCode.OK, unqueued.StatusCode);
+        var left = unqueued.Value["state"]!["queued_messages"]!.AsArray();
+        Assert.Single(left);
+        Assert.Equal(thirdId, left[0]!["id"]!.GetValue<string>());
+
+        release.Set();
+        await WaitForAsync(async () => (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]?["busy"]?.GetValue<bool>() == false);
+
+        Assert.Equal(2, fake.Requests.Count);
+        var secondRequest = fake.Requests[1].Messages;
+        Assert.Contains(secondRequest, m => m.Role == ChatRole.User && m.Text == "третье");
+        Assert.DoesNotContain(secondRequest, m => m.Role == ChatRole.User && m.Text == "второе");
+        var context = File.ReadAllText(Path.Combine(host.Home, "sessions", id, "context.json"));
+        Assert.Contains("третье", context, StringComparison.Ordinal);
+        Assert.DoesNotContain("второе", context, StringComparison.Ordinal);
+        var after = await host.GetJsonAsync($"/api/sessions/{id}");
+        Assert.Empty(after["state"]!["queued_messages"]!.AsArray());
+        Assert.Contains(after["history"]!.AsArray(), e => e?["type"]?.GetValue<string>() == "user"
+                                                        && e?["queued"]?.GetValue<bool>() == true
+                                                        && e?["text"]?.GetValue<string>() == "третье");
+        var turnEnds = after["history"]!.AsArray().Where(e => e?["type"]?.GetValue<string>() == "turn_end").ToList();
+        Assert.Single(turnEnds);
+        Assert.Equal("replied", turnEnds[0]!["status"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Busy_QueueMode_StartsNewTurnAfterCurrentOne()
+    {
+        var fake = new FakeChatClient();
+        using var release = new ManualResetEventSlim(false);
+        fake.Script.Enqueue(_ =>
+        {
+            Assert.True(release.Wait(TimeSpan.FromSeconds(15)));
+            return FakeChatClient.Reply("первый");
+        });
+        fake.Script.Enqueue(messages => messages.Any(m => m.Role == ChatRole.User && m.Text == "отложенное")
+            ? FakeChatClient.Reply("второй")
+            : FakeChatClient.Reply("нет"));
+        await using var host = await WebTestHost.StartAsync(chat: fake);
+        var id = await host.CreateTrustedSessionAsync();
+
+        var first = await host.PostJsonAsync($"/api/sessions/{id}/message", new JsonObject { ["text"] = "первое" });
+        Assert.Equal("started", first.Value["result"]?.GetValue<string>());
+        await WaitForAsync(async () => fake.Requests.Count == 1);
+        var queued = await host.PostJsonAsync($"/api/sessions/{id}/message", new JsonObject { ["text"] = "отложенное", ["mode"] = "queue" });
+        Assert.Equal("queued", queued.Value["result"]?.GetValue<string>());
+        release.Set();
+        await WaitForAsync(async () => (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]?["busy"]?.GetValue<bool>() == false);
+
+        Assert.Equal(2, fake.Requests.Count);
+        Assert.DoesNotContain(fake.Requests[0].Messages, m => m.Role == ChatRole.User && m.Text == "отложенное");
+        Assert.Contains(fake.Requests[1].Messages, m => m.Role == ChatRole.User && m.Text == "отложенное");
+    }
+
+    [Fact]
+    public async Task Shell_Share_WhenIdle_UsesAddUserContext_WithoutModelTurn()
+    {
+        var fake = new FakeChatClient();
+        fake.Script.Enqueue(_ => FakeChatClient.Reply("ок"));
+        await using var host = await WebTestHost.StartAsync(chat: fake);
+        var id = await host.CreateTrustedSessionAsync();
+
+        var shell = await host.PostJsonAsync($"/api/sessions/{id}/shell", new JsonObject { ["command"] = "echo shared-idle", ["share"] = true });
+        Assert.Equal(HttpStatusCode.OK, shell.StatusCode);
+        Assert.True(shell.Value["shared"]!.GetValue<bool>());
+        Assert.Empty(fake.Requests);
+
+        var dir = Path.Combine(host.Home, "sessions", id);
+        Assert.True(File.Exists(Path.Combine(dir, "context.json")));
+        var context = File.ReadAllText(Path.Combine(dir, "context.json"));
+        Assert.Contains("I ran this command myself:", context, StringComparison.Ordinal);
+        Assert.Contains("echo shared-idle", context, StringComparison.Ordinal);
+        var journal = File.ReadAllLines(Path.Combine(dir, "log", "journal.jsonl"))
+            .Select(line => (JsonObject)JsonNode.Parse(line)!).ToList();
+        var sharedEntry = Assert.Single(journal, e => e["kind"]?.GetValue<string>() == "user");
+        Assert.True(sharedEntry["context_only"]?.GetValue<bool>() == true);
+
+        var sent = await host.PostJsonAsync($"/api/sessions/{id}/message", new JsonObject { ["text"] = "дальше" });
+        Assert.Equal("started", sent.Value["result"]?.GetValue<string>());
+        await WaitForAsync(async () => (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]?["busy"]?.GetValue<bool>() == false);
+        Assert.Contains(fake.Requests[0].Messages, m =>
+            m.Role == ChatRole.User && m.Text.Contains("echo shared-idle", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PreBashHook_BlocksShellCommand_InWeb_AndReturnsReasonToModel()
+    {
+        var fake = new FakeChatClient();
+        await using var host = await WebTestHost.StartAsync(chat: fake);
+        var hooksFolder = Directory.CreateDirectory(Path.Combine(host.Root, "hooks")).FullName;
+        string script;
+        if (OperatingSystem.IsWindows())
+        {
+            script = Path.Combine(hooksFolder, "block.cmd");
+            File.WriteAllText(script, "@echo off\r\necho forbidden by test 1>&2\r\nexit /b 1\r\n");
+        }
+        else
+        {
+            script = Path.Combine(hooksFolder, "block.sh");
+            File.WriteAllText(script, "#!/bin/sh\necho forbidden by test >&2\nexit 1\n");
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        File.WriteAllText(Path.Combine(host.Home, "config.json"), new JsonObject
+        {
+            ["hooks"] = new JsonObject
+            {
+                ["pre_bash"] = new JsonArray(new JsonObject { ["command"] = script, ["timeout_s"] = 10 }),
+            },
+        }.ToJsonString());
+
+        var shell = Freehand.Core.Shell.Detect().Name;
+        fake.Script.Enqueue(_ => FakeChatClient.Call(shell, "echo ran > marker.txt"));
+        fake.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        var id = await host.CreateTrustedSessionAsync();
+
+        var sent = await host.PostJsonAsync($"/api/sessions/{id}/message", new JsonObject { ["text"] = "скажи" });
+        Assert.Equal("started", sent.Value["result"]?.GetValue<string>());
+        await WaitForAsync(async () => (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]?["busy"]?.GetValue<bool>() == false);
+
+        Assert.False(File.Exists(Path.Combine(host.Project, "marker.txt")));
+        var toolResult = fake.Requests[1].Messages.SelectMany(m => m.Contents)
+            .OfType<FunctionResultContent>().Single().Result?.ToString();
+        Assert.Contains($"{shell}: blocked by hook: forbidden by test", toolResult);
+        var after = await host.GetJsonAsync($"/api/sessions/{id}");
+        var turnEnd = after["history"]!.AsArray().Last(e => e?["type"]?.GetValue<string>() == "turn_end");
+        Assert.Equal("replied", turnEnd!["status"]?.GetValue<string>());
     }
 
     private static async Task<JsonObject> ReadEventAsync(StreamReader reader, TimeSpan timeout)

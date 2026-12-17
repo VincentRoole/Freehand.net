@@ -130,9 +130,11 @@ internal class Program
           --hyperlight-module   путь к .wasm/.aot модулю для --hyperlight-backend wasm
           --mcp-skills          загружать удалённые скиллы (SEP-2640) с подключённых MCP-серверов в режиме --harness
           --auto-approve        автоматически одобрять вызовы инструментов в режиме --harness
-          --no-hooks            без хуков AGENT-HOOKS-0.1 (Freehand:Hooks:Enabled); заглушки по умолчанию
-                                пишут в журнал строку «⚑ hook <точка>» и ничего не блокируют; вердикты
-                                применяются только с Freehand:Hooks:Enforce = true
+          --no-hooks            без хуков AGENT-HOOKS-0.1 и пользовательских хуков (Freehand:Hooks:Enabled);
+                                заглушки по умолчанию пишут в журнал строку «⚑ hook <точка>» и ничего не блокируют;
+                                вердикты AGENT-HOOKS применяются только с Freehand:Hooks:Enforce = true.
+                                Пользовательский pre_bash из ~/.freehand/config.json запрещает команду до её
+                                выполнения в ядре и передаёт причину модели в обоих режимах
       -h, --help                эта справка
 
     Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (имя подключения), Model и
@@ -531,9 +533,22 @@ internal class Program
         // Заглушки хуков пишут в журнал; в полноэкранном режиме журнал идёт только в файл, и строка показывается в ленте.
         // Хуки пользователя (pre_bash и др.) читаются только из личного ~/.freehand/config.json, не из репозитория.
         OpenCodeConsole? tui = null;
+        Action<string>? showHook = useTui ? line => tui?.ShowHook(line) : null;
         var userHooks = UserHooks.Load(home);
         var hooks = await HookStubs.CreateAsync(
-            settings, journal, useTui ? line => tui?.ShowHook(line) : null, userHooks, workingDirectory);
+            settings, journal, showHook, userHooks, workingDirectory);
+
+        // pre_bash из config.json подключается к ядру (AgentOptions.PreBashHook): запрет срабатывает до выполнения
+        // команды в -p, TUI и Web; пользовательские хуки — отдельный механизм и работают в обоих режимах AGENT-HOOKS.
+        Func<string, Func<string, string?>?>? preBashFor = userHooks is null
+            ? null
+            : directory => CoreIntegration.PreBashHook(
+                userHooks,
+                Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)),
+                workingDirectory,
+                settings.Hooks.Enabled,
+                journal,
+                showHook);
 
         FreehandHarnessAgent? harnessAgent = null;
         AIAgent agent;
@@ -560,7 +575,8 @@ internal class Program
                 Path.Combine(home, "sessions"),
                 directory => selection.CreateAgentOptions(
                     directory, workingDirectory, commandTimeout, BuildAdditionalTools(), combinedSystemPrompt,
-                    memory: settings.Memory, runtime: runtime, interactive: useTui),
+                    memory: settings.Memory, runtime: runtime, interactive: useTui,
+                    preBashHook: preBashFor?.Invoke(directory)),
                 hooks);
         }
 
@@ -656,7 +672,8 @@ internal class Program
                 combinedSystemPrompt,
                 voiceSession,
                 afterTask,
-                runtime);
+                runtime,
+                preBashFor: preBashFor);
             Console.CancelKeyPress += (_, e) =>
             {
                 e.Cancel = tui.CancelCurrent();

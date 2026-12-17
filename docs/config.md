@@ -120,7 +120,7 @@ OpenAI Chat Completions; вопрос о доверии к папке задаё
 | `bash_timeout_s` | 1..86400 | таймаут команды по умолчанию в Web-сессии |
 | `context_window` | целое | окно контекста; для новой сессии берётся из `ModelData.ContextWindow` (кэш `models.json` → встроенный каталог → таблица) |
 | `max_output_tokens` | целое | сохраняется; в Web-сессию как лимит ответа не передаётся |
-| `request_extra`, `service_tier`, `model_options`, `gateway`, `compaction`, `shell_environment_policy`, `retry_budget_s`, `request_max_retries`, `stream_max_retries`, `unbounded_connection_retries`, `stream_idle_timeout_ms`, `image_max_bytes` | — | принимаются и сохраняются `Advanced`; Web-сессия применяет из них `image_max_bytes` (показ и проверка картинок) и `reasoning_effort`/`context_window`/`bash_timeout_s`; `compaction` в `AgentOptions` Web-контроллера не передаётся; `gateway.api_base` используется при построении адреса |
+| `request_extra`, `service_tier`, `model_options`, `gateway`, `compaction`, `shell_environment_policy`, `retry_budget_s`, `request_max_retries`, `stream_max_retries`, `unbounded_connection_retries`, `stream_idle_timeout_ms`, `image_max_bytes` | — | принимаются и сохраняются `Advanced`; Web-сессия применяет из них `image_max_bytes` (показ, проверка и бюджет картинок, уходящих в модель) и `reasoning_effort`/`context_window`/`bash_timeout_s`; `compaction` в `AgentOptions` Web-контроллера не передаётся; `gateway.api_base` используется при построении адреса |
 | `progress_updates`, `next_question` | bool | сохраняются настройками; в Web подсказка `/suggestion` отвечает `disabled` |
 | `project_instructions` | bool | разрешает проектные `AGENTS.md`/`CLAUDE.md` и проектную память в сессии (ставится по доверию к папке) |
 | `connections`, `active_connection` | объект, строка | именованные подключения (`name`, `config`, `models`) и активное; `connection`/`connection-models` в workbench |
@@ -130,7 +130,7 @@ OpenAI Chat Completions; вопрос о доверии к папке задаё
 | `project_scripts` | `{ "<папка>": [{ "name", "command", "setup" }] }` | проектные скрипты (до 30, команда одной строкой до 4000) |
 | `mcp_servers` | `{ "<имя>": { "command", "args", "env" } \| { "url", "headers" } }` | MCP-серверы пользователя Web |
 | `projects` | `{ "<ключ>": "trusted" \| "untrusted" }` | доверие к папкам (`ProjectContext.Trust`/`SessionStore.Trust`); ключ — корень git или папка |
-| `hooks` | `{ "on_session_start"|"pre_bash"|"post_bash"|"post_turn": "команда" \| { "command", "timeout_s" } \| [...] }` | пользовательские хуки Host (`UserHooks.cs`, только личный `~/.freehand/config.json`), таймаут 1..120 с (по умолчанию 15), ненулевой код `pre_bash` запрещает команду |
+| `hooks` | `{ "on_session_start"|"pre_bash"|"post_bash"|"post_turn": "команда" \| { "command", "timeout_s" } \| [...] }` | пользовательские хуки Host и Web (`Freehand.Core/UserHooks.cs`, только личный `~/.freehand/config.json`), таймаут 1..120 с (по умолчанию 15), ненулевой код `pre_bash` запрещает команду до её выполнения |
 
 Ключи `compaction` (`enabled`, `threshold_tokens`, `reserve_tokens`, `keep_recent_tokens`), `request_max_retries`,
 `stream_max_retries`, `retry_budget_s`, `unbounded_connection_retries`, `stream_idle_timeout_ms`,
@@ -206,8 +206,14 @@ freehand-agents kv del notes/plan --scope global
   `agent_shutdown`); по умолчанию наблюдение (`Enforce=false`) и заглушки, пишущие `⚑ hook <точка>` в журнал
   (`HookStubs.cs`).
 - **Пользовательские хуки** `~/.freehand/config.json` → `hooks` (`on_session_start`, `pre_bash`, `post_bash`,
-  `post_turn`): команды оболочки, выполняются от пользователя; ненулевой код `pre_bash` запрещает команду и
-  передаёт причину модели (`UserHooks.cs`, `--no-hooks` их тоже отключает).
+  `post_turn`): команды оболочки, выполняются от пользователя (`Freehand.Core/UserHooks.cs`). `pre_bash`
+  подключается к `AgentOptions.PreBashHook` ядра в `-p`, TUI и Web (`CoreIntegration.PreBashHook` в Host,
+  `UserHooks.PreBashHook` в Web) и срабатывает до выполнения команды: ненулевой код (или таймаут/сбой запуска)
+  запрещает команду, причина (`stderr`, иначе `stdout`, до 1000 символов; иначе `hook exited with status N` или
+  `hook timed out after Ns`) уходит модели как `bash: blocked by hook: …`, строка запрета — в журнал и ленту TUI.
+  `post_bash` для невыполненной команды не вызывается. Пользовательские хуки — отдельный механизм, как в
+  оригинале: работают в обоих режимах AGENT-HOOKS (`Enforce=false` их не отключает); `--no-hooks` /
+  `Freehand:Hooks:Enabled=false` отключает и их.
 
 ## Harbor
 

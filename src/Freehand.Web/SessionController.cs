@@ -91,6 +91,10 @@ public sealed partial class SessionController
         var contextWindow = this.config["context_window"] is JsonValue cw && cw.TryGetValue<int>(out var window) ? window : (int?)null;
         var timeout = WebJson.GetInt(this.config, "bash_timeout_s", 120);
         var reasoning = ModelData.Reasoning(WebJson.GetString(this.config, "reasoning_effort", "high"));
+        var imageMax = this.config["image_max_bytes"] is JsonValue iv && iv.TryGetValue<int>(out var configuredImage)
+            ? Math.Min(configuredImage, SessionStore.ImageOutputMax)
+            : SessionStore.ImageOutputMax;
+        var userHooks = UserHooks.Load(this.hub.Home);
         var options = new AgentOptions
         {
             SessionDirectory = this.Dir,
@@ -103,6 +107,9 @@ public sealed partial class SessionController
                 ? FreehandPaths.ProjectMemory(this.Cwd)
                 : null,
             ToolOutputMaxChars = 40_000,
+            ImageMaxBytes = imageMax > 0 ? imageMax : SessionStore.ImageOutputMax,
+            // pre_bash из ~/.freehand/config.json: запрет до выполнения команды, причина — модели (как в оригинале).
+            PreBashHook = userHooks?.PreBashHook(this.Id, this.Cwd),
         };
         var created = new Agent(new LazyChatClient(() => this.hub.ResolveChatClient(this.Cwd, this.config)), options);
         created.Event += this.OnAgentEvent;

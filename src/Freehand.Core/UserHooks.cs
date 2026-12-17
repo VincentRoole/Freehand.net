@@ -4,9 +4,8 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Freehand.Core;
 
-namespace Freehand.Agents.Host;
+namespace Freehand.Core;
 
 /// <summary>Один настроенный хук: команда оболочки и её таймаут в секундах.</summary>
 /// <param name="Command">Команда, как она задана в конфигурации.</param>
@@ -178,6 +177,52 @@ public sealed class UserHooks
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Запускает хуки <c>pre_bash</c> для команды оболочки модели (порт <c>hooks.py: pre_bash</c>): причина запрета
+    /// или <see langword="null"/>, если команда разрешена.
+    /// </summary>
+    /// <param name="session">Имя каталога сессии (поле <c>session</c> события).</param>
+    /// <param name="workingDirectory">Рабочий каталог (поле <c>cwd</c> и каталог запуска хука).</param>
+    /// <param name="command">Команда, которую собирается выполнить модель.</param>
+    public string? RunPreBash(string session, string workingDirectory, string command) =>
+        this.RunBlocking(
+            PreBash,
+            new JsonObject
+            {
+                ["session"] = session,
+                ["cwd"] = workingDirectory,
+                ["command"] = command,
+            },
+            workingDirectory);
+
+    /// <summary>
+    /// Готовый обработчик <see cref="AgentOptions.PreBashHook"/> для <c>pre_bash</c> из конфигурации: вызывается
+    /// перед каждой командой оболочки модели; ненулевой код хука возвращает причину запрета и вызывает
+    /// <paramref name="blocked"/>. Без настроенных <c>pre_bash</c> — <see langword="null"/>.
+    /// </summary>
+    /// <param name="session">Имя каталога сессии.</param>
+    /// <param name="workingDirectory">Рабочий каталог.</param>
+    /// <param name="blocked">Куда сообщить причину запрета (для журнала и ленты).</param>
+    public Func<string, string?>? PreBashHook(string session, string workingDirectory, Action<string>? blocked = null)
+    {
+        if (this.Specs(PreBash).Count == 0)
+        {
+            return null;
+        }
+
+        return command =>
+        {
+            var reason = this.RunPreBash(session, workingDirectory, command);
+            if (string.IsNullOrEmpty(reason))
+            {
+                return null;
+            }
+
+            blocked?.Invoke(reason);
+            return reason;
+        };
     }
 
     /// <summary>Запускает наблюдательные хуки события; результат и сбои не влияют на ход.</summary>
