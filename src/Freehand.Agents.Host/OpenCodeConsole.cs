@@ -21,22 +21,24 @@ namespace Freehand.Agents.Host;
 public sealed partial class OpenCodeConsole
 {
     private const string Reset = "\x1b[0m";
-    private const string Dim = "\x1b[90m";
-    private const string ItalicDim = "\x1b[3;90m";
     private const string Bold = "\x1b[1m";
-    private const string Cyan = "\x1b[36m";
-    private const string Green = "\x1b[32m";
-    private const string Yellow = "\x1b[33m";
-    private const string Red = "\x1b[31m";
-    private const string Blue = "\x1b[34m";
     private const string Inverse = "\x1b[7m";
 
     private static readonly string[] SlashCommands =
     [
-        "/help", "/model", "/thinking", "/voice", "/mcp", "/skills", "/skill", "/context", "/details", "/clear", "/exit",
-        "/undo", "/rewind", "/export", "/stats", "/git", "/commit", "/push", "/pull", "/branch", "/worktree", "/merge-back",
-        "/connections", "/suggest",
+        "/help", "/model", "/models", "/thinking", "/theme", "/voice", "/mcp", "/skills", "/skill", "/context", "/status",
+        "/usage", "/details", "/doctor", "/gc", "/limits", "/clear", "/exit", "/undo", "/rewind", "/export", "/stats",
+        "/git", "/commit", "/push", "/pull", "/branch", "/worktree", "/merge-back", "/connections", "/suggest",
     ];
+
+    // Цвета ролей — из палитры темы (style.py): тёмная и светлая, переключается /theme.
+    private string Dim => this.palette.Ansi("dim");
+    private string ItalicDim => "\x1b[3m" + this.palette.Ansi("dim");
+    private string Cyan => this.palette.Ansi("accent");
+    private string Green => this.palette.Ansi("ok");
+    private string Yellow => this.palette.Ansi("warn");
+    private string Red => this.palette.Ansi("err");
+    private string Blue => this.palette.Ansi("code");
 
     private readonly FreehandSettings settings;
     private readonly AIAgent agent;
@@ -49,6 +51,8 @@ public sealed partial class OpenCodeConsole
     private readonly Func<IReadOnlyList<AIFunction>> toolsProvider;
     private readonly string? additionalSystemPrompt;
     private readonly VoiceInputSession? voice;
+    private readonly RuntimeSettings runtime;
+    private ThemePalette palette;
     private readonly List<string> history = [];
     private readonly Lock cancelGate = new();
     private readonly ConcurrentQueue<string> hookLines = new();
@@ -79,7 +83,8 @@ public sealed partial class OpenCodeConsole
         Func<IReadOnlyList<AIFunction>> toolsProvider,
         string? additionalSystemPrompt,
         VoiceInputSession? voice = null,
-        Func<Task>? afterTask = null)
+        Func<Task>? afterTask = null,
+        RuntimeSettings? runtime = null)
     {
         this.settings = settings;
         this.currentSelection = initialSelection;
@@ -96,6 +101,9 @@ public sealed partial class OpenCodeConsole
         this.additionalSystemPrompt = additionalSystemPrompt;
         this.voice = voice;
         this.afterTask = afterTask;
+        this.runtime = runtime ?? UserConfig.ReadRuntime(FreehandPaths.Home());
+        this.palette = ThemePalette.Resolve(this.runtime.Theme);
+        this.showThinking = this.runtime.ShowThinking != "off";
     }
 
     /// <summary>
@@ -193,27 +201,31 @@ public sealed partial class OpenCodeConsole
             : string.Empty;
         var sessionLabel = this.session is FreehandSession fs ? Path.GetFileName(fs.Directory) : "in-memory";
 
-        this.WriteTranscript($"{Bold}{Cyan}Freehand{Reset} {Dim}(OpenCode • {modeLabel}){Reset}");
-        this.WriteTranscript(
-            $"{Dim}Модель:{Reset} {Bold}{this.currentSelection.Name}/{this.currentSelection.Connection.Model}{Reset}"
-            + $"  {Dim}Проект:{Reset} {this.workingDirectory}");
-        this.WriteTranscript(
+        // Приветствие с брайлевским знаком f и спектром логотипа (brand.py); без брайля — тот же текст.
+        var lines = new List<string>
+        {
+            $"{Dim}Режим:{Reset} {Bold}{modeLabel}{Reset}  {Dim}Модель:{Reset} {Bold}{this.currentSelection.Name}/{this.currentSelection.Connection.Model}{Reset}",
+            $"{Dim}Проект:{Reset} {this.workingDirectory}",
             $"{Dim}MCP:{Reset} {this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} серверов ({this.mcp.Tools.Count} инстр.)"
             + $"  {Dim}Скиллы:{Reset} {this.skills.Skills.Count}"
             + sandboxLabel
-            + $"  {Dim}Сессия:{Reset} {sessionLabel}");
+            + $"  {Dim}Сессия:{Reset} {sessionLabel}",
+        };
+        if (this.voice is not null)
+        {
+            lines.Add($"{Dim}Голос:{Reset} Alt+D ({this.voice.CurrentModel.Id})");
+        }
+
+        lines.Add($"{Dim}Введите задачу, /help для команд, Alt+D для голосового ввода или Ctrl+P / Ctrl+M для выбора модели.{Reset}");
+        var drawn = !OperatingSystem.IsWindows() || (Console.OutputEncoding.CodePage == 65001 && this.width >= 80);
+        foreach (var row in Brand.Banner(this.palette, MaintenanceCommands.Version, lines, drawn))
+        {
+            this.WriteTranscript(row);
+        }
+
         foreach (var status in this.mcp.Statuses.Where(s => !s.Connected))
         {
             this.WriteTranscript($"{Yellow}  ! MCP «{status.Name}»: {status.Error}{Reset}");
-        }
-
-        var voiceHint = this.voice is not null
-            ? $"  {Dim}Голос:{Reset} Alt+D ({this.voice.CurrentModel.Id})"
-            : string.Empty;
-        this.WriteTranscript($"{Dim}Введите задачу, /help для команд, Alt+D для голосового ввода или Ctrl+P / Ctrl+M для выбора модели.{Reset}");
-        if (!string.IsNullOrEmpty(voiceHint))
-        {
-            this.WriteTranscript(voiceHint);
         }
 
         this.WriteTranscript(string.Empty);
@@ -261,6 +273,7 @@ public sealed partial class OpenCodeConsole
             while (true)
             {
                 this.RefreshDimensions();
+                this.DrainNotices();
                 this.RenderFooter(buffer.ToString(), cursor);
 
                 var key = Console.ReadKey(intercept: true);
@@ -674,7 +687,13 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript($"  {Cyan}/branch <имя> [база]{Reset} — создать ветку и перейти в неё");
                 this.WriteTranscript($"  {Cyan}/worktree <ветка> [база]{Reset} — отдельный worktree для новой беседы");
                 this.WriteTranscript($"  {Cyan}/merge-back{Reset}      — слить ветку worktree в основную ветку репозитория");
-                this.WriteTranscript($"  {Cyan}/connections{Reset}     — именованные подключения из настроек");
+                this.WriteTranscript($"  {Cyan}/connections [use|add|set|remove]{Reset} — именованные подключения: список, активация, правка");
+                this.WriteTranscript($"  {Cyan}/theme [dark|light|auto]{Reset} — тема терминала (тёмная, светлая, по фону)");
+                this.WriteTranscript($"  {Cyan}/models [запрос]{Reset} — модели настроек; с запросом — переключить");
+                this.WriteTranscript($"  {Cyan}/status{Reset}, {Cyan}/usage{Reset} — модель, учётные данные, контекст, токены, MCP и навыки");
+                this.WriteTranscript($"  {Cyan}/doctor{Reset}          — офлайн-самопроверка окружения и безопасности");
+                this.WriteTranscript($"  {Cyan}/gc [дней] [--dry-run]{Reset} — очистка ~/.freehand (корзина, trace, outputs)");
+                this.WriteTranscript($"  {Cyan}/limits{Reset}          — остаток тарифного плана (нужен Freehand.Auth)");
                 this.WriteTranscript($"  {Cyan}/suggest{Reset}         — предсказать следующее сообщение (по запросу)");
                 this.WriteTranscript($"  {Dim}Свои команды: /init, /review и ~/.freehand/commands/*.md; @файл — дополнение пути, !команда — своя команда оболочки{Reset}");
                 this.WriteTranscript($"  {Cyan}/clear{Reset}           — начать новую чистую сессию");
@@ -891,7 +910,40 @@ public sealed partial class OpenCodeConsole
                 return true;
 
             case "/connections":
-                this.ShowConnections();
+                this.ShowConnections(arg);
+                return true;
+
+            case "/theme":
+                this.HandleTheme(arg);
+                return true;
+
+            case "/models":
+                if (string.IsNullOrWhiteSpace(arg))
+                {
+                    this.ShowModels();
+                }
+                else
+                {
+                    this.SwitchModelByQuery(arg);
+                }
+
+                return true;
+
+            case "/status":
+            case "/usage":
+                this.ShowStatus();
+                return true;
+
+            case "/doctor":
+                this.RunMaintenance(arg, doctor: true);
+                return true;
+
+            case "/gc":
+                this.RunMaintenance(arg, doctor: false);
+                return true;
+
+            case "/limits":
+                this.WriteTranscript($"{Dim}Остаток тарифного плана недоступен: вход ChatGPT (Freehand.Auth) ещё не подключён.{Reset}");
                 return true;
 
             case "/suggest":
@@ -1246,7 +1298,11 @@ public sealed partial class OpenCodeConsole
         }
 
         // Вывод `!command` и заметки /undo идут модели перед сообщением человека; снимок файлов — до первого запроса.
-        var outgoing = this.pendingContext.Length > 0 ? this.pendingContext + "\n\n" + task : task;
+        var images = this.pendingImages.ToList();
+        this.pendingImages.Clear();
+        var turnTask = CoreIntegration.PrepareTurn(task, images, out _);
+        // TODO(Freehand.Core): передать images в модель, когда Agent.RunTurnAsync получит картинки (CoreIntegration.PrepareTurn).
+        var outgoing = this.pendingContext.Length > 0 ? this.pendingContext + "\n\n" + turnTask : turnTask;
         this.pendingContext = string.Empty;
         this.BeginTurnSnapshot(task);
         this.activity = "Думает…";
@@ -1258,6 +1314,7 @@ public sealed partial class OpenCodeConsole
             this.runningCts = cts;
         }
 
+        var completed = false;
         try
         {
             var nextMessages = new List<ChatMessage> { new(ChatRole.User, outgoing) };
@@ -1350,7 +1407,7 @@ public sealed partial class OpenCodeConsole
                         case ContextEditedEvent edited:
                             sawFreehandEvent = true;
                             this.journal.Write(edited);
-                            this.WriteTranscript($"{Dim}{StatusBar.FormatContextEditLine(edited.MessagesBefore, edited.MessagesAfter)}{Reset}");
+                            await this.ShowContextEditAsync(edited, cts.Token);
                             continue;
 
                         case MeterEvent meter:
@@ -1450,6 +1507,8 @@ public sealed partial class OpenCodeConsole
                 this.RenderStatusOnly();
                 nextMessages = [new ChatMessage(ChatRole.User, responses)];
             }
+
+            completed = true;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -1504,6 +1563,11 @@ public sealed partial class OpenCodeConsole
         if (this.session is FreehandSession fsUsage && (this.lastUsage ?? this.GetAgentUsage()) is { } finalUsage)
         {
             SessionUsage.Save(fsUsage.Directory, this.currentSelection.Connection.Model, finalUsage);
+        }
+
+        if (completed)
+        {
+            this.QueueAutoSuggestion();
         }
 
         this.WriteTranscript(string.Empty);
@@ -1621,49 +1685,56 @@ public sealed partial class OpenCodeConsole
         try
         {
             var next = this.settings.Resolve(choice.ProviderName, choice.ModelId);
-            this.journal.AddSecret(next.Connection.ApiKey);
-            var client = next.Provider.CreateChatClient(next.Connection);
-            if (this.agent is FreehandAgent fa)
-            {
-                fa.SwitchModel(
-                    client,
-                    directory => next.CreateAgentOptions(
-                        directory, this.workingDirectory, this.timeoutSeconds, this.toolsProvider(), this.additionalSystemPrompt, this.currentReasoning, this.settings.Memory),
-                    next.ContextLimit,
-                    next.OutputLimit,
-                    next.Pricing,
-                    this.session as FreehandSession);
-                if (this.currentReasoning is not null)
-                {
-                    fa.SetReasoning(this.currentReasoning, this.session as FreehandSession);
-                }
-            }
-            else if (this.agent is FreehandHarnessAgent ha)
-            {
-                ha.SwitchModel(client, next.ContextLimit, next.OutputLimit, next.Pricing);
-                if (this.currentReasoning is not null)
-                {
-                    ha.SetReasoning(this.currentReasoning);
-                }
-            }
-
-            this.currentSelection = next;
-            if (this.lastUsage is not null)
-            {
-                this.lastUsage = this.lastUsage with { ContextWindow = next.ContextLimit };
-            }
-
-            this.journal.Write(
-                LogEventLevel.Information,
-                $"freehand-agents: переключение модели -> {next.Name} ({next.Provider.Name}), {next.Connection.Model}");
-            this.WriteTranscript(
-                $"{Green}✓ Модель переключена:{Reset} {Bold}{next.Name}/{next.Connection.Model}{Reset}"
-                + (next.ContextLimit is { } cw ? $" {Dim}(контекст {StatusBar.FormatTokens(cw)}){Reset}" : string.Empty));
+            this.ApplySelection(next);
         }
         catch (Exception ex)
         {
             this.WriteTranscript($"{Red}Не удалось переключить на {choice.ProviderName}/{choice.ModelId}: {ex.Message}{Reset}");
         }
+    }
+
+    // Переключает модель и агента на готовый выбор (из настроек или подключения config.json).
+    private void ApplySelection(ModelSelection next)
+    {
+        this.journal.AddSecret(next.Connection.ApiKey);
+        var client = next.Provider.CreateChatClient(next.Connection);
+        if (this.agent is FreehandAgent fa)
+        {
+            fa.SwitchModel(
+                client,
+                directory => next.CreateAgentOptions(
+                    directory, this.workingDirectory, this.timeoutSeconds, this.toolsProvider(), this.additionalSystemPrompt,
+                    this.currentReasoning, this.settings.Memory, this.runtime, interactive: true),
+                next.ContextLimit,
+                next.OutputLimit,
+                next.Pricing,
+                this.session as FreehandSession);
+            if (this.currentReasoning is not null)
+            {
+                fa.SetReasoning(this.currentReasoning, this.session as FreehandSession);
+            }
+        }
+        else if (this.agent is FreehandHarnessAgent ha)
+        {
+            ha.SwitchModel(client, next.ContextLimit, next.OutputLimit, next.Pricing);
+            if (this.currentReasoning is not null)
+            {
+                ha.SetReasoning(this.currentReasoning);
+            }
+        }
+
+        this.currentSelection = next;
+        if (this.lastUsage is not null)
+        {
+            this.lastUsage = this.lastUsage with { ContextWindow = next.ContextLimit };
+        }
+
+        this.journal.Write(
+            LogEventLevel.Information,
+            $"freehand-agents: переключение модели -> {next.Name} ({next.Provider.Name}), {next.Connection.Model}");
+        this.WriteTranscript(
+            $"{Green}✓ Модель переключена:{Reset} {Bold}{next.Name}/{next.Connection.Model}{Reset}"
+            + (next.ContextLimit is { } cw ? $" {Dim}(контекст {StatusBar.FormatTokens(cw)}){Reset}" : string.Empty));
     }
 
     private void RenderModelPicker(IReadOnlyList<ModelChoice> items, int selectedIndex, string filter)
@@ -1771,8 +1842,8 @@ public sealed partial class OpenCodeConsole
 
         // Статус-бар (2 строки); в нижней — подсказки и полоса контекста (meter.py)
         var state = this.BuildStatusState();
-        sb.Append($"\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width)}");
-        sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, "wide")}");
+        sb.Append($"\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}");
+        sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
 
         // Позиционируем курсор в строке ввода
         var cursorCol = Math.Min(this.width, promptPrefix.Length + (cursor - windowStart) + 1);
@@ -1786,8 +1857,8 @@ public sealed partial class OpenCodeConsole
         var hintsRow = Math.Max(1, this.height);
         var state = this.BuildStatusState();
         Console.Write(
-            $"\x1b[?25l\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width)}"
-            + $"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, "wide")}");
+            $"\x1b[?25l\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}"
+            + $"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
     }
 
     private UsageSnapshot? GetAgentUsage() => this.agent switch

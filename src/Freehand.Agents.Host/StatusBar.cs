@@ -19,15 +19,6 @@ public sealed record StatusBarState(
 public static class StatusBar
 {
     private const string Reset = "\x1b[0m";
-    private const string BgBar = "\x1b[48;5;236m";
-    private const string BgHint = "\x1b[48;5;234m";
-    private const string FgModel = "\x1b[1;36m";
-    private const string FgText = "\x1b[37m";
-    private const string FgDim = "\x1b[90m";
-    private const string FgGreen = "\x1b[32m";
-    private const string FgYellow = "\x1b[33m";
-    private const string FgRed = "\x1b[31m";
-    private const string FgAccent = "\x1b[36m";
     private const string HintText = " Alt+D голос  |  Ctrl+P / Ctrl+M модель  |  /help  |  /voice  |  /clear  |  Ctrl+C стоп";
 
     /// <summary>Компактное форматирование числа токенов: <c>850</c>, <c>12.4k</c>, <c>1.25M</c>.</summary>
@@ -102,47 +93,61 @@ public static class StatusBar
     }
 
     /// <summary>Формирует ANSI-строку верхнего ряда статус-бара с цветовой индикацией контекста.</summary>
-    public static string FormatStatusAnsi(StatusBarState state, int width)
+    /// <param name="state">Состояние статус-бара.</param>
+    /// <param name="width">Ширина терминала.</param>
+    /// <param name="palette">Палитра терминала; <see langword="null"/> — тёмная.</param>
+    public static string FormatStatusAnsi(StatusBarState state, int width, ThemePalette? palette = null)
     {
+        var p = palette ?? ThemePalette.Dark;
+        var bgBar = p.Background("band");
+        var fgText = p.Ansi("text");
+        var fgModel = p.Ansi("accent", bold: true);
+        var fgDim = p.Ansi("dim");
         var plain = FormatStatusPlain(state, width);
         if (width < 24)
         {
-            return BgBar + FgText + plain + Reset;
+            return bgBar + fgText + plain + Reset;
         }
 
         var usage = state.Usage;
         var contextTokens = usage?.ContextTokens ?? 0;
         var contextWindow = usage?.ContextWindow ?? state.FallbackContextWindow;
-        var ctxColor = FgGreen;
+        var ctxColor = p.Ansi("ok");
         if (contextWindow is > 0)
         {
             var ratio = contextTokens * 100.0 / contextWindow.Value;
-            ctxColor = ratio >= 85 ? FgRed : ratio >= 60 ? FgYellow : FgGreen;
+            ctxColor = ratio >= 85 ? p.Ansi("err") : ratio >= 60 ? p.Ansi("warn") : p.Ansi("ok");
         }
 
         var firstPipe = plain.IndexOf(" | ", StringComparison.Ordinal);
         if (firstPipe < 0)
         {
-            return BgBar + FgModel + plain + Reset;
+            return bgBar + fgModel + plain + Reset;
         }
 
         var secondPipe = plain.IndexOf(" | ", firstPipe + 3, StringComparison.Ordinal);
         var modelPart = plain[..firstPipe];
         if (secondPipe < 0)
         {
-            return BgBar + FgModel + modelPart + FgDim + " | " + ctxColor + plain[(firstPipe + 3)..] + Reset;
+            return bgBar + fgModel + modelPart + fgDim + " | " + ctxColor + plain[(firstPipe + 3)..] + Reset;
         }
 
         var ctxPart = plain[(firstPipe + 3)..secondPipe];
         var restPart = plain[secondPipe..];
-        return BgBar + FgModel + modelPart + FgDim + " | " + ctxColor + ctxPart + FgText + restPart + Reset;
+        return bgBar + fgModel + modelPart + fgDim + " | " + ctxColor + ctxPart + fgText + restPart + Reset;
     }
 
     /// <summary>Формирует нижнюю строку подсказок горячих клавиш.</summary>
     public static string FormatHintsPlain(int width) => Fit(HintText, width);
 
     /// <summary>Формирует ANSI-строку подсказок горячих клавиш.</summary>
-    public static string FormatHintsAnsi(int width) => BgHint + FgDim + FormatHintsPlain(width) + Reset;
+    /// <param name="width">Ширина терминала.</param>
+    /// <param name="palette">Палитра терминала; <see langword="null"/> — тёмная.</param>
+    public static string FormatHintsAnsi(int width, ThemePalette? palette = null)
+    {
+        var p = palette ?? ThemePalette.Dark;
+        return p.Background("band") + p.Ansi("dim") + FormatHintsPlain(width) + Reset;
+    }
 
     /// <summary>Сколько ячеек занимает полоса контекста в подвале такой ширины (0 — места нет; порт <c>meter.bar_width</c>).</summary>
     /// <param name="columns">Ширина терминала в колонках.</param>
@@ -206,7 +211,7 @@ public static class StatusBar
     /// <param name="level">Доля окна 0..1.</param>
     /// <param name="columns">Ширина терминала.</param>
     /// <param name="kind">Вид полосы.</param>
-    public static string FormatContextBarAnsi(double level, int columns, string kind = "line")
+    public static string FormatContextBarAnsi(double level, int columns, string kind = "line", ThemePalette? palette = null)
     {
         var n = ContextBarWidth(columns, kind);
         if (n == 0)
@@ -214,6 +219,9 @@ public static class StatusBar
             return string.Empty;
         }
 
+        var p = palette ?? ThemePalette.Dark;
+        var fgAccent = p.Ansi("accent");
+        var fgDim = p.Ansi("dim");
         var clamped = Math.Clamp(level, 0.0, 1.0);
         var filled = clamped >= 0.005 ? Math.Max(1, (int)Math.Round(clamped * n, MidpointRounding.AwayFromZero)) : 0;
         var percent = ((int)Math.Round(clamped * 100, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture).PadLeft(3) + "%";
@@ -225,13 +233,13 @@ public static class StatusBar
             for (var i = 0; i < n; i++)
             {
                 var eighths = (int)Math.Round(Math.Clamp(ke - i, 0.0, 1.0) * 8, MidpointRounding.AwayFromZero);
-                builder.Append(eighths > 0 ? FgAccent : FgDim).Append(Parts[Math.Clamp(eighths, 0, 8)]);
+                builder.Append(eighths > 0 ? fgAccent : fgDim).Append(Parts[Math.Clamp(eighths, 0, 8)]);
             }
 
-            return BgHint + builder.Append(FgDim).Append(' ').Append(percent).Append(Reset).ToString();
+            return builder.Append(fgDim).Append(' ').Append(percent).Append(Reset).ToString();
         }
 
-        return BgHint + FgAccent + new string('━', Math.Min(filled, n)) + FgDim
+        return fgAccent + new string('━', Math.Min(filled, n)) + fgDim
                + new string('─', Math.Max(0, n - filled)) + " " + percent + Reset;
     }
 
@@ -271,25 +279,28 @@ public static class StatusBar
     /// <param name="state">Состояние статус-бара.</param>
     /// <param name="width">Ширина терминала.</param>
     /// <param name="kind">Вид полосы контекста.</param>
-    public static string FormatFooterAnsi(StatusBarState state, int width, string kind = "wide")
+    public static string FormatFooterAnsi(StatusBarState state, int width, string kind = "wide", ThemePalette? palette = null)
     {
+        var p = palette ?? ThemePalette.Dark;
+        var bgHint = p.Background("band");
+        var fgDim = p.Ansi("dim");
         var plain = FormatFooterPlain(state, width, kind);
         var usage = state.Usage;
         var window = usage?.ContextWindow ?? state.FallbackContextWindow;
         if (usage is null || window is not > 0)
         {
-            return BgHint + FgDim + plain + Reset;
+            return bgHint + fgDim + plain + Reset;
         }
 
         var barLength = FormatContextBar(usage.ContextTokens / (double)window.Value, width, kind).Length;
         if (barLength == 0 || width <= barLength + 8)
         {
-            return BgHint + FgDim + plain + Reset;
+            return bgHint + fgDim + plain + Reset;
         }
 
         var hintsLength = width - barLength - 1;
-        return BgHint + FgDim + Fit(HintText, hintsLength) + " "
-               + FormatContextBarAnsi(usage.ContextTokens / (double)window.Value, width, kind).Replace(BgHint, string.Empty, StringComparison.Ordinal)
+        return bgHint + fgDim + Fit(HintText, hintsLength) + " "
+               + FormatContextBarAnsi(usage.ContextTokens / (double)window.Value, width, kind, p)
                + Reset;
     }
 

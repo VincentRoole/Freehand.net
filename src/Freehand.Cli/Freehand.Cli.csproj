@@ -8,7 +8,10 @@
     <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Freehand.Acp\Freehand.Acp.csproj" />
+    <ProjectReference Include="..\Freehand.Catalog\Freehand.Catalog.csproj" />
     <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
     <ProjectReference Include="..\Freehand.Valkey\Freehand.Valkey.csproj" />
+    <ProjectReference Include="..\Freehand.Web\Freehand.Web.csproj" />
   </ItemGroup>
 </Project>

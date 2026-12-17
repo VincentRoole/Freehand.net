@@ -44,6 +44,35 @@ internal class Program
             Console.InputEncoding = Encoding.Unicode;
         }
 
+        // Подкоманды (login, models, sessions, mcp, gc, doctor, stats, acp, web и др.) — отдельный путь без модели.
+        if (args.Length > 0 && Subcommands.IsCommand(args[0]))
+        {
+            var commandHome = FreehandPaths.Home();
+            Environment.SetEnvironmentVariable("FREEHAND_HOME", commandHome);
+            using var commandCancel = new CancellationTokenSource();
+            ConsoleCancelEventHandler cancelHandler = (_, e) =>
+            {
+                e.Cancel = true;
+                commandCancel.Cancel();
+            };
+            Console.CancelKeyPress += cancelHandler;
+            try
+            {
+                var context = new CommandContext
+                {
+                    Home = commandHome,
+                    WorkingDirectory = Environment.CurrentDirectory,
+                    Cancellation = commandCancel.Token,
+                    Interactive = !Console.IsInputRedirected && !Console.IsOutputRedirected,
+                };
+                return await Subcommands.RunAsync(args, context);
+            }
+            finally
+            {
+                Console.CancelKeyPress -= cancelHandler;
+            }
+        }
+
         // freehand-agents kv ... — отдельный запуск без модели, MCP и вопросов о доверии: только настройки и Valkey.
         if (args.Length > 0 && args[0] == "kv")
         {
@@ -75,6 +104,8 @@ internal class Program
                                                 Ctrl+C прерывает задачу, exit или Ctrl+Z/Ctrl+D — выход
       freehand-agents kv <команда> ...           хранилище ключей Valkey без модели: get, set, del, list
                                                 (справка — freehand-agents kv --help)
+      freehand-agents <подкоманда> ...           login, status, models, check, sessions, trace, skills, mcp,
+                                                gc, doctor, stats, update, acp, web — см. ниже
 
     Параметры:
       -p, --prompt <текст>      задача без диалога
@@ -115,7 +146,8 @@ internal class Program
     <репозиторий>/.freehand/commands/<имя>.md (раскрываются в текст до отправки модели; $ARGUMENTS — слова после
     имени). Хуки пользователя — раздел hooks в ~/.freehand/config.json (on_session_start, pre_bash, post_bash,
     post_turn): ненулевой код pre_bash запрещает команду. В TUI также: @файл, !команда, /undo, /rewind, /export,
-    /stats, /git, /commit, /push, /branch, /worktree, /merge-back, /connections, /suggest.
+    /stats, /git, /commit, /push, /branch, /worktree, /merge-back, /connections, /suggest, /theme, /doctor, /gc,
+    /models, /status, /usage, /limits.
 
     Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
     """;
@@ -133,6 +165,7 @@ internal class Program
                 if (name is "-h" or "--help" or "/?")
                 {
                     Console.WriteLine(Help);
+                    Console.WriteLine(Subcommands.Help);
                     return 0;
                 }
 
@@ -229,6 +262,22 @@ internal class Program
         // Каталог журнала в appsettings.json задан как %FREEHAND_HOME%/logs, чтобы не писать в рабочий каталог модели.
         var home = FreehandPaths.Home();
         Environment.SetEnvironmentVariable("FREEHAND_HOME", home);
+
+        // Личный config.json: тема, политика окружения, сжатие, лимиты, повторы, подсказки. Битый файл останавливает
+        // запуск (как в оригинале), чтобы умолчания не записались поверх него.
+        RuntimeSettings runtime;
+        try
+        {
+            runtime = RuntimeSettings.Parse(UserConfig.Read(home), UserConfig.FilePath(home));
+        }
+        catch (SettingsFileException ex)
+        {
+            Console.Error.WriteLine($"freehand-agents: {ex.Message}");
+            return 2;
+        }
+
+        // TODO(Freehand.Core): Shell.RunAsync не принимает окружение — политика runtime.ShellEnvironmentPolicy
+        // (Filter) ждёт параметра окружения в API ядра; пока политика только разобрана и доступна вызывающему.
 
         // В журнале — текст модели и команды, а в них могут оказаться секреты: на Unix каталог доступен только владельцу.
         if (!OperatingSystem.IsWindows())
@@ -511,7 +560,7 @@ internal class Program
                 Path.Combine(home, "sessions"),
                 directory => selection.CreateAgentOptions(
                     directory, workingDirectory, commandTimeout, BuildAdditionalTools(), combinedSystemPrompt,
-                    memory: settings.Memory),
+                    memory: settings.Memory, runtime: runtime, interactive: useTui),
                 hooks);
         }
 
@@ -606,7 +655,8 @@ internal class Program
                 BuildAdditionalTools,
                 combinedSystemPrompt,
                 voiceSession,
-                afterTask);
+                afterTask,
+                runtime);
             Console.CancelKeyPress += (_, e) =>
             {
                 e.Cancel = tui.CancelCurrent();

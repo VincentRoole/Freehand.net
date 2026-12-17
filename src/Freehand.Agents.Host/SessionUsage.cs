@@ -88,9 +88,17 @@ public static class SessionUsage
         try
         {
             var path = MetaPath(sessionDirectory);
+            var coreMeta = Path.Combine(sessionDirectory, "meta.json");
+            var isCore = false;
             if (!File.Exists(path))
             {
-                return null;
+                if (!File.Exists(coreMeta))
+                {
+                    return null;
+                }
+
+                path = coreMeta;
+                isCore = true;
             }
 
             using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
@@ -115,16 +123,29 @@ public static class SessionUsage
                 };
             }
 
+            // Сессии ядра пишут meta.json в корень каталога (turn, без updated и model) — читаем и его.
+            var calls = Number(root, "model_calls");
+            if (isCore && calls == 0)
+            {
+                calls = Number(root, "turn");
+            }
+
+            var updated = Number(root, "updated");
+            if (isCore && updated == 0)
+            {
+                updated = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero).ToUnixTimeSeconds();
+            }
+
             return new SessionMeta(
                 root.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String ? model.GetString() : null,
-                (int)Number(root, "model_calls"),
+                (int)calls,
                 (long)Number(root, "input_tokens"),
                 (long)Number(root, "cached_tokens"),
                 (long)Number(root, "cache_write_tokens"),
                 (long)Number(root, "output_tokens"),
                 Number(root, "cost_usd"),
                 !root.TryGetProperty("cost_known", out var known) || known.ValueKind != JsonValueKind.False,
-                Number(root, "updated"));
+                updated);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

@@ -17,14 +17,19 @@
     <PackageReference Include="Serilog.Sinks.File" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Freehand.Acp\Freehand.Acp.csproj" />
     <ProjectReference Include="..\Freehand.Agents\Freehand.Agents.csproj" />
+    <ProjectReference Include="..\Freehand.Catalog\Freehand.Catalog.csproj" />
     <ProjectReference Include="..\Freehand.Anthropic\Freehand.Anthropic.csproj" />
     <ProjectReference Include="..\Freehand.Mcp\Freehand.Mcp.csproj" />
     <ProjectReference Include="..\Freehand.OpenAI\Freehand.OpenAI.csproj" />
     <ProjectReference Include="..\Freehand.Valkey\Freehand.Valkey.csproj" />
     <ProjectReference Include="..\Freehand.Voice\Freehand.Voice.csproj" />
+    <ProjectReference Include="..\Freehand.Web\Freehand.Web.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Страница браузерного интерфейса: копируется рядом с freehand-agents для подкоманды web. -->
+    <Content Include="..\Freehand.Web\wwwroot\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Локальный файл с ключом (в git не попадает): копируется к программе, но не в публикацию. -->
     <None Update="appsettings.Local.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />

@@ -299,7 +299,9 @@ public sealed record ModelSelection(
         IReadOnlyList<AIFunction>? additionalTools = null,
         string? additionalSystemPrompt = null,
         ReasoningOptions? reasoningOverride = null,
-        MemorySettings? memory = null) => new()
+        MemorySettings? memory = null,
+        RuntimeSettings? runtime = null,
+        bool interactive = false) => new()
     {
         SessionDirectory = sessionDirectory,
         GlobalMemoryPath = memory is { Enabled: true } ? memory.GlobalPath : null,
@@ -309,6 +311,13 @@ public sealed record ModelSelection(
         DefaultTimeoutSeconds = timeoutSeconds,
         ContextWindow = this.ContextLimit,
         Pricing = this.Pricing,
+        Interactive = interactive,
+        MaxTurns = runtime?.MaxTurns ?? 1000,
+        MaxCostUsd = runtime?.MaxCostUsd,
+        ProgressUpdates = runtime?.ProgressUpdates,
+        Compaction = runtime?.Compaction ?? new CompactionOptions(),
+        RequestMaxRetries = runtime?.RequestMaxRetries ?? 4,
+        StreamMaxRetries = runtime?.StreamMaxRetries ?? 5,
         ChatOptions = new ChatOptions
         {
             MaxOutputTokens = this.OutputLimit,
