@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>freehand-harbor</AssemblyName>
+    <RootNamespace>Freehand.Harbor</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
+    <ProjectReference Include="..\Freehand.OpenAI\Freehand.OpenAI.csproj" />
+    <ProjectReference Include="..\Freehand.Anthropic\Freehand.Anthropic.csproj" />
+  </ItemGroup>
+</Project>

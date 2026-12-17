@@ -9,6 +9,7 @@
     <Project Path="src/Freehand.Catalog/Freehand.Catalog.csproj" />
     <Project Path="src/Freehand.Cli/Freehand.Cli.csproj" />
     <Project Path="src/Freehand.Core/Freehand.Core.csproj" />
+    <Project Path="src/Freehand.Harbor/Freehand.Harbor.csproj" />
     <Project Path="src/Freehand.Mcp/Freehand.Mcp.csproj" />
     <Project Path="src/Freehand.OpenAI/Freehand.OpenAI.csproj" />
     <Project Path="src/Freehand.Valkey/Freehand.Valkey.csproj" />

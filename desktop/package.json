@@ -1,0 +1,92 @@
+{
+  "name": "freehand-desktop",
+  "productName": "Freehand",
+  "version": "0.1.0",
+  "description": "A local-first AI workbench: an Electron window around Freehand.NET's freehand-web server.",
+  "homepage": "https://github.com/VincentRoole/Freehand.net",
+  "license": "MIT",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "node scripts/run-electron.js --smoke",
+    "check": "node scripts/check.js",
+    "publish:web": "node scripts/publish-web.js",
+    "app": "npm run publish:web && node scripts/dev-app.js",
+    "dist": "npm run publish:web && electron-builder",
+    "release:updates": "node scripts/release-updates.js"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0",
+    "js-yaml": "^4.3.2"
+  },
+  "build": {
+    "appId": "com.freehand.net",
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "build/icon.png",
+      "recovery.js",
+      "notice.js",
+      "notice.html",
+      "notice-preload.js",
+      "notice-sound.js",
+      "build/icon-mac.png",
+      "updates.js",
+      "development.js"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon-mac.png",
+      "hardenedRuntime": true,
+      "notarize": true,
+      "entitlements": "build/entitlements.mac.plist"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Development",
+      "maintainer": "Freehand.NET",
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ]
+    },
+    "win": {
+      "icon": "build/icon.png"
+    },
+    "extraResources": [
+      {
+        "from": "runtime/freehand-web",
+        "to": "freehand-web",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2",
+    "semver": "^7.8.6"
+  },
+  "author": "Freehand.NET contributors",
+  "overrides": {
+    "minimatch@>=7 <11.0.1": "^11.0.10",
+    "semver@>=7 <7.8.6": "$semver",
+    "tar@<=8.0.1": "^8.0.5"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "freehandUpdateChannel": "preview",
+  "freehandMacSigned": false,
+  "freehandUpdateApi": "",
+  "freehandUpdateReleases": "",
+  "freehandReleaseRepository": ""
+}

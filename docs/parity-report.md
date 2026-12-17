@@ -1,211 +1,260 @@
-# Сверка Freehand.NET с оригиналом FreeHand
+# Сверка Freehand.NET с оригиналом FreeHand (второй раунд порта)
 
-Порт — коммит `82957a4` (`src/Freehand.Core`, `src/Freehand.Cli`, `src/Freehand.Agents`). Оригинал —
-`C:\Works_AI\Freehand\.reference\FreeHand`, пути ниже даны от его корня. Ссылки на порт — от корня репозитория.
-Сравнивалось поведение, видимое модели и пользователю. Сборка и запуск не выполнялись.
+Состояние порта: `master` коммит `c735b11` (ядро `2f97b3c`, провайдеры `8a63c32`, интерфейс `6df499d`,
+веб-сервер `061ee1c`, веб-фронтенд `11a4dbf`, ACP/каталог/превью `553da49`) плюс изменения этого раунда:
+`desktop/**`, `src/Freehand.Harbor`, `integrations/harbor`, `docs/**`, README. Оригинал — только для чтения
+`F:\AIWork\Freehand.net\.reference\FreeHand` (коммит `f0e2395`); пути ниже даны от его корня, пути порта — от
+корня репозитория.
 
-## Вывод
+Оценки: **совпадает**, **отличается намеренно** (Windows/.NET/`IChatClient`/C#-сервер), **ещё уступает**
+(расхождение, которое видно модели или человеку), **не применимо** (в порте нет такой подсистемы или она вне
+переноса). Первый отчёт (для коммита `82957a4`) заменён этим: его выводы «порт не умеет откат, повторы, сжатие,
+кэш, рассуждения» больше не верны.
 
-Суть идеи перенесена близко к оригиналу. Системный промпт совпадает дословно, кроме двух подстановок. Средство
-оболочки, обрезка вывода, формат статуса команды, строка счётчика, правила подхвата правленого файла контекста и
-продолжение хода при обрезанном ответе повторяют оригинал почти символ в символ. Расходится всё, что делает
-оригинал надёжным и дешёвым в длинной сессии. В порте нет:
+## Краткий вывод
 
-- отката правленого контекста, который отверг API, и резервной копии `last_good`;
-- восстановления пар «вызов — результат» после сбоя;
-- сжатия контекста при переполнении;
-- лимитов ходов и стоимости;
-- повторов при пустом ответе.
+- Ядро (`Freehand.Core`) теперь закрывает почти все пробелы первого отчёта: `last_good` и откат правки,
+  восстановление пар «вызов — результат», повторы HTTP/потока с `Retry-After`, сжатие контекста (порог, край окна,
+  переполнение, `context_full`), `max_turns`/`max_cost_usd`, `status_line`-счётчик в `<сессия>/meta.json`,
+  `max_output_tokens`-подобные статусы, блок `<context>` с окружением и `AGENTS.md`/`CLAUDE.md`, сохранение полного
+  вывода в `log/outputs/`, двухуровневая память `MEMORY.md`, `pre_bash`/`post_bash`/`post_turn` хуки пользователя,
+  заметки об обрезанном ответе и прерывании, пустые ответы (3 попытки), отказ классификатора (`stopped_refusal`),
+  трёхсоставная формула стоимости с записью в кэш и длинным тарифом.
+- Провайдеры (`Freehand.OpenAI`, `Freehand.Anthropic`) дают ключ кэша/заголовок сессии, точки `cache_control`,
+  усилие рассуждений по умолчанию `high` (включая `off/xhigh/max`), возврат и сохранение рассуждений
+  (`reasoning.encrypted_content`, подписанные thinking-блоки Anthropic, `reasoning_content`/`reasoning_details`
+  Chat Completions), понятные ошибки и разбор `Retry-After`; Responses API добавлен отдельным провайдером.
+- Интерфейсы: TUI `freehand-agents` (команды пользователя, `@файл`, `!команда`, снимки и `/undo`/`/rewind`,
+  экспорт, статистика, Git, хуки, MCP, голос, подсказки), веб-сервер `freehand-web` с оригинальным фронтендом
+  `wwwroot`, ACP-сервер `freehand.acp`/`Freehand.Acp`, каталог моделей/иконок и HTML-превью.
+- Настольная оболочка `desktop/` перенесена на Electron и запускает C#-`freehand-web`; Python-рантайма в ней нет.
+- Harbor-адаптер перенесён как `src/Freehand.Harbor` (рантайм в контейнере) + питоновский шим
+  `integrations/harbor` (требование самого Harbor); см. `integrations/harbor/README.md`.
+- Остались расхождения: см. раздел «Ещё уступает». Главные: нет политики окружения оболочки
+  (`shell_environment_policy`) и `FREEHAND_SESSION` в ядре, нет безграничного ожидания сети/бюджета повторов и
+  `stream_idle_timeout_ms`, нет `cache_keepalive` Anthropic; веб-сервер не умеет встроенный терминал, файловые
+  снимки/откат, подсказку следующего сообщения, вход ChatGPT/Copilot и MCP-обнаружение инструментов; бренд/тема
+  терминала (`brand.py`, `style.py`, `terminal_theme.py`) в Host TUI не перенесены.
 
-Стоимость и качество меняют ещё три пробела: порт не управляет кэшированием промпта и усилием рассуждения, а
-рассуждения между ходами теряются из-за Chat Completions. Модель не получает блок окружения с `AGENTS.md`.
-Полный вывод команды при обрезке пропадает безвозвратно. Счётчик ходов, токенов и стоимости после перезапуска
-обнуляется.
+## Сводная таблица
 
-## Таблица по пунктам
+| Область | Совпадает | Отличается намеренно | Ещё уступает | Не применимо |
+|---|---|---|---|---|
+| Ядро: промпт, средство `bash`, цикл | промпт, схема и описание `bash` (длинное описание сохранено), статус команды, обрезка с путём к полному выводу, заметки harness, пустые ответы, обрезанный ответ, отмена, лимиты, `<context>` | `pwsh` на Windows без Git Bash, `context.json` вместо `transcript.json`, `IChatClient` без потокового ядра, `$type: data` для картинок, заметки одним user-сообщением | окружение оболочки без фильтра; картинки пользователя в ядро не передаются; `FREEHAND_SESSION` не задаётся; `Interactive`-режим Host не включает `INTERACTIVE_NOTE`/прогресс | `accounts`/`gateway` как в оригинале (частично в Web) |
+| Откат, пары, сжатие | `last_good`, откат при 400/422, ремонт пар, сжатие по порогу/краю/переполнению, архив `compaction-*.json`, `context_full` | формат `context.last_good.json` — сериализация `ChatMessage` | — | — |
+| Повторы и ошибки | 5xx/408/409/429 с экспонентой, `Retry-After`, отказ локального адреса после 3 попыток, коды без повтора, понятные тексты ошибок | счётчики `request_max_retries`/`stream_max_retries` в `AgentOptions` | нет `retry_budget_s`, `unbounded_connection_retries`, `stream_idle_timeout_ms`, `cache_keepalive_s/max` | — |
+| Счётчик и стоимость | строка счётчика, `meta.json` (ход, токены, стоимость, `t0`), встроенная таблица цен, длинный тариф, запись в кэш | формат meta-файла, `cost_known` шлюза не берётся | — | — |
+| Провайдеры | Responses API, Anthropic Messages, Chat Completions; кэш промпта; рассуждения и их возврат; ошибки; `send_reasoning`; `request_extra`; `service_tier`; `max_output_tokens` | SDK-пакеты MEAI/OpenAI/Anthropic вместо ручного HTTP; Copilot-мост и Vertex не переносились | Web-клиент всегда строит OpenAI Chat Completions (поле `openai-responses` в настройках Web фактически идёт через него); Web не применяет `model_options`/`request_extra`/`service_tier` к запросу | WebSocket-режим, Google Vertex, Copilot SDK |
+| Память, скиллы, проект | `MEMORY.md` двух уровней, случайная граница блока, доверие к папке, `<context>` с `AGENTS.md`/`CLAUDE.md` и скиллами, `SKILL.md` | формат блока памяти/контекста, `MEMORY.md` читает и Web, и Host | — | — |
+| Хуки | `Microsoft.Agents.AI.AgentHooks` (8 точек), режим наблюдения и принуждения, хуки пользователя `~/.freehand/config.json` (`on_session_start`, `pre_bash`, `post_bash`, `post_turn`) | заглушки по умолчанию, `Enforce=false` | `Transform` не применяется обратно (описано в README) | — |
+| Valkey | хранилище, синхронизация памяти/скиллов, `kv`, история `--harness`, пароль только из env/Local | реализация на `Valkey.Glide`/`Microsoft.Agents.AI.Valkey` | — | — |
+| TUI (`freehand-agents`) | OpenCode-подобный ввод, история, `/model`, `/thinking`, `/mcp`, `/skills`, `/skill`, `/context`, `/details`, `/clear`; команды пользователя, `@файл`, `!команда`, `/undo`, `/rewind`, `/export`, `/stats`, `/git`, `/commit`, `/push`, `/pull`, `/branch`, `/worktree`, `/merge-back`, `/connections`, `/suggest`, голос | ANSI-палитра из 16 цветов, свой баннер | нет `brand.py` (braille-логотип), `style.py` (палитры dark/light, `/theme`), `terminal_theme.py` (OSC 11/2031); Host не ставит `Interactive=true` (нет прогресс-заметок и снятия лимита ходов) | — |
+| CLI `freehand` | один ход, `-p`, `-C`, `--session`, `--timeout`, `--context-window`, цены, память, Valkey, `kv`, справка | только Chat Completions через OpenAI SDK | нет `login`, `models --sync`, `web`, `acp`, `gc` как подкоманд | — |
+| Веб-сервер `freehand-web` | протокол `/api/*`, токен, билеты, SSE, сессии, настройки, подключения, поиск, файлы/PDF/картинки, CSV, Git-панель, экспорт, корзина, рабочие каталоги, статика оригинала | ASP.NET Core/Kestrel вместо `http.server`; `workbench-ui.json` вместо SQLite; JSON-конфиг настроек | нет `--background`/`web.json`/простоя; терминал, снимки/откат/файловые изменения, подсказка `/api/sessions/.../suggestion`, MCP-инструменты, вход ChatGPT/Copilot; `openai-responses` идёт через Chat Completions | — |
+| ACP `Freehand.Acp` | JSON-RPC 2.0 stdio, `initialize`, `session/new`, `session/prompt`, `session/cancel`, `session/load`, MCP-мост, лимиты кадров/сессий | ядро не потоковое: текст одним `agent_message_chunk`, вывод команды итоговым `tool_call_update` | нет событий повтора, статусов `stopped_refusal`/`context_full`, `retry`/`transport_fallback` | отдельного `freehand acp` в CLI нет — есть программа `Freehand.Acp` |
+| Каталог и превью | `model-metadata.json`, `model-icons.json` (sha256 совпадает), `ModelMetadata`, `ModelIcons`, `HtmlPreviews` | встроенные ресурсы; `Freehand.Preview` как часть `Freehand.Acp/Preview` | — | — |
+| Desktop `desktop/` | окно, меню и горячие клавиши, своя карточка уведомления со звуком, восстановление черновиков, слежение за сервером/перезапуск, проверка обновлений, `development.js` | запускает `freehand-web --port 0 --cwd` и сам останавливает его при выходе (у `freehand-web` нет фонового режима); обновления настраиваются и без ленты честно деградируют | сборка/запуск Electron, упаковка и обновления не проверены в этом окружении; нет фонового переживания сервером закрытия окна | Python-бандл PyInstaller, `bundle_entry.py` |
+| Harbor | поток «загрузить каталог сессии → `src/run.sh` → `.state/meta.json` → скачать» | рантайм в контейнере — C#-`freehand-harbor`, а не Python | `prompt_cache_key=false` не отключается ядром; `harbor`/Docker не проверялись | — |
+| Не переносилось | — | — | — | `runtime/pylaunch.py`, TUI-модули Python, `install.sh`, workflow релизов |
 
-Оценки: **совпадает** / **отличается намеренно** (Windows, .NET, `IChatClient`) / **упущено** / **добавлено от себя**.
+## Подробно по областям
 
-### 1. Системный промпт
-
-| Оригинал | Порт | Оценка |
-|---|---|---|
-| `src/freehand/prompt.md:1-7`, 4 абзаца | `src/Freehand.Core/prompt.md:1-7`: абзацы 1 и 4 дословно те же | совпадает |
-| `prompt.md:3` — `Tool: bash.` (текст без подстановки) | `prompt.md:3` — `Tool: {tool_name}.`, подставляется `bash` или `pwsh` (`Agent.cs:116`) | отличается намеренно (на Windows без Git Bash средство называется `pwsh`) |
-| `prompt.md:5` — «add it as {image_part} to {transcript_path}»; `{image_part}` = словесное имя части API: «an input_image part» (`runtime/providers.py:227`), «an image_url part» (`:888`), «an image block» (`:1259`); подстановка в `runtime/agent.py:926-927` | `prompt.md:5` — «add it as {image_part} to the contents of a message in {transcript_path}»; `{image_part}` — JSON-литерал `{"$type": "data", "uri": "data:image/png;base64,..."}` (`Agent.cs:118`) | отличается намеренно (формат файла — сериализация `ChatMessage`); формулировка дописана |
-| Файл контекста называется `transcript.json` (`runtime/agent.py:926`) | `context.json` (`Agent.cs:109`) | отличается намеренно |
-| Прогресс-инструкции `runtime/progress.py:7-17` дописываются к промпту при `progress_updates=true` (`runtime/agent.py:928-929`); для интерактивных сессий это значение по умолчанию (`session.py:555-558`) | нет | упущено |
-| `INTERACTIVE_NOTE` дописывается к промпту интерактивной сессии (`session.py:44-45, 586`) | нет; интерактивный режим CLI (`Program.cs:193-226`) шлёт тот же промпт | упущено |
-| `DISPLAY_NOTE` для web/desktop (`session.py:36-42, 585`) | — | вне ядра (web/desktop не переносятся) |
-| К первому сообщению добавляется `<context>`: окружение (cwd, ОС, оболочка, дата, корень git; `session.py:983-992`), личный `~/.freehand/AGENTS.md`, проектные `AGENTS.md`/`CLAUDE.md` от корня git до cwd в доверенной папке, список skills и MCP (`session.py:1055-1078`). Вызывают `cli.py:623`, `ui.py:2008-2010`, `control.py:686` | нет. Рабочий каталог есть только в описании средства (`Agent.cs:152`), ОС — только словом «Windows» в нём же (`Agent.cs:121-125`) | упущено |
-
-### 2. Средство оболочки
-
-| Оригинал | Порт | Оценка |
-|---|---|---|
-| Имя `bash` (`runtime/agent.py:302`) | `bash` или `pwsh` по найденной оболочке (`Shell.cs:42-83`, `Agent.cs:150-151`) | отличается намеренно |
-| Описание: «Run a bash command (bash -lc) as {user} in the workdir from config.json … process group is killed after timeout_s … nohup CMD > LOG 2>&1 &» (`runtime/agent.py:303-307`) | «Run a bash command (Git Bash on Windows…) in {полный путь} … process tree is killed after timeout_s seconds (default 120) … nohup/Start-Process» (`Agent.cs:121-155`) | отличается намеренно: нет учётной записи, вместо «workdir from config.json» указан путь и значение по умолчанию |
-| Схема: `command` (string), `timeout_s` (integer, «seconds before the command is killed»), `description` — обязательны `command` и `description`, `additionalProperties: false` (`runtime/agent.py:276-294, 308-316`) | те же поля, типы и обязательность (`Agent.cs:129-149`) | совпадает |
-| Описание параметра `description` — длинное: запрет слов «complex»/«risk», не повторять команду, 5–10 слов, шесть примеров (`runtime/agent.py:279-292`) | одна фраза: «clear, concise description … in the person's language; the person often reads it without seeing the command» (`Agent.cs:143-144`) | упущено (сокращено) |
-| Таймаут по умолчанию `bash_timeout_s=120`, допустимо 1..86400, иначе «bash: timeout_s must be between 1 and 86400 seconds, got N; the command was not run» (`runtime/agent.py:211, 1507-1514`) | 120 (`Agent.cs:33`), 1..86400, текст ошибки слит в одну фразу (`Agent.cs:308-319`) | совпадает |
-| Запуск `bash -lc CMD`: login-оболочка, читает профиль (`runtime/agent.py:1525-1531`) | `bash script.sh`: файл сценария в `%TEMP%`, без `-l`, без профиля; pwsh — `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File` (`Shell.cs:96-137`) | отличается намеренно (кодировка и кавычки на Windows), но профиль пользователя не читается |
-| Статус: `[exit {rc}, {dur:.1f}s]` или `[killed after {t}s timeout]` после вывода (`runtime/agent.py:1581-1582`) | тот же формат (`Agent.cs:343-346`) | совпадает |
-| Обрезка в середине: `tool_output_max_chars=40000`, маркер `…[N chars truncated; full output: PATH]…`, полный вывод сохраняется в `log/outputs/tNNN_cK.txt` (`runtime/agent.py:212, 540-547, 1499-1500, 1580`) | 40 000, тот же способ, маркер `…[N chars truncated]…` без пути; полный вывод нигде не сохраняется (`Agent.cs:333-341`) | упущено (полный вывод) |
-| Вывод пишется в файл, а не в канал; читается не более 4 МБ (2 МБ с начала и 2 МБ с конца) (`runtime/agent.py:1526-1574`) | вывод копится в `StringBuilder` целиком, без предела (`Shell.cs:139-169`) | отличается намеренно; предела памяти нет |
-| Окружение: `shell_environment_policy` фильтрует переменные (`runtime/shellenv.py:16-43`), добавляется `FREEHAND_SESSION` (`runtime/agent.py:1518-1519`) | окружение наследуется целиком, `LANG=C.UTF-8`, если переменная не задана (`Shell.cs:129`); `FREEHAND_SESSION` нет | упущено (политика окружения) |
-| stdin — `/dev/null` (`runtime/agent.py:1531`) | stdin закрыт сразу (`Shell.cs:156`) | совпадает |
-| Кодировка: UTF-8 с заменой битых байтов (`runtime/agent.py:1575`) | UTF-8 (`Shell.cs:123-124`), для pwsh — UTF-8 и `PlainText` в сценарии (`Shell.cs:102`) | совпадает |
-| По таймауту — `killpg(SIGKILL)` группы процессов (`runtime/agent.py:1550-1556`); фоновые `nohup … &` переживают нормальное завершение | job object + `TerminateJobObject` на Windows, `Kill(entireProcessTree)` на Unix; job без `KILL_ON_JOB_CLOSE` (`Shell.cs:144-197`) | отличается намеренно, поведение то же |
-| Хвост фоновой команды, держащей вывод: не возникает — вывод идёт в файл | ждём остаток не дольше 1 с (`Shell.cs:203-205`) | отличается намеренно |
-| Рабочий каталог создаётся при необходимости (`runtime/agent.py:1515-1516`) | так же (`Shell.cs:94`) | совпадает |
-| Неизвестное средство — `unknown tool {name}` (`runtime/agent.py:1862`); невалидный JSON аргументов — `arguments are not valid JSON` (`:1847-1849`) | `unknown tool X; the only tool is bash` (`Agent.cs:300-303`); невалидный JSON превращается в «missing argument command» (`Agent.cs:291-306`) | добавлено от себя (подсказка в тексте); сообщение о битом JSON неточное |
-| Исключение средства — текст ошибки модели, без сбоя хода (`runtime/agent.py:1865-1867`) | исключение `Shell.RunAsync` (например, `IOException` при записи сценария) рвёт `RunAsync` | упущено |
-| Хук `pre_bash` может запретить команду: «bash: blocked by hook: …» (`runtime/agent.py:1520-1523`) | нет | упущено (см. п. 8) |
-
-### 3. Файл контекста
+### 1. Ядро (`src/Freehand.Core`)
 
 | Оригинал | Порт | Оценка |
 |---|---|---|
-| `{"items": [...]}` в родном формате API провайдера, `indent=1`, `ensure_ascii=False`, атомарная запись через `.tmp` + `os.replace` (`runtime/agent.py:340-345, 1002-1011`) | `{"items": [...]}`, сериализация `ChatMessage` из MEAI с отступами, неэкранированная кириллица; `File.WriteAllBytes` без временного файла (`Agent.cs:231-239`) | отличается намеренно (формат); упущено (атомарность) |
-| Пишется после каждого хода и сразу после сообщения пользователя (`runtime/agent.py:1679, 1874`) | так же (`Agent.cs:250, 371`) | совпадает |
-| Перечитывается перед каждым вызовом модели и после средств хода (`runtime/agent.py:1721, 1870`), между ходами (`:1674`) | в начале `RunAsync` и после средств хода (`Agent.cs:242, 355`); после средств сразу идёт запись, так что результат тот же | совпадает |
-| Правка определяется по SHA-256 сырых байтов (`runtime/agent.py:1021`) | так же (`Agent.cs:198-202`) | совпадает |
-| Сообщения текущего хода дописываются после версии из файла: «loaded your edited transcript.json (a -> b items; the N items of the current turn were appended after them)» (`runtime/agent.py:1023, 1036, 1040-1041`) | то же, «messages» вместо «items» (`Agent.cs:220-227`) | совпадает |
-| Битый файл: заметка «…was edited but could not be loaded (…); the previous transcript is used», хэш запоминается (`runtime/agent.py:1029-1032`) | то же (`Agent.cs:213-218`) | совпадает |
-| Правку, отвергнутую API (400/422 или ошибка схемы в потоке), откатывают к `transcript.last_good.json` с заметкой «the API rejected your edited transcript …; the last accepted transcript was restored» (`runtime/agent.py:560-574, 1009-1011, 1753-1763`) | нет `last_good`, нет отката: исключение API рвёт `RunAsync` (`Agent.cs:258-261`), а битая история остаётся в файле и ломает каждый следующий запуск | упущено |
-| Битый `transcript.json` при продолжении — загрузка из `last_good` (`runtime/agent.py:1084-1094`) | при первом `RunAsync` битый файл даёт заметку «previous context is used», а предыдущий контекст пуст (`Agent.cs:205-218`); разговор молча начинается заново | упущено |
-| Продолжение сессии без правки: файл читается в `load_state`, хэш запоминается, заметки нет (`runtime/agent.py:1077-1095`) | при продолжении `savedHash` пуст, и модель получает «[harness] loaded your edited context.json (0 -> N messages)» (`Agent.cs:84, 186-228, 242`) | добавлено от себя (ложная заметка о правке) |
-| Вызовы без результата после сбоя получают результат «[harness] this tool call has no result…» и заметку модели (`runtime/agent.py:367, 969-978, 1631-1632`); 400 «unpaired» тоже чинится (`:1764-1765`) | нет; результаты дописываются только при отмене (`Agent.cs:382-392`) | упущено |
-| Картинки: модель добавляет часть-картинку в файл; Claude-провайдер подставляет файл по пути `path` только при отправке (`runtime/providers.py:1456-1486`); если API отверг картинку, все картинки заменяются заглушкой и даётся заметка (`runtime/agent.py:505-521, 1766-1781`) | модель может вписать `DataContent` (`Agent.cs:118`); пути к файлу нет; отказ API не обрабатывается — ход падает | упущено (восстановление); отличается намеренно (формат) |
-| Отвергнутые рассуждения (`reasoning`, `thinking`) удаляются с заметкой (`runtime/agent.py:1782-1790`) | нет | упущено (при Chat Completions рассуждений в контексте нет, поэтому сейчас не проявляется) |
-| Заметки `[harness]` — отдельные сообщения: developer (Responses, `runtime/providers.py:232-236`), system на новых Claude или user-текст (`:1275-1286`), user (Chat, `:901-905`) | все заметки и строка счётчика — одно user-сообщение (`Agent.cs:245, 369-370`) | отличается намеренно (`IChatClient` не знает роли developer); заметки и счётчик слиты |
-| Межпроцессная блокировка сессии `fcntl.flock` (`runtime/agent.py:1584-1599`), подхват чужого сохранения `sync` (`:1056-1071`) | только флаг в процессе `FreehandSession.Running` (`FreehandAgent.cs:33-34, 146-149`); в CLI нет ничего | упущено (низкая) |
+| `prompt.md`, 4 абзаца; `INTERACTIVE_NOTE`, `ProgressReminder.Prompt` | `src/Freehand.Core/prompt.md` с подстановками `{memory}`, `{tool_name}`, `{transcript_path}`, `{image_part}`, `{project_path}`; `InteractiveNote` при `AgentOptions.Interactive`; `Progress.cs` (порог 5 молчаливых ответов / 60 с, максимум 3 напоминания) | совпадает |
+| Средство `bash`: схема `command`/`timeout_s`/`description`, длинное описание `description`, таймаут 1..86400, `bash -lc`, вывод в файл и обрезка 40 000 с путём `log/outputs/tNNN_cK.txt` | `Agent.cs`: то же, обрезка с `…[N chars truncated; full output: PATH]…`, полный вывод в `<сессия>/log/outputs/tNNN_cK.txt`; на Windows без Git Bash — `pwsh` | совпадает / отличается намеренно |
+| `tool_specs(user)` — имя пользователя в описании | нет имени пользователя (команды идут от текущего) | отличается намеренно |
+| `shell_environment_policy` (`inherit`, excludes/include_only/set), `FREEHAND_SESSION` в окружении команды | `Shell.cs` наследует окружение целиком, добавляет `LANG=C.UTF-8`; политика не применяется, `FREEHAND_SESSION` не ставится | **ещё уступает** |
+| Файл контекста: правка подхватывается по SHA-256, `last_good` после принятого запроса, откат при 400/422, ремонт пар при загрузке и 400 «unpaired», атомарная запись | `Agent.cs`: `context.json`, `context.last_good.json`, `TryRestoreLastGood`, `RepairToolPairs`, `WriteFileAtomic`; формат — сериализация `ChatMessage` MEAI | совпадает (формат отличается намеренно) |
+| Сжатие `compaction.py`: сводка по разделам, последние 20 000 токенов, границы пар, архиваривание, порог/край окна/переполнение, `context_full` | `Compaction.cs` + `Agent.CompactContextAsync`: `CompactionOptions` (Enabled, ThresholdTokens, ReserveTokens=16384, KeepRecentTokens=20000), архив `log/outputs/compaction-*.json`, статус `context_full`, `CompactionEvent` | совпадает |
+| Лимиты `max_turns` (1000, в интерактиве снят), `max_cost_usd`, статусы `stopped_max_turns`/`stopped_max_cost` | `AgentOptions.MaxTurns=1000`, `MaxCostUsd`, проверки до и после сжатия, статусы `stopped_max_turns`/`stopped_max_cost`; в интерактиве (`Interactive=true`) лимит ходов снят | совпадает |
+| Пустой ответ: до 3 повторов без записи в контекст | `Agent.cs`: `emptyReplies >= 3` → статус `error` | совпадает |
+| Обрезанный ответ (`incomplete`): ещё ход и заметка | заметка `[harness] the model response was cut off: {"reason":"length"}` | совпадает |
+| Отказ классификатора: ничего не сохранять, `stopped_refusal` | `ChatFinishReason.ContentFilter` → `stopped_refusal` без записи ответа | совпадает |
+| Отмена: результаты открытым вызовам и заметка `[harness] the user interrupted your previous turn.` | `[cancelled by the user]` + та же заметка | совпадает |
+| Повторы: `request_max_retries` 4 (5xx), `stream_max_retries` 5 (408/409/429/обрыв), `Retry-After`, локальный отказ после 3 попыток, `retry_budget_s`, `unbounded_connection_retries`, `stream_idle_timeout_ms` | `Agent.CallModelAsync`: экспонента от 0,2 с с джиттером, `Retry-After`, 5xx → request-счётчик, 408/409/429 и сетевые → stream-счётчик, локальный отказ → 3 попытки; `retry_budget_s`, безграничное ожидание сети и таймаут простоя не реализованы | **ещё уступает** (частично) |
+| Ошибки по статусу, `FailureText` | `ModelErrors.cs`: разбор тела, коды без повтора, понятные тексты, «ничего не слушает по адресу …» | совпадает |
+| Стоимость: встроенная таблица `PRICING`, `pricing_per_token`, длинный тариф, запись в кэш, `cost_usd` шлюза | `ModelPricingTable.cs` + `AccountUsage`: обычный/кэш/запись/выход, длинный тариф (`LongContextAbove`), `cost_usd` из ответа шлюза не берётся | совпадает / малая уступка |
+| Счётчик и `.state/meta.json` (ход, токены, стоимость, `t0`) | строка `MeterLine()` и `<сессия>/meta.json` (путь отличается: не `.state/`); переживает перезапуск (`LoadMeta`/`SaveMeta`), `status_line` всегда включён | совпадает (путь отличается) |
+| `<context>`: окружение, личный `~/.freehand/AGENTS.md`, проектные `AGENTS.md`/`CLAUDE.md` до корня git в доверенной папке, список скиллов | `ProjectContext.cs` (`BuildContextBlock`, `Trust`, `SetTrust`, `ProjectFiles`), `Agent` вставляет блок при `IncludeContextBlock` и `ProjectInstructions`; CLI спрашивает доверие в интерактиве | совпадает |
+| Картинки пользователя (`submit(text, images)`), восстановление при отказе API | ядро принимает только текст; картинки в веб-интерфейсе уходят отдельным путём `SessionStore`/`SessionContext` (см. Web); в `FreehandAgent` картинки из сообщений отбрасываются | **ещё уступает** (ядро) |
+| Заметки harness отдельными сообщениями, роли developer/system | все заметки и счётчик — user-сообщение | отличается намеренно (`IChatClient`) |
+| Межпроцессная блокировка `flock`, подхват чужого `sync` | только флаг `Running` в сессии `FreehandAgent` | **ещё уступает** (низкая) |
+| Память `MEMORY.md` | `Agent` читает глобальный и проектный файлы случайно размеченным блоком, лимит `MemoryMaxChars` (20 000), ссылки не читаются; `FreehandPaths` | совпадает |
+| Хуки `on_session_start`/`pre_bash`/`post_bash`/`post_turn` из `~/.freehand/config.json`, запрет команды ненулевым кодом | `UserHooks.cs` + `FreehandHooks` (AGENT-HOOKS-0.1), Host подключает оба режима; `pre_bash`-запрет из пользовательских хуков реализован в Host | совпадает |
+| Прогресс-инструкции в интерактиве по умолчанию | `AgentOptions.ProgressUpdates ?? Interactive`; CLI ставит `Interactive = prompt is null`; Host/Web `Interactive` не выставляют — в TUI прогресс-заметок нет | **ещё уступает** (Host) |
 
-### 4. Строка счётчика
-
-| Оригинал | Порт | Оценка |
-|---|---|---|
-| `[harness] turn {t} \| context {last:,}{ / window} tokens \| total in {in:,} (cached {c:,}) out {out:,}{ \| $cost} \| {min:.1f} min elapsed` (`runtime/agent.py:1602-1608`) | тот же текст и разделители (`Agent.cs:356-367`) | совпадает |
-| Добавляется после каждого хода, в том числе последнего; отключается `status_line` (`runtime/agent.py:251, 1872-1873`) | после каждого хода, всегда (`Agent.cs:356-372`) | совпадает (без переключателя) |
-| Контекст — `input_tokens` последнего запроса (`runtime/agent.py:1361, 1390`) | `InputTokenCount` последнего ответа (`Agent.cs:265-268`) | совпадает |
-| Цены: `pricing_per_token` из config, иначе встроенная таблица `PRICING` по имени модели без префикса шлюза, иначе `models.json`, иначе `cost_usd` из ответа шлюза; без цены стоимость не выводится (`runtime/agent.py:95-192, 1366-1382`) | только `ModelPricing` от вызывающего, CLI `--price-in/--price-out/--price-cached` (`Agent.cs:16, 272-277`; `Program.cs:74-76, 132`) | отличается намеренно (каталог цен не переносится); стоимость шлюза (`cost_usd`) не берётся — упущено |
-| Формула: обычный вход, чтение кэша, **запись в кэш** (`cache_write`), выход; «длинный» тариф выше `LONG_CONTEXT_ABOVE=272000` или `long_above` (`runtime/agent.py:100, 1371-1374`) | вход без кэша, кэш, выход; ни записи в кэш, ни длинного тарифа (`Agent.cs:272-277`) | упущено |
-| Окно контекста: `context_window` из config; для новой сессии — из каталога моделей (`session.py:567`) | только `--context-window` (`Program.cs:73`) | отличается намеренно |
-| Ход, токены, стоимость и `t0` хранятся в `.state/meta.json` и переживают перезапуск (`runtime/agent.py:725-734, 1073-1083`) | поля экземпляра (`Agent.cs:82-91`): после перезапуска ход 1, токены и стоимость с нуля | упущено |
-| Время — от создания сессии, по стенным часам (`runtime/agent.py:726, 1608`) | `Stopwatch`, который идёт только внутри `RunAsync` (`Agent.cs:82, 241, 396`) | отличается: в интерактиве ожидание человека не считается |
-
-### 5. Цикл
+### 2. Провайдеры (`Freehand.OpenAI`, `Freehand.Anthropic`)
 
 | Оригинал | Порт | Оценка |
 |---|---|---|
-| Конец задачи — ответ без вызова средства и `status != "incomplete"` (`runtime/agent.py:1877-1879`) | ответ без вызова и `FinishReason != Length` (`Agent.cs:374-379`) | совпадает |
-| Обрезанный ответ: ещё ход и заметка «[harness] the model response was cut off: {details}» (`runtime/agent.py:1837-1838`) | ещё ход, заметки нет | упущено (заметка) |
-| Пустой ответ (ни текста, ни вызовов): до 3 повторов без записи в контекст, затем ошибка (`runtime/agent.py:1817-1832`) | пустой ответ возвращается как итог задачи | упущено |
-| Несколько вызовов за ход: выполняются по порядку; `parallel_tool_calls=true` в запросе (`runtime/agent.py:207, 244, 1843-1869`) | по порядку (`Agent.cs:288-352`); `AllowMultipleToolCalls` не задаётся | совпадает |
-| Сеть и лимиты: до 4 повторов запроса на 5xx с экспонентой от 0,2 с, `Retry-After`, 408/409/429, до 5 повторов потока, бесконечное ожидание пропавшей сети, «никто не слушает» на localhost после 3 попыток, коды без повторов (`runtime/agent.py:76-89, 605-675, 1113-1348`) | в ядре нет. Повторы делает только встроенный конвейер `System.ClientModel` 1.16.0 клиента OpenAI в CLI; число попыток и коды в XML-документации пакета не указаны — не проверено | упущено |
-| Ошибка API — понятный текст по статусу (401/402/403/404/413/429/5xx) (`runtime/agent.py:1214-1253`) | сообщение исключения SDK (`Program.cs:185-190, 216-220`) | упущено (низкая) |
-| Отказ классификатора безопасности: ничего не сохраняется, ход останавливается (`runtime/agent.py:981-1000, 1811-1815`) | ответ с `ContentFilter` сохраняется и считается итогом | упущено (низкая) |
-| Отмена: результат «[interrupted by the user before this finished]» для открытых вызовов и заметка «[harness] the user interrupted your previous turn.» (`runtime/agent.py:1693-1703`) | результат «[cancelled by the user]», заметки модели нет (`Agent.cs:382-392`) | отличается; заметка упущена |
-| Продолжение: `load_state` + восстановление пар + журнал (`runtime/agent.py:1077-1095, 1620-1633`) | повторный `RunAsync` или `--session` с существующим `context.json` (`Program.cs:127-129`); `FreehandSession` хранит каталог (`FreehandAgent.cs:11-35, 92-101`) | совпадает по сути (см. п. 3 о заметке и парах) |
-| Лимиты: `max_turns=1000` на запуск (в интерактиве снят), `max_cost_usd`, проверка до и после сжатия (`runtime/agent.py:215-216, 1716-1719, 1730-1731`; `session.py:556`). `limits.py` — не лимиты цикла, а остаток тарифного плана ChatGPT через Codex CLI для интерфейса (`limits.py:1-15`) | нет ни ходов, ни стоимости, ни времени | упущено |
-| Потоковая передача включена по умолчанию, таймаут простоя потока 300 с (`runtime/agent.py:200, 227`) | `GetResponseAsync` без потока (`Agent.cs:258`) | отличается намеренно (README порта) |
-| Сообщения, поставленные в очередь во время хода (`queue_message`, `take_pending`, steering), уходят на следующем вызове (`runtime/agent.py:832-872, 1723-1726`) | нет | вне ядра (интерфейс) |
+| Три API: Responses, Anthropic Messages, Chat Completions | `OpenAIResponsesChatClientProvider`, `AnthropicChatClientProvider`, `OpenAIChatClientProvider`, зарегистрированные в `FreehandSettings.Types` | совпадает |
+| Кэш промпта: `prompt_cache_key` + заголовок `session_id`; Chat `x-session-id`; Anthropic `cache_control` + до 3 последних точек; OpenRouter `anthropic/*` | `OpenAIResponsesProviderClient`, `OpenAIChatCompletionsClient`, `AnthropicCache.cs`; тесты `ProviderCacheTests` | совпадает |
+| Рассуждения: `reasoning_effort=high` по умолчанию, `off/xhigh/max`, адаптивное мышление Anthropic, поля по вендорам Chat, `reasoning_content`/`reasoning_details` | `ProviderSupport.ResolveReasoningEffort`, `ChatVendor.cs`, `AnthropicProviderChatClient`, тесты `ProviderReasoningTests` | совпадает |
+| Сохранение рассуждений между ходами: зашифрованные reasoning Responses (`store:false`, `include: reasoning.encrypted_content`), подписанные thinking-блоки, redacted, `reasoning_content` | `OpenAIResponsesInput.cs`, `AnthropicProviderChatClient`, конвертация `TextReasoningContent`; переживает запись/чтение `context.json` | совпадает |
+| `send_reasoning`, `request_extra`, `service_tier`, `max_output_tokens`, `accounts` | `ChatVendor.SendsReasoning`, `ProviderOptions.GetObjectFields`, `service_tier`, `max_output_tokens`, `ProviderTransport.Deployment` | совпадает |
+| `cache_keepalive_s`/`cache_keepalive_max` Anthropic во время команд | нет | **ещё уступает** |
+| Ошибки провайдеров, `Retry-After`, без утечки ключа | `OpenAIRequestException`, `AnthropicRequestException`, `ProviderTests` | совпадает |
+| WebSocket-транспорт Responses, Copilot-мост, Google Vertex | нет | не применимо (вне переноса) |
 
-### 6. Сжатие контекста
+### 3. CLI `freehand` (`src/Freehand.Cli`)
 
-| Оригинал | Порт | Оценка |
+Совпадает: один ход `-p` (активность в stderr, итог в stdout), интерактивный цикл строк, `-m`, `--base-url`,
+`-C`, `--session`, `--timeout`, `--context-window`, `--price-in/--price-out/--price-cached`, `--no-memory`, `kv`,
+подсказка `FREEHAND_API_KEY`/`OPENAI_API_KEY`, вопрос о доверии к папке, счётчик и полный вывод команд.
+Отличия: только OpenAI Chat Completions (`ChatClient`), нет `login`, `models --sync`, `web`, `acp`, `gc` как
+подкоманд CLI (веб — отдельная программа `freehand-web`, ACP — `Freehand.Acp`).
+
+### 4. TUI `freehand-agents` (`src/Freehand.Agents.Host`)
+
+Совпадает по смыслу: TUI OpenCode (лента, редактор, история, `Tab`, `Alt+Enter`, статус-бар с полосой контекста),
+`Ctrl+P/Ctrl+M` выбор модели, `/help`, `/model`, `/thinking`, `/voice`, `/mcp`, `/skills`, `/skill`, `/context`,
+`/details` (SQLite-детализация), `/clear`, `/exit`, `/undo`, `/rewind`, `/export` (HTML/Markdown), `/stats`
+(Freehand, Codex, Claude Code, `--by-model`), `/git`, `/commit`, `/push` (план и подтверждение), `/pull`
+(`--ff-only`), `/branch`, `/worktree`, `/merge-back`, `/connections`, `/suggest`; пользовательские команды
+`/init`, `/review`, `~/.freehand/commands/*.md`, `@файл`, `!команда`, `!!команда`; вложения и картинки
+(`Attachments.cs`, `ClipboardImage.cs`, `Inputs.cs`); снимки `Snapshots.cs`; хуки пользователя `UserHooks.cs` и
+AGENT-HOOKS (`HookStubs.cs`); MCP (`McpManager`, `McpTrust`); голос (`Freehand.Voice`); журнал Serilog с маской
+секретов (`Journal.cs`); `--harness`, `--hyperlight`, `--mcp-skills`, `--auto-approve`, `--no-hooks`, `--plain`,
+`--no-mcp`, `--trust-project-mcp`.
+
+**Ещё уступает**:
+- нет `brand.py` (braille-логотип и слоган), `style.py` (палитры dark/light, `/theme`, тематизация rich) и
+  `terminal_theme.py` (опция 2031, OSC 11, автоопределение фона) — в Host только фиксированные ANSI-цвета
+  (16 цветов) и свой баннер с «Freehand (OpenCode • …)»;
+- Host не выставляет `AgentOptions.Interactive = true`, поэтому `INTERACTIVE_NOTE`, прогресс-инструкции и снятие
+  лимита ходов в TUI не действуют (Core это умеет);
+- голосовой ввод: локальный ASR (`Freehand.Voice`) есть, но проверялся только тестами; живого микрофона/модели в
+  окружении подготовки порта не было.
+
+### 5. Веб-сервер и интерфейс (`src/Freehand.Web`)
+
+Совпадает: оригинальная страница `wwwroot` (app.js, workbench.js, panels.js, terminal.js, md.js, i18n, файловые
+иконки и логотипы) без изменений; сервер на `127.0.0.1` с токеном, проверкой `Host`/`Origin`, билетами для
+`images`/`queued-images`/`file`/`pdf`/`events`/`bootstrap.js`, CSP; SSE-поток событий сессии с `Last-Event-ID`,
+`hello`, пропущенными событиями и пингом; сессии, проекты, закреплённые/архивные, корзина, рабочие каталоги
+`workspaces`, поиск, настройки и соединения, ключи в `auth.json` (`api_keys`), список моделей, метаданные и
+иконки моделей, файлы/PDF/картинки/CSV, Git-панель (status, diff, stage/unstage/discard, commit, push с `expect`,
+pull, fetch, ветки, worktree, stash, remote, PR), экспорт HTML/Markdown, `scripts`/`skills`/`advanced`/`health`,
+`branch`, `flag`, `title`, очередь/steer/unqueue, `interrupt`, `file-action` (открыть в редакторе/папке),
+`save-as`/`promote`, `workbench-ui` (JSON-файл).
+
+**Ещё уступает** (видно в интерфейсе):
+- встроенный терминал: `/api/workbench/terminal` отвечает «Integrated terminals are not available…» (на Windows —
+  «require macOS or Linux»), `/api/workbench/terminals` всегда пуст;
+- снимки файлов: `changes`, `rewind-preview` возвращают `off: "File checkpoints are not available in Freehand.NET."`,
+  `revert-files`, `put-back`, `undo`, `rewind` отклоняются 409; ветвление разговора (`branch`) работает;
+- `/api/sessions/{id}/suggestion` отвечает `disabled` — подсказка следующего сообщения выключена;
+- `/api/mcp/{name}/tools` отвечает 502 «MCP tool discovery is not available…» (настройка серверов в Settings есть);
+- `/api/login` для `chatgpt`/`copilot` возвращает ошибку «sign-in is not available in Freehand.NET; save an API key
+  instead», `/api/workbench/limits-install` — «not available»; провайдер `github-copilot` в настройках есть, но
+  клиент для него не создаётся (`ResolveChatClient` строит только Anthropic или OpenAI Chat Completions);
+- поле `openai-responses` в настройках Web фактически обслуживается `OpenAIChatClientProvider` (Chat Completions),
+  а не `OpenAIResponsesChatClientProvider`; `model_options`, `request_extra`, `service_tier` в Web-сессии к
+  запросу не применяются (в отличие от Host/CLI и `Advanced`-настроек, которые лишь сохраняются);
+- нет фонового режима `--background`, `web.json`, автозавершения по простою и `stale` в `/api/ping` (это
+  компенсирует desktop-оболочка, владеющая процессом);
+- `StatePatch` (состояние интерфейса) хранит `workbench-ui.json` вместо SQLite и не учитывает `client`/`seq`
+  ревизии (см. «workbench_state.py» ниже).
+
+### 6. ACP (`src/Freehand.Acp`, `Freehand.Preview`)
+
+Совпадает: JSON-RPC 2.0 на stdio, `initialize` (v1), `session/new`, `session/prompt`, `session/cancel`,
+`session/load` (повтор истории без исполнения), текстовые/ресурсные/встроенные/image-блоки, MCP-серверы клиента
+(stdio и Streamable HTTP, имена, коллизии с глобальными), `AcpMcpBroker`/`AcpMcpBridge`/`AcpMcpCli`, лимиты
+16 МиБ на кадр, 64 сессии, 64 MCP-сервера, ограниченная очередь вывода, `AcpFiles`, `AcpImageChatClient`.
+Отличия: ядро порта не потоковое (текст одним `agent_message_chunk`, вывод команды — итоговым
+`tool_call_update`), нет событий `retry`/`transport_fallback` и статусов `stopped_refusal`/`context_full`;
+`session/load` и MCP-заметки работают через `AcpSession` (см. `src/Freehand.Acp/README.md`). Точка входа —
+программа `Freehand.Acp` (`dotnet run --project src/Freehand.Acp` или собранный `Freehand.Acp`), а не подкоманда
+`freehand acp`. Подробности: [docs/acp.md](acp.md).
+
+### 7. Каталог, превью, голос
+
+- `src/Freehand.Catalog`: `ModelMetadata` и `ModelIcons` поверх встроенных `Data/model-metadata.json` и
+  `Data/model-icons.json` — данные и лицензия совпадают с оригиналом по sha256, сети не требуется.
+- `src/Freehand.Acp/Preview` (`Freehand.Preview`): `HtmlPreviews` — loopback-сервер на `127.0.0.1:0`, грант на
+  каталог, только разрешённые типы, до 30 МБ, CSP `sandbox allow-scripts` без `allow-same-origin`, проверка `Host`;
+  покрыт `HtmlPreviewTests`, но в `Freehand.Web`/`Freehand.Acp` пока не подключён.
+- `Freehand.Voice`: локальный голосовой ввод (WASAPI-захват, ресемплинг, мел-спектрограмма, ONNX-модель GigaAM,
+  словарь терминов); живьём не проверялся.
+
+### 8. Desktop (`desktop/`)
+
+Перенесены `main.js`, `preload.js`, `recovery.js`, `updates.js`, `development.js`, `notice*.js/html`,
+`build/icon*.png`, `entitlements.mac.plist`, `scripts/dev-app.js`, `scripts/release-updates.js`, `package.json`.
+Адаптация: `main.js` ищет и запускает `freehand-web` (`--port 0 --cwd <папка>`), разбирает строку
+`Freehand web is running: http://127.0.0.1:<порт>/?token=…` (и на будущее JSON `{"url","stale"}`), владеет
+процессом и останавливает его через `/api/shutdown` при выходе; `development.js` берёт страницу из
+`src/Freehand.Web/wwwroot`; `updates.js` читает ленту из `package.json` (`freehandUpdateApi`,
+`freehandUpdateReleases`) или `FREEHAND_UPDATE_API`/`FREEHAND_UPDATE_RELEASES` и без ленты отвечает «Updates are
+not configured for this build», а при недоступном `electron-updater`/сети предлагает ручную загрузку или
+страницу релиза; `semver` имеет запасную реализацию, если `node_modules` не установлены. `bundle-cli.sh`,
+`bundle_entry.py`, `render-icons.py` не переносились (Python). Подробности: `desktop/README.md`.
+
+Не проверено: запуск Electron (`npm start`, `npm run smoke`), уведомления, восстановление окна, упаковка
+`electron-builder`, `dotnet publish` самодостаточного `freehand-web` (в окружении нет linux-runtime-пакетов);
+проверены `node --check` всех JS, `desktop/scripts/check.js`, логика `updates.js` и `recovery.js` в Node,
+протокол `/api/ping`, `/api/shutdown`, `/api/workbench/state` — на собранном `freehand-web`.
+
+### 9. Harbor, pylaunch, workbench_state, brand/style/terminal_theme
+
+| Модуль оригинала | Что сделано | Статус |
 |---|---|---|
-| `runtime/compaction.py` — итоговая сводка по разделам (`:16-34`), последние `keep_recent_tokens=20000` остаются как есть (`:13, 175-207`), граница не рвёт пары вызов — результат (`:181-193`). Включается в config (`enabled=false` по умолчанию, `:13`) | нет | упущено |
-| Даже выключенное, срабатывает: на краю окна (`window - reserve_tokens`, если окно известно) и при ошибке переполнения (`force=True`) (`runtime/agent.py:1404-1419, 1728-1729, 1746-1749`; `runtime/compaction.py:98-104, 251-261`). Старая история архивируется в `log/outputs/compaction-*.json` (`runtime/agent.py:1483-1484`) | переполнение окна — исключение API, задача обрывается | упущено |
-| Если сжать не удалось — статус `context_full` с объяснением (`runtime/agent.py:1750-1752, 1794-1800`) | нет | упущено |
+| `integrations/harbor.py` | `src/Freehand.Harbor` (рантайм в контейнере: `config.json`/`task.md` → `Freehand.Core.Agent`, `log/result.md`, `log/harness.log`, `.state/meta.json`) + питоновский шим `integrations/harbor/freehand/integrations/harbor.py` с тем же потоком загрузки/запуска/опроса/скачивания и `publish.sh` | перенесено, проверено локально против подставного Chat Completions; Harbor/Docker и linux-публикация не проверялись; `prompt_cache_key=false` ядром не отключается |
+| `runtime/pylaunch.py` | не нужен: C#-программы запускаются как обычные исполняемые файлы, рабочему каталогу нечего подменять в `sys.path`; `Freehand.Web`/`Freehand.Acp`/`Freehand.Harbor` — отдельные процессы | **не применимо** |
+| `workbench_state.py` | `Workbench.StateRead`/`StatePatch` (JSON `workbench-ui.json`), `WorkbenchGet` `state`, `bootstrap.js`; проверяются `changes.Count <= 100`, длина ключа, ключи `UiKeys` + `freehand.*`, слияние словарей черновиков, удаление `null`, лимит 48 МБ на значение и 96 МБ в сумме | **семантика покрыта с отличиями**: нет SQLite и `revisions` (`client`/`seq` принимаются, но порядок ревизий не проверяется — последняя запись побеждает); `health.ui_bytes` — размер JSON-файла |
+| `brand.py` | в Host только свой ANSI-баннер; braille-логотипа и слогана нет | **не перенесено** (зона Host TUI), известное отличие |
+| `style.py` | в Host фиксированные ANSI-цвета; палитр dark/light, `/theme`, rich/prompt_toolkit-тем нет | **не перенесено** (зона Host TUI), известное отличие |
+| `terminal_theme.py` | OSC 11/2031 и автопределение фона терминала не перенесены | **не перенесено** (зона Host TUI), известное отличие |
 
-### 7. Провайдеры и особенности API
+### 10. Безопасность (кратко; подробно — [security.md](security.md))
 
-| Оригинал | Порт | Оценка |
-|---|---|---|
-| Три формата: Responses, Anthropic Messages, Chat Completions — контекст хранится в родном формате (`runtime/providers.py:1-21`) | один `IChatClient`; CLI — OpenAI Chat Completions (`Program.cs:120-124`) | отличается намеренно |
-| Кэш промпта, Responses: `prompt_cache_key=session_id` и заголовок `session_id`. Без заголовка на маршруте ChatGPT кэш не находился (0 из 4 вызовов), с ним — 98 % префикса (`runtime/providers.py:335-350`, `runtime/agent.py:201, 237-238`). Chat: `x-session-id` (`runtime/providers.py:1058`) | ничего не передаётся | упущено |
-| Кэш промпта, Claude: `cache_control` верхнего уровня плюс до трёх точек там, где кончались последние запросы, чтобы правка контекста не переписывала весь префикс по цене записи (`runtime/providers.py:1189, 1308-1335, 1518`); OpenRouter `anthropic/*` — тоже (`:867-876`) | нет | упущено (сейчас Claude в CLI нет; в соседней сессии добавляются провайдеры) |
-| Рассуждение: `reasoning_effort="high"` по умолчанию (`runtime/agent.py:202`), передаётся в Responses (`runtime/providers.py:323-327`), Claude (adaptive thinking + `output_config.effort`, `:1520-1528`) и Chat (`request_extra`, поля под конкретных провайдеров `:748-810`) | не задаётся. В MEAI 11.1.0 есть `ChatOptions.Reasoning` (`ReasoningOptions.Effort`: None…ExtraHigh) — проверено по XML пакета; CLI его не заполняет, `AgentOptions.ChatOptions` позволяет задать снаружи | упущено |
-| Рассуждения между ходами: зашифрованные `reasoning` в Responses (`store:false`, `include: reasoning.encrypted_content`, `keep_reasoning_items=true`; `runtime/providers.py:259-266, 328`), thinking-блоки с подписями у Claude (`:1184-1187`), `reasoning_content` для DeepSeek, Kimi, GLM и других в Chat (`:748-770, 1009-1024`) | Chat Completions через `OpenAI.Chat.ChatClient` ничего из этого не возвращает в историю | упущено |
-| `max_output_tokens`, `service_tier`, `request_extra`, `accounts` (`runtime/agent.py:206-269`) | через `AgentOptions.ChatOptions` (`Agent.cs:45, 157-158`); CLI их не задаёт | отличается намеренно |
-| Переход сессии на другой API с конвертацией истории (`runtime/agent.py:931-957`) | нет | вне ядра (смена модели в интерфейсе) |
+Совпадает: песочницы нет; каталог конкретной сессии и `~/.freehand/logs` (Host) на Unix создаются с режимом 0700
+(`UserRead|UserWrite|UserExecute`), временный сценарий оболочки — 0600 и удаляется; доверие к папке для
+`AGENTS.md`/`CLAUDE.md`/проектных скиллов; память/скиллы за ссылками не читаются; MCP проекта — только после
+подтверждения и с очисткой опасных переменных; Git-чтение идёт с `-c core.fsmonitor=false`,
+`--no-optional-locks`, `core.hooksPath` на пустое устройство и без `GIT_*` из окружения (`GitTools.cs`), хуки и
+подпись запускают только подтверждённые человеком действия; push проверяет `expect`; `freehand-web` только на
+`127.0.0.1` с токеном/билетами/проверкой `Host` и `Origin`, CSP и `nosniff`/`no-referrer`.
+**Ещё уступает**: `shell_environment_policy` не применяется (ключи API видны любой команде модели); корень
+`~/.freehand` создаётся без явного режима 0700, `auth.json` с ключами и `config.json` пишутся атомарно с правами
+по умолчанию (umask), без явного 0600; Web-интерфейс не имеет снимков/отката файлов.
 
-### 8. Хуки, пользовательские команды, вложения
+## Расхождения документации с кодом (найдено при сверке)
 
-| Оригинал | Порт | Оценка |
-|---|---|---|
-| `hooks.py`: `on_session_start`, `pre_bash`, `post_bash`, `post_turn`; хуки задаются только в `~/.freehand/config.json`; ненулевой код `pre_bash` запрещает команду, причина уходит модели (`hooks.py:1-27, 100-112`; `runtime/agent.py:755-756, 1520-1523, 1562-1566`). Это часть ядра: точка запрета в `tool_bash` | события `CommandStartedEvent` и `CommandFinishedEvent` только наблюдают (`Agent.cs:330, 351`), запретить команду нельзя | упущено (`pre_bash`); наблюдение — совпадает по сути |
-| `usercommands.py`: `/init`, `/review`, свои команды из `~/.freehand/commands/*.md`; раскрываются в текст до отправки (`usercommands.py:1-29`; `cli.py:622`) | нет | вне ядра (интерфейс) |
-| `attachments.py`: бюджет картинок пользователя — 8 штук, до 4 МБ (`attachments.py:10-20`); `inputs.py`: пути к картинкам в тексте, буфер обмена, `!command`, `@file` (`inputs.py:1, 187-286`). Ядро принимает картинки в `submit(text, images)` (`runtime/agent.py:1663-1676`) | `Agent.RunAsync(string task)` принимает только текст (`Agent.cs:180`); `FreehandAgent` берёт из входных сообщений только `Text`, картинки отбрасываются (`FreehandAgent.cs:134`) | упущено (картинки в ядре); остальное — вне ядра |
-| `!command` как контекст без хода — `add_user_context` (`runtime/agent.py:1652-1661`) | нет | вне ядра |
+1. Старые `README.md`/`README.ru.md` говорили о .NET 10 и 71 тесте, не упоминали `Freehand.Web`, `Freehand.Acp`,
+   `Freehand.Catalog`, `Freehand.Preview`, `Freehand.Harbor`, desktop и новые возможности ядра — обновлены.
+2. `README.md`/`README.ru.md` обещали `/theme`, палитры и т.п. только у оригинала — в порте их нет (отражено как
+   известное отличие).
+3. `Freehand.Acp/README.md` и `AcpServerOptions` уже отмечали, что ядро не потоковое и не передаёт
+   `FREEHAND_SESSION`; это подтверждено.
+4. В `Workbench.AdvancedKeys` и `WorkbenchPost.Advanced` принимаются `shell_environment_policy`, `retry_budget_s`,
+   `stream_idle_timeout_ms`, `unbounded_connection_retries`, `compaction`, `model_options`, но ядро/Web-сессия
+   применяют из них не все (сохраняются в `config.json`; `Compaction` в Web-сессии не передаётся в `AgentOptions`).
+5. `Freehand.Web` объявляет провайдера `openai-responses` (пресеты, `ConnectionsOverview`), но
+   `WebHub.ResolveChatClient` для всего, кроме `anthropic`, создаёт `OpenAIChatClientProvider` (Chat Completions).
+6. `desktop/package.json` версии `0.1.0` и пустые `freehandUpdateApi`/`freehandUpdateReleases` — проверка
+   обновлений в сборке по умолчанию сообщает, что обновления не настроены.
 
-### 9. Безопасность
+## Найдено при проверке (не в зоне этого раунда)
 
-| Оригинал | Порт | Оценка |
-|---|---|---|
-| Песочницы нет, команды от имени пользователя (`docs/security.md:3-9`) | то же, предупреждение в README и `--help` (`Program.cs:40`) | совпадает |
-| `~/.freehand` — 0700, всё внутри с umask по умолчанию (`runtime/auth.py:67-81`; `docs/security.md:25-27`) | каталог конкретной сессии 0700 на Unix, на Windows — права по умолчанию (`Agent.cs:99-108`); корень `~/.freehand` создаётся без режима | отличается намеренно; защищена только папка сессии |
-| Ключи: `~/.freehand/auth.json` 0600 (`runtime/auth.py:148-156`) или переменная `api_key_env` | только переменная окружения (`Program.cs:95`) | отличается намеренно |
-| Переменные окружения, в том числе ключи, наследуются; `shell_environment_policy` может убрать `*KEY*`, `*SECRET*`, `*TOKEN*` (`docs/security.md:19-21`; `runtime/shellenv.py:11-43`) | наследуются всегда: `FREEHAND_API_KEY`/`OPENAI_API_KEY` видны каждой команде модели | упущено |
-| `AGENTS.md` проекта загружается только в доверенной папке (`docs/security.md:12-16`; `session.py:588-592`) | `AGENTS.md` не загружается вообще | не применимо (см. п. 1) |
-| Логи: `log/journal.jsonl` (все вызовы, команды, заметки), `log/harness.log`, `log/outputs/`, `log/result.md`; трасса запросов вне папки сессии (`runtime/agent.py:4-17, 770-776, 889-892, 1610-1618`) | в ядре на `82957a4` ничего не пишется, кроме `context.json`; текст команды кратко лежит во временном файле `%TEMP%\freehand-*.sh` (0600 на Unix) и удаляется (`Shell.cs:99-113, 200`) | упущено (журнал); Serilog добавляет соседняя сессия — здесь не оценивался |
-| Сессии — открытый текст со всем, что видела модель (`docs/security.md:26-27`) | `context.json` — то же | совпадает |
-| Отказ классификатора не повторяется на другой модели (`docs/security.md:45-46`) | обработки нет (см. п. 5) | упущено (низкая) |
-| Телеметрии нет (`docs/security.md:37-44`) | сетевых запросов, кроме модели, нет | совпадает |
+- **`freehand-web` падает при остановке:** после `POST /api/shutdown` (и, вероятно, любого штатного выхода)
+  `Program.cs` выходит из `Main`, `using var stop` освобождает `CancellationTokenSource`, а обработчик
+  `AppDomain.CurrentDomain.ProcessExit` вызывает `stop.Cancel()` — необработанный `ObjectDisposedException`,
+  код выхода `3762504530`, трассировка в stderr. Протокол при этом работает: `/api/ping`, `/api/workbench/state`,
+  `/api/shutdown` отвечают 200, страница открывается. `desktop/main.js` не считает код выхода после shutdown
+  ошибкой; исправление — в `src/Freehand.Web/Program.cs` (зона владельца Web).
+- **`wwwroot` не копируется в `bin/Debug/net11.0/`** при обычной сборке (`freehand-web` находит страницу, поднимаясь
+  от каталога сборки до `src/Freehand.Web/wwwroot`); `dotnet publish` должен класть `wwwroot` рядом с бинарником —
+  не проверялось (в окружении нет linux-runtime-пакетов и не запускалась публикация).
 
-## Последствия упущенного и добавленного
+## Что не удалось проверить
 
-| Расхождение | Последствие | Важность |
-|---|---|---|
-| Нет отката правки, отвергнутой API, и нет `last_good` (п. 3) | правка, ломающая историю (удалён результат вызова, испорчен `$type`), рвёт задачу, а битый файл остаётся и ломает каждый следующий запуск, хотя промпт прямо предлагает модели править этот файл | высокая |
-| Нет восстановления пар вызов — результат после сбоя (п. 3) | после падения процесса посреди команды сессия не продолжается: каждый запрос получает 400 | высокая |
-| Нет сжатия при переполнении и статуса `context_full` (п. 6) | модель, не успевшая сократить контекст, теряет задачу с исключением вместо сводки | высокая |
-| Нет кэш-ключа сессии и точек `cache_control` (п. 7) | на OpenAI кэш промпта находится хуже, а на Claude через `IChatClient` кэша нет вообще; каждый ход оплачивает весь контекст по полной цене | высокая |
-| Не задаётся усилие рассуждения (п. 7) | модель работает с усилием провайдера по умолчанию, а не с `high`, как в оригинале | высокая |
-| Рассуждения не переносятся между ходами (п. 7) | reasoning-модели заново выводят контекст на каждом ходу: больше выходных токенов, хуже связность | высокая |
-| Нет лимитов ходов и стоимости (п. 5) | headless-запуск без надзора может крутиться бесконечно; у оригинала предел 1000 ходов | средняя |
-| Нет повторов в ядре (п. 5) | обрыв сети или 429 на долгой задаче рвут её; что повторит SDK OpenAI, не проверено, а у других `IChatClient` повторов может не быть совсем | средняя |
-| Пустой ответ считается итогом (п. 5) | сбойный пустой ответ шлюза завершает задачу с пустым результатом | средняя |
-| Нет `<context>` с окружением и `AGENTS.md` (п. 1) | модель не знает даты и корня git; проектные инструкции пользователя не попадают к ней | средняя |
-| Полный вывод при обрезке не сохраняется (п. 2) | середина длинного вывода потеряна, модели остаётся только перезапуск команды | средняя |
-| Счётчик обнуляется при перезапуске (п. 4) | после продолжения сессии модель видит ход 1 и стоимость $0.00 — неверная картина расходов | средняя |
-| Формула стоимости без записи в кэш и длинного тарифа (п. 4) | при ценах с отдельной записью в кэш или длинным тарифом стоимость занижена | средняя |
-| Запись файла не атомарна (п. 3) | сбой во время записи портит `context.json`, а резервной копии нет | средняя |
-| Нет политики окружения (п. 2, 9) | ключ API модели виден любой её команде (`env`) и может попасть в контекст | средняя |
-| Ложная заметка «loaded your edited context.json (0 -> N)» при продолжении (п. 3) | модель думает, что кто-то правил её контекст | низкая |
-| Нет заметки об обрезанном ответе (п. 5) | модель не знает, почему получила ещё ход | низкая |
-| Нет заметки о прерывании пользователем (п. 5) | модель не знает, что ход оборвал человек | низкая |
-| Короткое описание параметра `description` (п. 2) | описания команд длиннее и менее единообразны, это видно пользователю | низкая |
-| Нет прогресс-инструкций и `INTERACTIVE_NOTE` в интерактиве (п. 1) | в диалоге модель молчит дольше и не знает, что говорит с человеком | низкая |
-| Нет `pre_bash`-хука (п. 8) | пользователь не может поставить свою проверку команд | низкая |
-| Картинки из входных сообщений отбрасываются (п. 8) | через API `AIAgent` картинку задачи не передать | низкая |
-| Исключение средства рвёт ход (п. 2) | редкий сбой записи временного файла обрывает задачу вместо ошибки для модели | низкая |
-| `bash` без `-l` (п. 2) | профиль пользователя не читается, `PATH` из `.bash_profile` недоступен | низкая |
-| Вывод команды без предела памяти (п. 2) | команда с гигабайтами вывода раздувает процесс | низкая |
-| Нет межпроцессной блокировки (п. 3) | два процесса на одной сессии перетирают друг другу `context.json` | низкая |
-| Добавлено: подсказка «the only tool is …» в ответе на неизвестное средство (п. 2) | модель сразу узнаёт имя средства | низкая |
-
-## Что устранить в первую очередь
-
-1. **Откат отвергнутой правки контекста**: копия `last_good` после принятого API запроса, откат с заметкой при 400/422, восстановление из копии при битом файле на старте. Объём средний.
-2. **Восстановление пар вызов — результат** при загрузке и при 400 «unpaired». Объём малый.
-3. **Кэширование промпта**: ключ или заголовок сессии для OpenAI, `cache_control` для Claude — в слое провайдера (`ChatOptions.AdditionalProperties` или `RawRepresentationFactory`). Объём средний.
-4. **Усилие рассуждения по умолчанию** `high` через `ChatOptions.Reasoning` в CLI и harness. Объём малый.
-5. **Сохранение рассуждений между ходами** — переход на `IChatClient` поверх Responses API или Anthropic с сохранением reasoning-контента в `context.json`. Объём большой.
-6. **Сжатие при переполнении** (хотя бы `force` по ошибке окна) и статус «контекст не помещается» вместо исключения. Объём большой.
-7. **Лимиты `max_turns` и `max_cost`** в `AgentOptions`. Объём малый.
-8. **Повторы в ядре**: пустой ответ (3 попытки), сеть и 429/5xx с `Retry-After`. Объём средний.
-9. **Счётчик и полный вывод**: хранить ход, токены, стоимость и `t0` рядом с `context.json`; сохранять полный вывод команды в файл и указывать путь в маркере обрезки. Объём малый.
-10. **Блок `<context>` в первом сообщении**: окружение и `AGENTS.md`/`CLAUDE.md` проекта; доверие к папке не требуется, если брать файлы только из рабочего каталога по явному флагу. Объём средний.
-
-## Сознательно не переносилось
-
-Web-интерфейс, desktop, TUI, ACP, MCP, Copilot-мост, gitflow, снапшоты и `/undo`, вход через ChatGPT, каталоги цен и иконок моделей.
-
-## Что не удалось сверить
-
-- Повторы встроенного конвейера `System.ClientModel` 1.16.0 (сколько попыток, какие коды): XML-документация пакета этого не говорит, исходник не читался.
-- Таймаут сети клиента OpenAI для долгого ответа без потока (`ClientPipelineOptions.NetworkTimeout`): значение по умолчанию в XML не указано. Риск — обрыв долгого ответа reasoning-модели.
-- Десериализация `{"$type": "data", ...}`, которую промпт порта предлагает модели, проверена только по коду порта (`Agent.cs:118, 210`), не запуском.
-- `runtime/providers.py` прочитан выборочно (Responses, Chat, Anthropic — запрос, заметки, кэш, рассуждения); ветки Copilot, Vertex и WebSocket не сверялись: они вне переноса.
+- Живой запуск Electron-оболочки, уведомлений, воспроизведения звука и упаковки установщиков.
+- Самодостаточную публикацию `freehand-web`/`freehand-harbor` под linux-x64 и `harbor run` в Docker.
+- Реальные API моделей (все проверки — подставные HTTP-ответы/`IChatClient`), голосовой ввод с микрофоном и
+  ONNX-моделью, Hyperlight-песочницу, живой сервер Valkey.
+- Полный набор браузерных UI-тестов оригинала (в репозитории порта их нет; есть `scripts/check-web.mjs`).
