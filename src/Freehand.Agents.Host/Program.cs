@@ -111,6 +111,12 @@ internal class Program
     FREEHAND_APIKEY; подключению со своим BaseUrl ключ не обязателен. Журнал настраивается разделом Serilog:
     по умолчанию stderr и ~/.freehand/logs.
 
+    Пользовательские команды-сообщения: /init, /review, ~/.freehand/commands/<имя>.md и
+    <репозиторий>/.freehand/commands/<имя>.md (раскрываются в текст до отправки модели; $ARGUMENTS — слова после
+    имени). Хуки пользователя — раздел hooks в ~/.freehand/config.json (on_session_start, pre_bash, post_bash,
+    post_turn): ненулевой код pre_bash запрещает команду. В TUI также: @файл, !команда, /undo, /rewind, /export,
+    /stats, /git, /commit, /push, /branch, /worktree, /merge-back, /connections, /suggest.
+
     Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
     """;
 
@@ -356,6 +362,16 @@ internal class Program
         var skills = SkillRegistry.Discover(workingDirectory, home, settings.SkillDirectories);
         var skillPrompt = skills.BuildSystemPromptSection();
         var skillTools = skills.CreateTools();
+
+        // Одна задача: своя команда-сообщение (/init, /review, ~/.freehand/commands/*.md) раскрывается до отправки —
+        // так же, как в интерактивном режиме и в оригинале (cli.run_print -> usercommands.expand).
+        if (prompt is not null
+            && UserCommands.Expand(
+                workingDirectory, prompt.Trim(), project: true, taken: OpenCodeConsole.BuiltInCommandNames,
+                skills: skills.Skills, home: home) is { } expandedPrompt)
+        {
+            prompt = expandedPrompt;
+        }
         if (valkey is { SkillsPulled: true })
         {
             // Скиллы пришли с сервера: индекс index.json — производный, пересобирается по найденным SKILL.md.
@@ -464,8 +480,11 @@ internal class Program
         }
 
         // Заглушки хуков пишут в журнал; в полноэкранном режиме журнал идёт только в файл, и строка показывается в ленте.
+        // Хуки пользователя (pre_bash и др.) читаются только из личного ~/.freehand/config.json, не из репозитория.
         OpenCodeConsole? tui = null;
-        var hooks = await HookStubs.CreateAsync(settings, journal, useTui ? line => tui?.ShowHook(line) : null);
+        var userHooks = UserHooks.Load(home);
+        var hooks = await HookStubs.CreateAsync(
+            settings, journal, useTui ? line => tui?.ShowHook(line) : null, userHooks, workingDirectory);
 
         FreehandHarnessAgent? harnessAgent = null;
         AIAgent agent;
@@ -601,7 +620,10 @@ internal class Program
             journal,
             sessionFile,
             autoApproveTools: settings.Harness.AutoApproveAllTools,
-            afterTask: afterTask);
+            afterTask: afterTask,
+            workingDirectory: workingDirectory,
+            home: home,
+            model: selection.Connection.Model);
         Console.CancelKeyPress += (_, e) =>
         {
             // Ctrl+C во время задачи прерывает её (и идущую команду); в ожидании ввода — завершает программу.

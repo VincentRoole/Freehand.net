@@ -32,7 +32,11 @@ public sealed partial class OpenCodeConsole
     private const string Inverse = "\x1b[7m";
 
     private static readonly string[] SlashCommands =
-        ["/help", "/model", "/thinking", "/voice", "/mcp", "/skills", "/skill", "/context", "/details", "/clear", "/exit"];
+    [
+        "/help", "/model", "/thinking", "/voice", "/mcp", "/skills", "/skill", "/context", "/details", "/clear", "/exit",
+        "/undo", "/rewind", "/export", "/stats", "/git", "/commit", "/push", "/pull", "/branch", "/worktree", "/merge-back",
+        "/connections", "/suggest",
+    ];
 
     private readonly FreehandSettings settings;
     private readonly AIAgent agent;
@@ -147,7 +151,18 @@ public sealed partial class OpenCodeConsole
                     this.history.Add(trimmed);
                 }
 
-                if (trimmed.StartsWith('/'))
+                // Строка с ведущим пробелом — буквальный текст для модели, а не команда (как в оригинале).
+                var literal = input.Length > 0 && char.IsWhiteSpace(input[0]);
+
+                // `!command` — своя команда человека: вывод в ленту и, если не `!!`, контекстом следующему сообщению.
+                if (!literal && trimmed.StartsWith('!'))
+                {
+                    await this.RunUserShellAsync(trimmed);
+                    this.RenderFooter(string.Empty, 0);
+                    continue;
+                }
+
+                if (!literal && trimmed.StartsWith('/'))
                 {
                     var handled = await this.HandleSlashCommandAsync(trimmed);
                     if (handled)
@@ -157,6 +172,7 @@ public sealed partial class OpenCodeConsole
                     }
                 }
 
+                this.ReportAttachments(trimmed);
                 await this.ExecuteTaskAsync(trimmed);
                 this.RenderFooter(string.Empty, 0);
             }
@@ -357,20 +373,14 @@ public sealed partial class OpenCodeConsole
 
                 if (key.Key == ConsoleKey.Tab)
                 {
-                    var text = buffer.ToString();
-                    if (text.StartsWith('/') && !text.Contains(' '))
-                    {
-                        var match = SlashCommands
-                            .Concat(this.skills.Skills.Select(s => "/" + s.Name))
-                            .FirstOrDefault(c => c.StartsWith(text, StringComparison.OrdinalIgnoreCase));
-                        if (match is not null)
-                        {
-                            buffer.Clear();
-                            buffer.Append(match);
-                            cursor = buffer.Length;
-                        }
-                    }
+                    this.TryComplete(buffer, ref cursor);
+                    continue;
+                }
 
+                // Ctrl+V — картинка из буфера обмена (сохраняется в images/ сессии; см. PasteClipboardImage).
+                if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.V)
+                {
+                    this.PasteClipboardImage();
                     continue;
                 }
 
@@ -653,9 +663,23 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript($"  {Cyan}/skill <имя> ...{Reset} — выполнить задачу с активацией скилла (или /<имя>)");
                 this.WriteTranscript($"  {Cyan}/context{Reset}         — информация о контексте, сессии и токенах");
                 this.WriteTranscript($"  {Cyan}/details [имя|full [имя]|commands [имя]|all|history [с] [по]|db]{Reset} — детализация сессии и история в SQLite (JSON)");
+                this.WriteTranscript($"  {Cyan}/undo{Reset}            — вернуть файлы, как было до прошлого сообщения");
+                this.WriteTranscript($"  {Cyan}/rewind [номер]{Reset}  — вернуть файлы к состоянию до выбранного хода (/rewind без номера — список снимков)");
+                this.WriteTranscript($"  {Cyan}/export [файл]{Reset}   — сохранить сессию в HTML (или Markdown: /export notes.md)");
+                this.WriteTranscript($"  {Cyan}/stats [дней]{Reset}    — расход токенов за период; --by-model — по моделям");
+                this.WriteTranscript($"  {Cyan}/git{Reset}             — состояние репозитория и следующее действие");
+                this.WriteTranscript($"  {Cyan}/commit <сообщение>{Reset} — закоммитить все изменения");
+                this.WriteTranscript($"  {Cyan}/push{Reset}            — отправить ветку (цель показывается до подтверждения)");
+                this.WriteTranscript($"  {Cyan}/pull{Reset}            — обновить ветку только перемоткой (git pull --ff-only)");
+                this.WriteTranscript($"  {Cyan}/branch <имя> [база]{Reset} — создать ветку и перейти в неё");
+                this.WriteTranscript($"  {Cyan}/worktree <ветка> [база]{Reset} — отдельный worktree для новой беседы");
+                this.WriteTranscript($"  {Cyan}/merge-back{Reset}      — слить ветку worktree в основную ветку репозитория");
+                this.WriteTranscript($"  {Cyan}/connections{Reset}     — именованные подключения из настроек");
+                this.WriteTranscript($"  {Cyan}/suggest{Reset}         — предсказать следующее сообщение (по запросу)");
+                this.WriteTranscript($"  {Dim}Свои команды: /init, /review и ~/.freehand/commands/*.md; @файл — дополнение пути, !команда — своя команда оболочки{Reset}");
                 this.WriteTranscript($"  {Cyan}/clear{Reset}           — начать новую чистую сессию");
                 this.WriteTranscript($"  {Cyan}/exit{Reset}            — выйти из программы");
-                this.WriteTranscript($"  {Dim}Alt+Enter — новая строка, Tab — дополнить команду, Ctrl+C — прервать задачу{Reset}");
+                this.WriteTranscript($"  {Dim}Alt+Enter — новая строка, Tab — дополнить команду, Ctrl+V — картинка из буфера, Ctrl+C — прервать задачу{Reset}");
                 return true;
 
             case "/model":
@@ -822,9 +846,63 @@ public sealed partial class OpenCodeConsole
                 this.ShowSessionDetails(arg);
                 return true;
 
+            case "/undo":
+                await this.UndoLastTurnAsync();
+                return true;
+
+            case "/rewind":
+                this.RewindFiles(arg);
+                return true;
+
+            case "/export":
+                this.ExportSession(arg);
+                return true;
+
+            case "/stats":
+                this.ShowStats(arg);
+                return true;
+
+            case "/git":
+                this.ShowGit();
+                return true;
+
+            case "/commit":
+                this.CommitAll(arg);
+                return true;
+
+            case "/push":
+                this.PushBranch();
+                return true;
+
+            case "/pull":
+                this.PullBranch();
+                return true;
+
+            case "/branch":
+                this.CreateBranch(arg);
+                return true;
+
+            case "/worktree":
+                this.CreateWorktree(arg);
+                return true;
+
+            case "/merge-back":
+                this.MergeBack();
+                return true;
+
+            case "/connections":
+                this.ShowConnections();
+                return true;
+
+            case "/suggest":
+                await this.SuggestNextAsync();
+                return true;
+
             case "/clear":
                 this.session = await this.agent.CreateSessionAsync();
                 this.lastUsage = null;
+                this.pendingContext = string.Empty;
+                this.pendingSnapshotCommit = null;
                 Console.Write("\x1b[2J\x1b[H");
                 this.ApplyScrollRegion();
                 this.WriteBanner();
@@ -838,6 +916,17 @@ public sealed partial class OpenCodeConsole
                 if (this.skills.TryGet(candidate, out _))
                 {
                     await this.RunWithSkillAsync(candidate, arg);
+                    return true;
+                }
+
+                // Свои команды (~/.freehand/commands/*.md), /init, /review и навыки — это сообщение модели:
+                // раскрывается в текст до отправки, как в оригинале (usercommands.expand).
+                var expanded = UserCommands.Expand(
+                    this.workingDirectory, input, project: true, taken: SlashCommands, skills: this.skills.Skills, home: FreehandPaths.Home());
+                if (expanded is not null)
+                {
+                    this.WriteTranscript($"{Bold}{Blue}> {input}{Reset}");
+                    await this.ExecuteTaskAsync(expanded, echoUserPrompt: false);
                     return true;
                 }
 
@@ -1156,6 +1245,10 @@ public sealed partial class OpenCodeConsole
             this.WriteTranscript($"{Bold}{Blue}> {task.ReplaceLineEndings(" ↵ ")}{Reset}");
         }
 
+        // Вывод `!command` и заметки /undo идут модели перед сообщением человека; снимок файлов — до первого запроса.
+        var outgoing = this.pendingContext.Length > 0 ? this.pendingContext + "\n\n" + task : task;
+        this.pendingContext = string.Empty;
+        this.BeginTurnSnapshot(task);
         this.activity = "Думает…";
         this.RenderStatusOnly();
 
@@ -1167,7 +1260,7 @@ public sealed partial class OpenCodeConsole
 
         try
         {
-            var nextMessages = new List<ChatMessage> { new(ChatRole.User, task) };
+            var nextMessages = new List<ChatMessage> { new(ChatRole.User, outgoing) };
             while (true)
             {
                 var sawFreehandEvent = false;
@@ -1257,7 +1350,7 @@ public sealed partial class OpenCodeConsole
                         case ContextEditedEvent edited:
                             sawFreehandEvent = true;
                             this.journal.Write(edited);
-                            this.WriteTranscript($"{Dim}[контекст изменён: {edited.MessagesBefore} -> {edited.MessagesAfter} сообщений]{Reset}");
+                            this.WriteTranscript($"{Dim}{StatusBar.FormatContextEditLine(edited.MessagesBefore, edited.MessagesAfter)}{Reset}");
                             continue;
 
                         case MeterEvent meter:
@@ -1381,6 +1474,7 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript($"{Dim}{hookLine}{Reset}");
             }
 
+            this.FinishTurnSnapshot();
             this.activity = "Готов";
             this.RenderStatusOnly();
             this.NotifyTaskCompleted();
@@ -1404,6 +1498,12 @@ public sealed partial class OpenCodeConsole
             {
                 this.WriteTranscript($"{Red}Не удалось записать сессию в {this.sessionFile}: {ex.Message}{Reset}");
             }
+        }
+
+        // Статистика сессии переживает перезапуск: /stats и экспорт читают её из .state/meta.json.
+        if (this.session is FreehandSession fsUsage && (this.lastUsage ?? this.GetAgentUsage()) is { } finalUsage)
+        {
+            SessionUsage.Save(fsUsage.Directory, this.currentSelection.Connection.Model, finalUsage);
         }
 
         this.WriteTranscript(string.Empty);
@@ -1654,23 +1754,8 @@ public sealed partial class OpenCodeConsole
         var sb = new StringBuilder();
         sb.Append("\x1b[?25l");
 
-        // Разделитель или подсказка slash-команд при вводе «/»
-        string sepText;
-        if (inputText.StartsWith('/') && !inputText.Contains(' '))
-        {
-            var matches = SlashCommands
-                .Concat(this.skills.Skills.Select(s => "/" + s.Name))
-                .Where(c => c.StartsWith(inputText, StringComparison.OrdinalIgnoreCase))
-                .Take(6)
-                .ToList();
-            sepText = matches.Count > 0
-                ? $" Команды (Tab): {string.Join("  ", matches)}"
-                : new string('─', Math.Max(1, this.width));
-        }
-        else
-        {
-            sepText = new string('─', Math.Max(1, this.width));
-        }
+        // Разделитель или подсказка дополнения: команды «/» и файлы «@» (свои команды и навыки — тоже в меню).
+        var sepText = this.BuildCompletionHint(inputText, cursor) ?? new string('─', Math.Max(1, this.width));
 
         sb.Append($"\x1b[{sepRow};1H\x1b[2K{Dim}{Fit(sepText, this.width)}{Reset}");
 
@@ -1684,10 +1769,10 @@ public sealed partial class OpenCodeConsole
             : string.Empty;
         sb.Append($"\x1b[{inputRow};1H\x1b[2K{Bold}{Cyan}{promptPrefix}{Reset}{visible}");
 
-        // Статус-бар (2 строки)
+        // Статус-бар (2 строки); в нижней — подсказки и полоса контекста (meter.py)
         var state = this.BuildStatusState();
         sb.Append($"\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width)}");
-        sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatHintsAnsi(this.width)}");
+        sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, "wide")}");
 
         // Позиционируем курсор в строке ввода
         var cursorCol = Math.Min(this.width, promptPrefix.Length + (cursor - windowStart) + 1);
@@ -1702,7 +1787,7 @@ public sealed partial class OpenCodeConsole
         var state = this.BuildStatusState();
         Console.Write(
             $"\x1b[?25l\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width)}"
-            + $"\x1b[{hintsRow};1H{StatusBar.FormatHintsAnsi(this.width)}");
+            + $"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, "wide")}");
     }
 
     private UsageSnapshot? GetAgentUsage() => this.agent switch
