@@ -113,17 +113,17 @@ public sealed class UserConfigTests : IDisposable
             ["PATH"] = "/bin", ["HOME"] = "/home/u", ["OPENAI_API_KEY"] = "secret", ["MY_TOKEN"] = "t", ["APP_VAR"] = "v", ["OTHER"] = "o",
         };
 
-        Assert.Null(ShellEnvironmentPolicy.Parse(null));
+        Assert.Null(Freehand.Core.ShellEnvironmentPolicy.Parse(null));
 
-        var core = ShellEnvironmentPolicy.Parse(JsonNode.Parse("""{ "inherit": "core", "ignore_default_excludes": false }""")!);
-        var filtered = core!.Filter(env);
+        var core = Freehand.Core.ShellEnvironmentPolicy.Parse(JsonNode.Parse("""{ "inherit": "core", "ignore_default_excludes": false }""")!);
+        var filtered = core!.Apply(env);
         Assert.Equal(new[] { "/bin", "/home/u" }, filtered.Values.Order(StringComparer.Ordinal));
 
-        var none = ShellEnvironmentPolicy.Parse(JsonNode.Parse("""{ "inherit": "none", "set": { "FIXED": "yes" } }""")!);
-        Assert.Equal("yes", Assert.Single(none!.Filter(env)).Value);
+        var none = Freehand.Core.ShellEnvironmentPolicy.Parse(JsonNode.Parse("""{ "inherit": "none", "set": { "FIXED": "yes" } }""")!);
+        Assert.Equal("yes", Assert.Single(none!.Apply(env)).Value);
 
-        var patterns = ShellEnvironmentPolicy.Parse(JsonNode.Parse("""{ "exclude": ["APP_*", "*KEY*"], "include_only": ["*"], "set": { "EXTRA": "1" } }""")!)!;
-        var result = patterns.Filter(env);
+        var patterns = Freehand.Core.ShellEnvironmentPolicy.Parse(JsonNode.Parse("""{ "exclude": ["APP_*", "*KEY*"], "include_only": ["*"], "set": { "EXTRA": "1" } }""")!)!;
+        var result = patterns.Apply(env);
         Assert.DoesNotContain("APP_VAR", result.Keys);
         Assert.DoesNotContain("OPENAI_API_KEY", result.Keys);
         Assert.Equal("1", result["EXTRA"]);

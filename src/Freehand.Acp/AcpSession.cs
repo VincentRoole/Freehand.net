@@ -418,23 +418,7 @@ internal sealed class AcpSession : IDisposable
             throw new InvalidOperationException("Configure вернул неполные настройки агента.");
         }
 
-        var source = setup.Options;
-        var agentOptions = new AgentOptions
-        {
-            SessionDirectory = this.directory,
-            WorkingDirectory = this.cwd,
-            Shell = source.Shell,
-            DefaultTimeoutSeconds = source.DefaultTimeoutSeconds,
-            ToolOutputMaxChars = source.ToolOutputMaxChars,
-            Pricing = source.Pricing,
-            ContextWindow = source.ContextWindow,
-            ChatOptions = source.ChatOptions,
-            AdditionalTools = source.AdditionalTools,
-            AdditionalSystemPrompt = source.AdditionalSystemPrompt,
-            GlobalMemoryPath = source.GlobalMemoryPath,
-            ProjectMemoryPath = source.ProjectMemoryPath,
-            MemoryMaxChars = source.MemoryMaxChars,
-        };
+        var agentOptions = setup.Options.Clone(this.directory, this.cwd);
         var wrapped = new AcpImageChatClient(setup.Client);
         var core = new Agent(wrapped, agentOptions);
         core.Event += this.OnAgentEvent;

@@ -198,7 +198,9 @@ public sealed partial class WebHub
             return new AnthropicChatClientProvider().CreateChatClient(settings);
         }
 
-        return new OpenAIChatClientProvider().CreateChatClient(settings);
+        return provider == "openai-responses"
+            ? new OpenAIResponsesChatClientProvider().CreateChatClient(settings)
+            : new OpenAIChatClientProvider().CreateChatClient(settings);
     }
 
     /// <summary>Список моделей для выбора: сохранённый список подключения или сетевое обнаружение (ui.models_reply).</summary>

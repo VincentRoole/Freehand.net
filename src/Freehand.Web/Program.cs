@@ -83,7 +83,18 @@ internal static class Program
             e.Cancel = true;
             stop.Cancel();
         };
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => stop.Cancel();
+        void CancelStop()
+        {
+            try
+            {
+                stop.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => CancelStop();
         WebServer? server = null;
         try
         {
@@ -99,7 +110,7 @@ internal static class Program
                 StaticRoot = staticRoot,
                 Version = version,
                 Build = build,
-                OnShutdown = () => stop.Cancel(),
+                OnShutdown = CancelStop,
             };
             server = await WebServer.StartAsync(options, stop.Token);
             if (server.StaticProblem is not null)

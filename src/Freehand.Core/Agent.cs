@@ -183,6 +183,54 @@ public sealed class AgentOptions
 
     /// <summary>Хранить рассуждения модели в истории между ходами (оригинал <c>keep_reasoning_items</c>); по умолчанию да.</summary>
     public bool KeepReasoningItems { get; init; } = true;
+
+    /// <summary>Копия настроек со всеми полями; можно заменить каталоги сессии и проекта (для обёрток вроде ACP).</summary>
+    /// <param name="sessionDirectory">Новый каталог сессии; <see langword="null"/> — прежний.</param>
+    /// <param name="workingDirectory">Новый рабочий каталог; <see langword="null"/> — прежний.</param>
+    public AgentOptions Clone(string? sessionDirectory = null, string? workingDirectory = null) => new()
+    {
+        WorkingDirectory = workingDirectory ?? this.WorkingDirectory,
+        SessionDirectory = sessionDirectory ?? this.SessionDirectory,
+        Shell = this.Shell,
+        DefaultTimeoutSeconds = this.DefaultTimeoutSeconds,
+        ToolOutputMaxChars = this.ToolOutputMaxChars,
+        Pricing = this.Pricing,
+        ContextWindow = this.ContextWindow,
+        ChatOptions = this.ChatOptions,
+        AdditionalTools = this.AdditionalTools,
+        AdditionalSystemPrompt = this.AdditionalSystemPrompt,
+        GlobalMemoryPath = this.GlobalMemoryPath,
+        ProjectMemoryPath = this.ProjectMemoryPath,
+        MemoryMaxChars = this.MemoryMaxChars,
+        MaxTurns = this.MaxTurns,
+        MaxCostUsd = this.MaxCostUsd,
+        Interactive = this.Interactive,
+        ProgressUpdates = this.ProgressUpdates,
+        Compaction = this.Compaction,
+        RequestMaxRetries = this.RequestMaxRetries,
+        StreamMaxRetries = this.StreamMaxRetries,
+        RetryBaseDelay = this.RetryBaseDelay,
+        IncludeContextBlock = this.IncludeContextBlock,
+        ProjectInstructions = this.ProjectInstructions,
+        GlobalInstructionsPath = this.GlobalInstructionsPath,
+        ContextMaxChars = this.ContextMaxChars,
+        TimeProvider = this.TimeProvider,
+        Model = this.Model,
+        ApiBase = this.ApiBase,
+        Streaming = this.Streaming,
+        StreamIdleTimeout = this.StreamIdleTimeout,
+        UnboundedConnectionRetries = this.UnboundedConnectionRetries,
+        ConnectionRetryDelay = this.ConnectionRetryDelay,
+        RetryBudgetSeconds = this.RetryBudgetSeconds,
+        ImageMaxBytes = this.ImageMaxBytes,
+        StatusLine = this.StatusLine,
+        HomeDirectory = this.HomeDirectory,
+        TraceDirectory = this.TraceDirectory,
+        EnvironmentPolicy = this.EnvironmentPolicy,
+        PreBashHook = this.PreBashHook,
+        PostBashHook = this.PostBashHook,
+        KeepReasoningItems = this.KeepReasoningItems,
+    };
 }
 
 /// <summary>Пути Freehand.NET по умолчанию: домашний каталог и файлы памяти.</summary>
@@ -2005,13 +2053,24 @@ public sealed class Agent
             using (var idle = CancellationTokenSource.CreateLinkedTokenSource(attempt.Token))
             {
                 idle.CancelAfter(this.streamIdleTimeout);
+                var moveTask = enumerator.MoveNextAsync().AsTask();
                 try
                 {
-                    hasNext = await enumerator.MoveNextAsync().AsTask().WaitAsync(idle.Token);
+                    hasNext = await moveTask.WaitAsync(idle.Token);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     attempt.Cancel();
+
+                    // Ждём завершения уже начатого MoveNext: асинхронный итератор нельзя освобождать посреди шага.
+                    try
+                    {
+                        await moveTask.ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                    }
+
                     throw new TimeoutException(
                         $"the service sent no data for {this.streamIdleTimeout.TotalSeconds.ToString("g", CultureInfo.InvariantCulture)} s");
                 }

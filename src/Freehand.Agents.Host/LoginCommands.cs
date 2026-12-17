@@ -23,6 +23,9 @@ public sealed record ServicePreset(
 /// </summary>
 public static class LoginCommands
 {
+    /// <summary>Подмена браузерного входа ChatGPT в тестах; <see langword="null"/> — настоящий поток Freehand.Auth.</summary>
+    public static Func<CommandContext, IReadOnlyList<string>, int>? ChatGptLogin { get; set; }
+
     /// <summary>Службы с ключом API.</summary>
     public static readonly IReadOnlyDictionary<string, ServicePreset> Services = new Dictionary<string, ServicePreset>(StringComparer.Ordinal)
     {
@@ -135,11 +138,30 @@ public static class LoginCommands
 
         if (service == "chatgpt")
         {
-            // TODO(Freehand.Auth): браузерный вход ChatGPT (auth.login), когда проект Freehand.Auth будет подключён.
-            context.Error.WriteLine(
-                "Sign-in with ChatGPT is not available in this build: the Freehand.Auth project is not integrated yet. "
-                + "Save an API key with `freehand-agents login openai` or `freehand-agents login anthropic`, or set it in the environment.");
-            return 1;
+            if (ChatGptLogin is not null)
+            {
+                return ChatGptLogin(context, args);
+            }
+
+            try
+            {
+                var store = new Freehand.Auth.AuthStore(context.Home);
+                var signIn = new Freehand.Auth.ChatGptSignIn(store);
+                var noBrowser = args.Contains("--no-browser");
+                var result = signIn.LoginAsync(
+                    newAccount: args.Contains("--new-account"),
+                    port: 0,
+                    openBrowser: noBrowser ? _ => Task.CompletedTask : null,
+                    notify: text => context.Out.WriteLine(text)).GetAwaiter().GetResult();
+                var who = result.Account.Email is { Length: > 0 } email ? email : result.Account.Subject;
+                context.Out.WriteLine($"Signed in with ChatGPT as {who}.");
+                return 0;
+            }
+            catch (Exception ex) when (ex is Freehand.Auth.AuthException or HttpRequestException or TaskCanceledException or InvalidOperationException)
+            {
+                context.Error.WriteLine($"ChatGPT sign-in failed: {ex.Message}");
+                return 1;
+            }
         }
 
         if (service == "copilot")
@@ -400,7 +422,22 @@ public static class LoginCommands
             return 0;
         }
 
-        // TODO(Freehand.Auth): отзыв refresh-токена на сервере (auth.logout); пока только локальная очистка.
+        bool revoked;
+        try
+        {
+            revoked = new Freehand.Auth.ChatGptSignIn(new Freehand.Auth.AuthStore(context.Home)).LogoutAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is Freehand.Auth.AuthException or HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            revoked = false;
+        }
+
+        if (revoked)
+        {
+            context.Out.WriteLine("Signed out of ChatGPT.");
+            return 0;
+        }
+
         AuthFile.ClearActiveTokens(context.Home);
         context.Out.WriteLine("Signed out locally, but revocation could not be confirmed. To be sure, disconnect Freehand in ChatGPT Settings > Security and login > Sign in with ChatGPT.");
         return 0;

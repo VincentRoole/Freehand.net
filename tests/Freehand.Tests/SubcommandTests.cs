@@ -126,8 +126,20 @@ public sealed class SubcommandTests : IDisposable
         Assert.Contains("No key given; nothing was saved.", Err(empty));
 
         var chatgpt = this.Context();
-        Assert.Equal(1, await Subcommands.RunAsync(["login"], chatgpt));
-        Assert.Contains("Freehand.Auth", Err(chatgpt));
+        LoginCommands.ChatGptLogin = (ctx, _) =>
+        {
+            ctx.Out.WriteLine("Signed in with ChatGPT as test@example.com.");
+            return 0;
+        };
+        try
+        {
+            Assert.Equal(0, await Subcommands.RunAsync(["login"], chatgpt));
+            Assert.Contains("Signed in with ChatGPT as test@example.com.", Out(chatgpt));
+        }
+        finally
+        {
+            LoginCommands.ChatGptLogin = null;
+        }
     }
 
     [Fact]

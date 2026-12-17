@@ -10,149 +10,9 @@ namespace Freehand.Agents.Host;
 /// <summary>Файл <c>~/.freehand/config.json</c> есть, но не читается (порт <c>session.SettingsError</c>).</summary>
 public sealed class SettingsFileException(string message) : Exception(message);
 
-/// <summary>
-/// Политика окружения команд <c>shell_environment_policy</c> (порт <c>runtime/shellenv.py</c>): какие переменные
-/// наследует оболочка модели. Это не граница безопасности, а способ не показывать модели ключи в выводе команд.
-/// </summary>
-public sealed record ShellEnvironmentPolicy
+/// <summary>Чтение значений JSON-объекта настроек без исключений.</summary>
+internal static class ConfigNode
 {
-    private static readonly HashSet<string> CoreEnv = new(StringComparer.Ordinal)
-    {
-        "HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "USER", "TZ",
-        "FREEHAND_HOME", "FREEHAND_SESSION",
-    };
-
-    private static readonly string[] DefaultExcludes = ["*KEY*", "*SECRET*", "*TOKEN*"];
-
-    /// <summary>Что наследовать: <c>all</c>, <c>core</c> или <c>none</c>; по умолчанию <c>all</c>.</summary>
-    public string Inherit { get; init; } = "all";
-
-    /// <summary><see langword="true"/> (по умолчанию) — не выбрасывать <c>*KEY*</c>, <c>*SECRET*</c>, <c>*TOKEN*</c>.</summary>
-    public bool IgnoreDefaultExcludes { get; init; } = true;
-
-    /// <summary>Шаблоны имён переменных, которые не передаются.</summary>
-    public IReadOnlyList<string> Exclude { get; init; } = [];
-
-    /// <summary>Если непусто — передаются только подходящие под эти шаблоны.</summary>
-    public IReadOnlyList<string> IncludeOnly { get; init; } = [];
-
-    /// <summary>Переменные, которые задаются команде всегда.</summary>
-    public IReadOnlyDictionary<string, string> Set { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
-
-    /// <summary>Разбирает объект политики; не объект или пусто — <see langword="null"/> (наследовать всё).</summary>
-    /// <param name="node">Значение ключа <c>shell_environment_policy</c>.</param>
-    public static ShellEnvironmentPolicy? Parse(JsonNode? node)
-    {
-        if (node is not JsonObject obj || obj.Count == 0)
-        {
-            return null;
-        }
-
-        var exclude = obj["exclude"] is JsonArray ex ? ex.OfType<JsonValue>().Select(v => v.GetValue<string>()).Where(s => s.Length > 0).ToList() : [];
-        var only = obj["include_only"] is JsonArray inc ? inc.OfType<JsonValue>().Select(v => v.GetValue<string>()).Where(s => s.Length > 0).ToList() : [];
-        var set = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (obj["set"] is JsonObject setObject)
-        {
-            foreach (var (key, value) in setObject)
-            {
-                if (value is not null)
-                {
-                    set[key] = value is JsonValue v && v.TryGetValue<string>(out var text) ? text : value.ToJsonString();
-                }
-            }
-        }
-
-        return new ShellEnvironmentPolicy
-        {
-            Inherit = ReadString(node, "inherit")?.ToLowerInvariant() is { Length: > 0 } inherit ? inherit : "all",
-            IgnoreDefaultExcludes = ReadBool(node, "ignore_default_excludes") ?? true,
-            Exclude = exclude,
-            IncludeOnly = only,
-            Set = set,
-        };
-    }
-
-    /// <summary>Окружение для команды модели по этой политике (порт <c>shellenv.filter_env</c>).</summary>
-    /// <param name="environment">Исходные переменные процесса.</param>
-    public Dictionary<string, string> Filter(IReadOnlyDictionary<string, string> environment)
-    {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (this.Inherit != "none")
-        {
-            foreach (var (key, value) in environment)
-            {
-                if (this.Inherit != "core" || CoreEnv.Contains(key))
-                {
-                    result[key] = value;
-                }
-            }
-        }
-
-        var excludes = new List<string>();
-        if (!this.IgnoreDefaultExcludes)
-        {
-            excludes.AddRange(DefaultExcludes);
-        }
-
-        excludes.AddRange(this.Exclude);
-        if (excludes.Count > 0)
-        {
-            result = result.Where(p => !excludes.Any(pattern => Matches(p.Key, pattern))).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-        }
-
-        if (this.IncludeOnly.Count > 0)
-        {
-            result = result.Where(p => this.IncludeOnly.Any(pattern => Matches(p.Key, pattern))).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-        }
-
-        foreach (var (key, value) in this.Set)
-        {
-            result[key] = value;
-        }
-
-        return result;
-    }
-
-    private static bool Matches(string name, string pattern)
-    {
-        // fnmatch по имени без учёта регистра: * и ? (скобочные классы в политике не встречаются).
-        var n = name.ToUpperInvariant();
-        var p = pattern.ToUpperInvariant();
-        var ni = 0;
-        var pi = 0;
-        var star = -1;
-        var mark = 0;
-        while (ni < n.Length)
-        {
-            if (pi < p.Length && (p[pi] == '?' || p[pi] == n[ni]))
-            {
-                ni++;
-                pi++;
-            }
-            else if (pi < p.Length && p[pi] == '*')
-            {
-                star = pi++;
-                mark = ni;
-            }
-            else if (star >= 0)
-            {
-                pi = star + 1;
-                ni = ++mark;
-            }
-            else
-            {
-                return false;
-            }
-        }
-
-        while (pi < p.Length && p[pi] == '*')
-        {
-            pi++;
-        }
-
-        return pi == p.Length;
-    }
-
     internal static string? ReadString(JsonNode? node, string key) =>
         node is JsonObject obj && obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
@@ -213,7 +73,7 @@ public sealed record RuntimeSettings
     /// <param name="path">Путь файла для текста ошибки.</param>
     public static RuntimeSettings Parse(JsonObject data, string path = "config.json")
     {
-        var theme = ShellEnvironmentPolicy.ReadString(data, "theme");
+        var theme = ConfigNode.ReadString(data, "theme");
         if (theme is not null && theme is not ("dark" or "light" or "auto"))
         {
             throw new SettingsFileException($"{path}: theme must be dark, light or auto.");
@@ -241,30 +101,30 @@ public sealed record RuntimeSettings
             maxCost = (decimal)costValue;
         }
 
-        bool? progress = ShellEnvironmentPolicy.ReadBool(data, "progress_updates");
+        bool? progress = ConfigNode.ReadBool(data, "progress_updates");
         var retriesRequest = ReadRetry(data, "request_max_retries", path);
         var retriesStream = ReadRetry(data, "stream_max_retries", path);
-        var contextBar = ShellEnvironmentPolicy.ReadString(data, "context_bar") is "line" or "wide" or "block" ? ShellEnvironmentPolicy.ReadString(data, "context_bar")! : "wide";
-        var notify = ShellEnvironmentPolicy.ReadString(data, "notify") is "bell" or "system" or "off" ? ShellEnvironmentPolicy.ReadString(data, "notify")! : "bell";
-        var showThinking = ShellEnvironmentPolicy.ReadString(data, "show_thinking") is "titles" or "full" or "off" ? ShellEnvironmentPolicy.ReadString(data, "show_thinking")! : "full";
-        var editorMode = ShellEnvironmentPolicy.ReadString(data, "editor_mode") is "emacs" or "vim" ? ShellEnvironmentPolicy.ReadString(data, "editor_mode")! : "emacs";
+        var contextBar = ConfigNode.ReadString(data, "context_bar") is "line" or "wide" or "block" ? ConfigNode.ReadString(data, "context_bar")! : "wide";
+        var notify = ConfigNode.ReadString(data, "notify") is "bell" or "system" or "off" ? ConfigNode.ReadString(data, "notify")! : "bell";
+        var showThinking = ConfigNode.ReadString(data, "show_thinking") is "titles" or "full" or "off" ? ConfigNode.ReadString(data, "show_thinking")! : "full";
+        var editorMode = ConfigNode.ReadString(data, "editor_mode") is "emacs" or "vim" ? ConfigNode.ReadString(data, "editor_mode")! : "emacs";
 
         return new RuntimeSettings
         {
             Theme = theme,
-            ShellEnvironmentPolicy = ShellEnvironmentPolicy.Parse(data["shell_environment_policy"]),
+            ShellEnvironmentPolicy = Freehand.Core.ShellEnvironmentPolicy.Parse(data["shell_environment_policy"]),
             Compaction = compaction,
             MaxTurns = maxTurns,
             MaxCostUsd = maxCost,
             ProgressUpdates = progress,
             RequestMaxRetries = retriesRequest,
             StreamMaxRetries = retriesStream,
-            NextQuestion = ShellEnvironmentPolicy.ReadBool(data, "next_question") ?? false,
+            NextQuestion = ConfigNode.ReadBool(data, "next_question") ?? false,
             ContextBar = contextBar,
             Notify = notify,
             ShowThinking = showThinking,
             EditorMode = editorMode,
-            Mouse = ShellEnvironmentPolicy.ReadBool(data, "mouse") ?? true,
+            Mouse = ConfigNode.ReadBool(data, "mouse") ?? true,
         };
     }
 
@@ -286,7 +146,7 @@ public sealed record RuntimeSettings
     private static CompactionOptions ParseCompaction(JsonObject data, string path)
     {
         var node = data["compaction"];
-        var autoCompact = ShellEnvironmentPolicy.ReadBool(data, "auto_compact");
+        var autoCompact = ConfigNode.ReadBool(data, "auto_compact");
         if (node is null)
         {
             return autoCompact is true ? new CompactionOptions { Enabled = true } : new CompactionOptions();
@@ -306,7 +166,7 @@ public sealed record RuntimeSettings
         bool? enabledSetting = null;
         if (compaction.TryGetPropertyValue("enabled", out var enabledNode) && enabledNode is not null)
         {
-            enabledSetting = ShellEnvironmentPolicy.ReadBool(compaction, "enabled")
+            enabledSetting = ConfigNode.ReadBool(compaction, "enabled")
                 ?? throw new SettingsFileException($"{path}: compaction.enabled must be true or false.");
         }
 

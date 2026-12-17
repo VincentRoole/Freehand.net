@@ -369,7 +369,7 @@ public sealed class FreehandSettings
 {
     /// <summary>Подключённые сборки провайдеров; их имена — допустимые значения <c>Type</c>.</summary>
     public static IReadOnlyList<IChatClientProvider> Types { get; } =
-        [new OpenAIChatClientProvider(), new OpenAIResponsesChatClientProvider(), new AnthropicChatClientProvider()];
+        [new OpenAIChatClientProvider(), new OpenAIResponsesChatClientProvider(), new AnthropicChatClientProvider(), new Freehand.Auth.ChatGptChatClientProvider()];
 
     /// <summary>Имя выбранного подключения без учёта регистра.</summary>
     public string Provider { get; set; } = string.Empty;
@@ -646,8 +646,8 @@ public sealed class FreehandSettings
             : this.ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            // Локальному серверу ключ не нужен, а SDK без него не работают — уходит заглушка.
-            apiKey = endpoint is not null
+            // Локальному серверу и входу ChatGPT ключ подключения не нужен, а SDK без него не работают — уходит заглушка.
+            apiKey = endpoint is not null || provider.Name == "ChatGPT"
                 ? "no-key"
                 : throw new ArgumentException(
                     $"не задан ключ API подключения «{name}»: Freehand:Providers:{name}:ApiKey в appsettings.Local.json "
