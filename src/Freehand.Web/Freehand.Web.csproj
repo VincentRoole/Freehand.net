@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>freehand-web</AssemblyName>
+    <RootNamespace>Freehand.Web</RootNamespace>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
+    <ProjectReference Include="..\Freehand.OpenAI\Freehand.OpenAI.csproj" />
+    <ProjectReference Include="..\Freehand.Anthropic\Freehand.Anthropic.csproj" />
+  </ItemGroup>
+</Project>
