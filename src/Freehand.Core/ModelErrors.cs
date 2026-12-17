@@ -154,7 +154,7 @@ internal static class ModelErrors
             System.Net.HttpStatusCode code => (int)code,
             _ => (int?)null,
         };
-        if (status is >= 100 and <= 599)
+        if (status is >= 0 and <= 599)
         {
             string body = exception.Message;
             TimeSpan? retryAfter = null;
@@ -260,6 +260,33 @@ internal static class ModelErrors
                && http.StatusCode is null
                && (http.InnerException is SocketException or IOException or TimeoutException
                    || IsConnectionRefusedText(http.Message));
+    }
+
+    /// <summary>
+    /// Потеря соединения (порт <c>connection_failure</c>): отказ, неизвестный адрес, недоступная сеть или узел.
+    /// Таймауты сюда не входят — у них ограниченный бюджет повторов потока.
+    /// </summary>
+    public static bool IsConnectionFailure(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is SocketException socket)
+            {
+                var error = socket.SocketErrorCode;
+                if (error is SocketError.ConnectionRefused or SocketError.HostNotFound or SocketError.HostUnreachable
+                    or SocketError.NetworkUnreachable or SocketError.NetworkDown)
+                {
+                    return true;
+                }
+            }
+
+            if (current is HttpRequestException or IOException && IsConnectionRefusedText(current.Message))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Отказ соединения: сервер на адресе не слушает.</summary>

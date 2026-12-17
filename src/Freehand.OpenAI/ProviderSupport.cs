@@ -193,6 +193,12 @@ internal static class ProviderOptions
         return value == "off" ? "none" : value;
     }
 
+    /// <summary>Сообщение — заметка harness (порт <c>append_note</c>): на Responses она уходит developer-сообщением.</summary>
+    public static bool IsNote(ChatMessage message) =>
+        message.AdditionalProperties is { } properties &&
+        properties.TryGetValue("freehand:note", out var value) &&
+        value is bool flag && flag;
+
     /// <summary>Текст сообщения из его текстовых частей.</summary>
     public static string TextOf(ChatMessage message) =>
         string.Concat(message.Contents.OfType<TextContent>().Select(content => content.Text ?? string.Empty));

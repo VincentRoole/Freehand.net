@@ -144,8 +144,10 @@ internal sealed class AnthropicProviderChatClient : IChatClient
         var maxTokens = ProviderOptions.GetInt(additional, "max_output_tokens") ??
                         callOptions.MaxOutputTokens ?? (old ? 64000 : 128000);
         var systemText = systemParts.Count > 0 ? string.Join("\n\n", systemParts) : null;
-        var points = AnthropicCache.Points(apiMessages, this.requestEnds);
-        var preparedMessages = AnthropicCache.Apply(apiMessages, points);
+        var takesSystem = ProviderTransport.TakesSystem(model);
+        var wireMessages = ApplySystemAndNotes(apiMessages, takesSystem);
+        var points = AnthropicCache.Points(wireMessages, this.requestEnds);
+        var preparedMessages = AnthropicCache.Apply(wireMessages, points);
 
         // Адаптер SDK применяет стандартный режим thinking сам; нам нужно точно поведение оригинала.
         callOptions.Reasoning = null;
@@ -194,6 +196,44 @@ internal sealed class AnthropicProviderChatClient : IChatClient
             };
         };
         return (preparedMessages, callOptions, apiMessages.Count, state);
+    }
+
+    /// <summary>
+    /// Промежуточные системные сообщения и заметки harness (порт <c>takes_system</c> и <c>add_note</c>):
+    /// модель, принимающая системные сообщения в диалоге, получает их системными после сообщения пользователя или
+    /// результата инструмента; недопустимая позиция (перед сообщением пользователя) и старые модели получают текст
+    /// пользователя. Исходный список сообщений не меняется.
+    /// </summary>
+    private static List<ChatMessage> ApplySystemAndNotes(List<ChatMessage> messages, bool takesSystem)
+    {
+        var result = new List<ChatMessage>(messages.Count);
+        for (var index = 0; index < messages.Count; index++)
+        {
+            var message = messages[index];
+            var candidate = message.Role == ChatRole.System || ProviderOptions.IsNote(message);
+            if (!candidate)
+            {
+                result.Add(message);
+                continue;
+            }
+
+            var text = message.Text;
+            if (takesSystem && result.Count > 0 &&
+                result[^1].Role is var previous && (previous == ChatRole.User || previous == ChatRole.Tool))
+            {
+                var next = index + 1 < messages.Count ? messages[index + 1] : null;
+                var validPosition = next is null || next.Role == ChatRole.Assistant;
+                if (validPosition)
+                {
+                    result.Add(new ChatMessage(ChatRole.System, text));
+                    continue;
+                }
+            }
+
+            result.Add(new ChatMessage(ChatRole.User, text));
+        }
+
+        return result;
     }
 
     private static Effort? MapEffort(string effort) => effort switch

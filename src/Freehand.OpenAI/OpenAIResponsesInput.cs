@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
 
@@ -35,6 +36,17 @@ internal static class OpenAIResponsesInput
             }
 
             seenOther = true;
+            if (message.Role == ChatRole.User && ProviderOptions.IsNote(message))
+            {
+                var noteText = ProviderOptions.TextOf(message);
+                if (!string.IsNullOrWhiteSpace(noteText))
+                {
+                    items.Add(ResponseItem.CreateDeveloperMessageItem(noteText));
+                }
+
+                continue;
+            }
+
             if (message.Role == ChatRole.User)
             {
                 var parts = new List<ResponseContentPart>();
@@ -46,7 +58,8 @@ internal static class OpenAIResponsesInput
                             parts.Add(ResponseContentPart.CreateInputTextPart(text.Text ?? string.Empty));
                             break;
                         case DataContent data when data.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase):
-                            parts.Add(ResponseContentPart.CreateInputImagePart(BinaryData.FromBytes(data.Data)));
+                            parts.Add(ResponseContentPart.CreateInputImagePart(new Uri(
+                                $"data:{data.MediaType};base64,{Convert.ToBase64String(data.Data.Span)}")));
                             break;
                         case UriContent uri when uri.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase):
                             parts.Add(ResponseContentPart.CreateInputImagePart(uri.Uri));
@@ -83,6 +96,32 @@ internal static class OpenAIResponsesInput
                             if (string.IsNullOrEmpty(reasoning.Text))
                             {
                                 reasoningItem.Patch.Set("$.summary"u8, "[]"u8);
+                            }
+
+                            if (reasoning.AdditionalProperties is { } reasoningProperties &&
+                                reasoningProperties.TryGetValue("content", out var contentValue) &&
+                                contentValue is not null)
+                            {
+                                try
+                                {
+                                    var contentNode = contentValue switch
+                                    {
+                                        JsonElement element => JsonNode.Parse(element.GetRawText()),
+                                        JsonNode node => node.DeepClone(),
+                                        string text => JsonNode.Parse(text),
+                                        _ => JsonSerializer.SerializeToNode(contentValue, AIJsonUtilities.DefaultOptions),
+                                    };
+                                    if (contentNode is not null)
+                                    {
+                                        reasoningItem.Patch.Set(
+                                            "$.content"u8,
+                                            System.Text.Encoding.UTF8.GetBytes(contentNode.ToJsonString()));
+                                    }
+                                }
+                                catch (JsonException)
+                                {
+                                    // поле content не разобралось — рассуждение уходит без него
+                                }
                             }
 
                             items.Add(reasoningItem);

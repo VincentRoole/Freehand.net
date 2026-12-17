@@ -139,6 +139,12 @@ internal static class ProviderOptions
         };
     }
 
+    /// <summary>Сообщение — заметка harness (порт <c>append_note</c>).</summary>
+    public static bool IsNote(ChatMessage message) =>
+        message.AdditionalProperties is { } properties &&
+        properties.TryGetValue("freehand:note", out var value) &&
+        value is bool flag && flag;
+
     /// <summary>Приводит усилие к нижнему регистру; <c>off</c> — синоним <c>none</c>.</summary>
     public static string NormalizeEffort(string effort)
     {
@@ -222,6 +228,27 @@ internal static class ProviderTransport
     {
         var index = model.IndexOf("claude-", StringComparison.Ordinal);
         return index >= 0 ? model[index..] : model;
+    }
+
+    /// <summary>Модели, принимающие системные сообщения внутри диалога (оригинал <c>takes_system</c>).</summary>
+    public static bool TakesSystem(string model)
+    {
+        var name = ClaudeName(model).ToLowerInvariant();
+        if (name.StartsWith("claude-opus-5-5", StringComparison.Ordinal) ||
+            name.StartsWith("claude-opus-5", StringComparison.Ordinal) ||
+            name.StartsWith("claude-opus-4-8", StringComparison.Ordinal) ||
+            name.StartsWith("claude-sonnet-5-5", StringComparison.Ordinal) ||
+            name.StartsWith("claude-haiku-5-5", StringComparison.Ordinal) ||
+            name.StartsWith("claude-fable-5-2", StringComparison.Ordinal) ||
+            name.StartsWith("claude-fable-5-1", StringComparison.Ordinal) ||
+            name.StartsWith("claude-fable-5", StringComparison.Ordinal) ||
+            name.StartsWith("claude-mythos", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return System.Text.RegularExpressions.Regex.IsMatch(
+            name, @"^claude-(?:opus|sonnet|haiku|fable)-(?:[6-9]|\d{2,})");
     }
 
     /// <summary>Модели без адаптивного мышления (оригинал NO_ADAPTIVE_THINKING).</summary>

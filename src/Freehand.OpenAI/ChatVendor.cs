@@ -19,6 +19,50 @@ internal static class ChatVendor
         "deepseek.com", "moonshot.ai", "moonshot.cn", "kimi.ai", "kimi.com", "bigmodel.cn", "z.ai",
     ];
 
+    /// <summary>
+    /// Модели Mistral и их родственники: для них идентификаторы вызовов инструментов приводятся к короткому виду
+    /// (<c>_mistral_id</c> в оригинале). <paramref name="host"/> и <paramref name="slug"/> уже в нижнем регистре.
+    /// </summary>
+    public static bool IsMistral(string host, string slug) =>
+        host.EndsWith("mistral.ai", StringComparison.Ordinal) ||
+        MistralSlugs.Any(prefix => slug.StartsWith(prefix, StringComparison.Ordinal));
+
+    private static readonly string[] MistralSlugs = ["mistral", "codestral", "devstral", "ministral", "pixtral"];
+
+    /// <summary>Поле предела выходных токенов Chat Completions: <c>max_completion_tokens</c> или <c>max_tokens</c>.</summary>
+    public static string MaxTokensField(string slug, string? forced = null)
+    {
+        var value = forced?.Trim().ToLowerInvariant();
+        if (value is "max_tokens" or "max_completion_tokens")
+        {
+            return value;
+        }
+
+        if (slug.StartsWith("o1", StringComparison.Ordinal) || slug.StartsWith("o3", StringComparison.Ordinal) ||
+            slug.StartsWith("o4", StringComparison.Ordinal) || slug.StartsWith("gpt-5", StringComparison.Ordinal) ||
+            slug.StartsWith("gpt-6", StringComparison.Ordinal))
+        {
+            return "max_completion_tokens";
+        }
+
+        // Совместимость с прежним поведением порта: модели OpenAI gpt-4* и неизвестные имена
+        // продолжают получать max_completion_tokens; известные сторонние семейства — max_tokens, как в оригинале.
+        if (slug.StartsWith("gpt-4", StringComparison.Ordinal) || !IsOtherVendorSlug(slug))
+        {
+            return "max_completion_tokens";
+        }
+
+        return "max_tokens";
+    }
+
+    private static bool IsOtherVendorSlug(string slug) =>
+        new[]
+        {
+            "deepseek", "qwen", "qwq", "kimi", "moonshot", "glm", "chatglm", "minimax", "mistral", "codestral",
+            "devstral", "ministral", "pixtral", "gemini", "grok", "claude", "gpt-oss", "llama", "yi-", "ernie",
+            "doubao", "baichuan", "hunyuan", "command",
+        }.Any(prefix => slug.StartsWith(prefix, StringComparison.Ordinal));
+
     /// <summary>Имя модели без пути и суффикса <c>@</c>, в нижнем регистре.</summary>
     public static string Slug(string rawModelLower)
     {

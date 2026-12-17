@@ -1,7 +1,10 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Freehand.Core;
@@ -17,6 +20,11 @@ namespace Freehand.OpenAI;
 /// </summary>
 internal sealed class OpenAIChatCompletionsClient : IChatClient
 {
+    private static readonly JsonSerializerOptions Relaxed = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     private readonly IChatClient inner;
     private readonly ChatProviderSettings settings;
     private readonly string sessionId = Guid.NewGuid().ToString("N");
@@ -95,7 +103,7 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
                     throw OpenAIRequestException.TranslateNetwork(ex, prepared.State, this.settings.BaseUrl);
                 }
 
-                yield return update;
+                yield return EnrichStreaming(update);
             }
         }
         finally
@@ -132,18 +140,20 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
         }
 
         var (sendReasoning, fillEmpty) = ChatVendor.SendsReasoning(setting, host, slug, HasReasoningDetails(list));
-        var messagesNode = BuildMessages(list, sendReasoning, fillEmpty);
+        var messagesNode = BuildMessages(list, sendReasoning, fillEmpty, ChatVendor.IsMistral(host, slug));
         if (ChatVendor.IsAnthropicOnOpenRouter(host, rawModel, slug))
         {
             ApplyAnthropicCache(messagesNode);
         }
 
-        var messagesJson = Encoding.UTF8.GetBytes(messagesNode.ToJsonString());
+        var messagesJson = Encoding.UTF8.GetBytes(messagesNode.ToJsonString(Relaxed));
         var serviceTier = ProviderOptions.GetString(additional, "service_tier");
-        if (ProviderOptions.GetInt(additional, "max_output_tokens") is { } maxOutput)
-        {
-            callOptions.MaxOutputTokens = maxOutput;
-        }
+        var maxOutput = ProviderOptions.GetInt(additional, "max_output_tokens") ?? callOptions.MaxOutputTokens;
+        var maxTokensField = maxOutput is null
+            ? null
+            : ChatVendor.MaxTokensField(slug, ProviderOptions.GetString(additional, "max_tokens_field"));
+        // Стандартный маппинг MEAI всегда пишет max_completion_tokens; поле выбираем сами, как в оригинале.
+        callOptions.MaxOutputTokens = null;
 
         // Поля усилия рассуждения под конкретные сервисы задаём сами; стандартный маппинг MEAI отключаем.
         callOptions.Reasoning = null;
@@ -160,6 +170,11 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
             var raw = new ChatCompletionOptions();
             raw.Patch.Set("$.model"u8, deployed);
             raw.Patch.Set("$.messages"u8, messagesJson);
+            if (maxOutput is { } limit && maxTokensField is not null)
+            {
+                raw.Patch.Set(Encoding.UTF8.GetBytes("$." + maxTokensField), JsonSerializer.SerializeToUtf8Bytes(limit));
+            }
+
             foreach (var (name, json) in fields)
             {
                 raw.Patch.Set(Encoding.UTF8.GetBytes("$." + name), json);
@@ -193,9 +208,10 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
     }
 
     private static JsonArray BuildMessages(
-        IReadOnlyList<ChatMessage> messages, bool sendReasoning, bool fillEmpty)
+        IReadOnlyList<ChatMessage> messages, bool sendReasoning, bool fillEmpty, bool mistral)
     {
         var array = new JsonArray();
+        var mistralIds = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var message in messages)
         {
             if (message.Role == ChatRole.System ||
@@ -213,7 +229,9 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
                     array.Add(new JsonObject
                     {
                         ["role"] = "tool",
-                        ["tool_call_id"] = result.CallId,
+                        ["tool_call_id"] = mistral
+                            ? MistralId(result.CallId, mistralIds)
+                            : result.CallId,
                         ["content"] = ProviderOptions.ResultText(result.Result),
                     });
                 }
@@ -275,7 +293,7 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
                     {
                         callArray.Add(new JsonObject
                         {
-                            ["id"] = call.CallId,
+                            ["id"] = mistral ? MistralId(call.CallId, mistralIds) : call.CallId,
                             ["type"] = "function",
                             ["function"] = new JsonObject
                             {
@@ -300,6 +318,13 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
 
                 array.Add(item);
                 continue;
+            }
+
+            if (mistral && array.Count > 0 && array[^1] is JsonObject previous &&
+                previous["role"] is JsonValue previousRole && previousRole.TryGetValue<string>(out var role) &&
+                role == "tool")
+            {
+                array.Add(new JsonObject { ["role"] = "assistant", ["content"] = "Done." });
             }
 
             var hasImages = message.Contents.Any(content =>
@@ -345,6 +370,80 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
         }
 
         return array;
+    }
+
+    private static string MistralId(object? raw, Dictionary<string, string> mapping)
+    {
+        var value = Convert.ToString(raw, CultureInfo.InvariantCulture) ?? string.Empty;
+        if (mapping.TryGetValue(value, out var existing))
+        {
+            return existing;
+        }
+
+        var clean = new string(value.Where(char.IsLetterOrDigit).ToArray());
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+        var candidate = clean.Length >= 9 ? clean[..9] : (clean + digest)[..9];
+        if (candidate.Length == 0)
+        {
+            candidate = "call00001";
+        }
+
+        var used = new HashSet<string>(mapping.Values, StringComparer.Ordinal);
+        while (used.Contains(candidate))
+        {
+            candidate = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(candidate + "x"))).ToLowerInvariant()[..9];
+        }
+
+        mapping[value] = candidate;
+        return candidate;
+    }
+
+    private static ChatResponseUpdate EnrichStreaming(ChatResponseUpdate update)
+    {
+        if (update.RawRepresentation is not global::OpenAI.Chat.StreamingChatCompletionUpdate raw)
+        {
+            return update;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(ModelReaderWriter.Write(raw));
+            if (!document.RootElement.TryGetProperty("choices", out var choices) ||
+                choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0 ||
+                !choices[0].TryGetProperty("delta", out var delta) || delta.ValueKind != JsonValueKind.Object)
+            {
+                return update;
+            }
+
+            string? piece = null;
+            if (delta.TryGetProperty("reasoning_content", out var reasoning) &&
+                reasoning.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(reasoning.GetString()))
+            {
+                piece = reasoning.GetString();
+            }
+            else if (delta.TryGetProperty("reasoning", out var legacy) &&
+                     legacy.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(legacy.GetString()))
+            {
+                piece = legacy.GetString();
+            }
+
+            if (piece is null ||
+                update.Contents.OfType<TextReasoningContent>()
+                    .Any(existing => string.Equals(existing.Text, piece, StringComparison.Ordinal)))
+            {
+                return update;
+            }
+
+            var contents = update.Contents.ToList();
+            contents.Insert(0, new TextReasoningContent(piece));
+            update.Contents = contents;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            // сырое обновление не разобралось — оставляем как есть
+        }
+
+        return update;
     }
 
     private static void ApplyAnthropicCache(JsonArray messages)

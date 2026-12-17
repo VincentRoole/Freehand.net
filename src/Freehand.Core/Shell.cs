@@ -87,8 +87,18 @@ public sealed partial class Shell
     /// убивает дерево процессов команды и возвращает результат с <see cref="ShellResult.TimedOut"/> = true.
     /// Отмена через <paramref name="cancellationToken"/> тоже убивает дерево и бросает <see cref="OperationCanceledException"/>.
     /// </summary>
+    public Task<ShellResult> RunAsync(
+        string command, int timeoutSeconds, string workingDirectory, CancellationToken cancellationToken = default) =>
+        this.RunAsync(command, timeoutSeconds, workingDirectory, null, null, cancellationToken);
+
+    /// <summary>
+    /// Выполняет команду с политикой окружения (<c>shell_environment_policy</c>) и дополнительными переменными
+    /// (например, <c>FREEHAND_SESSION</c>). Окружение фильтруется до запуска процесса; значения не журналируются.
+    /// </summary>
     public async Task<ShellResult> RunAsync(
-        string command, int timeoutSeconds, string workingDirectory, CancellationToken cancellationToken = default)
+        string command, int timeoutSeconds, string workingDirectory,
+        ShellEnvironmentPolicy? environmentPolicy, IReadOnlyDictionary<string, string>? environmentAdditions,
+        CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(timeoutSeconds, 1);
         Directory.CreateDirectory(workingDirectory);
@@ -123,6 +133,35 @@ public sealed partial class Shell
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        if (environmentPolicy is not null || environmentAdditions is not null)
+        {
+            var current = new Dictionary<string, string>(OperatingSystem.IsWindows()
+                ? StringComparer.OrdinalIgnoreCase
+                : StringComparer.Ordinal);
+            foreach (var pair in info.Environment)
+            {
+                if (pair.Value is not null)
+                {
+                    current[pair.Key] = pair.Value;
+                }
+            }
+
+            var filtered = environmentPolicy?.Apply(current) ?? current;
+            if (environmentAdditions is not null)
+            {
+                foreach (var (name, value) in environmentAdditions)
+                {
+                    filtered[name] = value;
+                }
+            }
+
+            info.Environment.Clear();
+            foreach (var (name, value) in filtered)
+            {
+                info.Environment[name] = value;
+            }
+        }
+
         if (bash)
         {
             info.ArgumentList.Add(script.Replace('\\', '/'));

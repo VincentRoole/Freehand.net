@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.ClientModel.Primitives;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Freehand.Core;
@@ -33,7 +34,8 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
         try
         {
             // Элементы входа уже лежат в сырых параметрах; MEAI не должен добавлять свои из пустого списка.
-            return await this.inner.GetResponseAsync([], prepared.Options, cancellationToken).ConfigureAwait(false);
+            var response = await this.inner.GetResponseAsync([], prepared.Options, cancellationToken).ConfigureAwait(false);
+            return Enrich(response);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -91,7 +93,7 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
                     throw OpenAIRequestException.TranslateNetwork(ex, prepared.State, this.settings.BaseUrl);
                 }
 
-                yield return update;
+                yield return EnrichStreaming(update);
             }
         }
         finally
@@ -184,6 +186,136 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
             return raw;
         };
         return (callOptions, state);
+    }
+
+    /// <summary>
+    /// Сохраняет поле <c>content</c> элементов рассуждений из сырого ответа Responses: адаптер MEAI переносит в
+    /// историю только сводку и зашифрованное содержимое, а оригинал сохраняет и <c>content</c>.
+    /// </summary>
+    private static ChatResponse Enrich(ChatResponse response)
+    {
+        if (response.RawRepresentation is null || response.Messages.Count == 0)
+        {
+            return response;
+        }
+
+        var contents = new List<(string? Id, JsonElement Content)>();
+        try
+        {
+            using var document = JsonDocument.Parse(ModelReaderWriter.Write(response.RawRepresentation));
+            if (!document.RootElement.TryGetProperty("output", out var output) ||
+                output.ValueKind != JsonValueKind.Array)
+            {
+                return response;
+            }
+
+            foreach (var item in output.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object ||
+                    !item.TryGetProperty("type", out var type) || type.GetString() != "reasoning" ||
+                    !item.TryGetProperty("content", out var content) || content.ValueKind == JsonValueKind.Null)
+                {
+                    continue;
+                }
+
+                var id = item.TryGetProperty("id", out var idElement) && idElement.ValueKind == JsonValueKind.String
+                    ? idElement.GetString()
+                    : null;
+                contents.Add((id, content.Clone()));
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return response;
+        }
+
+        if (contents.Count == 0)
+        {
+            return response;
+        }
+
+        var index = 0;
+        foreach (var message in response.Messages)
+        {
+            foreach (var reasoning in message.Contents.OfType<TextReasoningContent>())
+            {
+                JsonElement? matched = null;
+                if (reasoning.AdditionalProperties is { } properties &&
+                    properties.TryGetValue("reasoningItemId", out var idValue) &&
+                    idValue is string reasoningId)
+                {
+                    foreach (var entry in contents)
+                    {
+                        if (entry.Id == reasoningId)
+                        {
+                            matched = entry.Content;
+                            break;
+                        }
+                    }
+                }
+
+                if (matched is null && index < contents.Count)
+                {
+                    matched = contents[index].Content;
+                }
+
+                if (matched is { } content)
+                {
+                    reasoning.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+                    reasoning.AdditionalProperties["content"] = content;
+                }
+
+                index++;
+            }
+        }
+
+        return response;
+    }
+
+    /// <summary>Сохраняет <c>content</c> элемента рассуждений и в потоковом обновлении <c>output_item.done</c>.</summary>
+    private static ChatResponseUpdate EnrichStreaming(ChatResponseUpdate update)
+    {
+        if (update.RawRepresentation is null ||
+            !update.Contents.OfType<TextReasoningContent>().Any())
+        {
+            return update;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(ModelReaderWriter.Write(update.RawRepresentation));
+            if (!document.RootElement.TryGetProperty("item", out var item) ||
+                item.ValueKind != JsonValueKind.Object ||
+                !item.TryGetProperty("type", out var type) || type.GetString() != "reasoning")
+            {
+                return update;
+            }
+
+            var id = item.TryGetProperty("id", out var idElement) && idElement.ValueKind == JsonValueKind.String
+                ? idElement.GetString()
+                : null;
+            item.TryGetProperty("content", out var content);
+            var hasContent = content.ValueKind == JsonValueKind.Array;
+            foreach (var reasoning in update.Contents.OfType<TextReasoningContent>())
+            {
+                reasoning.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+                if (id is not null && !reasoning.AdditionalProperties.ContainsKey("reasoningItemId"))
+                {
+                    reasoning.AdditionalProperties["reasoningItemId"] = id;
+                }
+
+                if (hasContent)
+                {
+                    reasoning.AdditionalProperties["content"] = content.Clone();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            // сырое обновление не разобралось — оставляем как есть
+        }
+
+        return update;
     }
 
     private string? ResolveSessionId(AdditionalPropertiesDictionary? additional)

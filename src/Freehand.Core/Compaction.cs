@@ -370,4 +370,8 @@ internal static class ContextCompaction
         var raw = JsonSerializer.SerializeToUtf8Bytes(items, options);
         return Convert.ToHexString(SHA256.HashData(raw));
     }
+
+    /// <summary>Отпечаток строки (запроса или системного промпта) для проверки неизменности базовой линии сжатия.</summary>
+    internal static string FingerprintText(string text) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 }
