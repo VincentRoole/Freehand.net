@@ -62,7 +62,7 @@ public sealed record McpServerStatus(
 /// Менеджер подключений к MCP-серверам: читает конфигурацию из <c>appsettings.json</c> и <c>.mcp.json</c>,
 /// подключается по stdio/HTTP, экспортирует инструменты как <see cref="AIFunction"/> и безопасно закрывает клиенты.
 /// </summary>
-public sealed class McpManager : IAsyncDisposable
+public sealed partial class McpManager : IAsyncDisposable
 {
     private readonly Dictionary<string, McpServerSettings> configs;
     private readonly Dictionary<string, McpProviderSettings> builtInProviders;
@@ -119,6 +119,9 @@ public sealed class McpManager : IAsyncDisposable
 
         if (!string.IsNullOrWhiteSpace(freehandHome))
         {
+            // Личные настройки пользователя: сначала раздел mcp_servers в ~/.freehand/config.json (как в оригинале),
+            // затем ~/.freehand/mcp.json; оба доверенные, серверы из них могут быть только у самого человека.
+            MergeJsonFile(merged, Path.Combine(freehandHome, "config.json"), requireEndpoint: true);
             MergeJsonFile(merged, Path.Combine(freehandHome, "mcp.json"));
             foreach (var cfg in merged.Values)
             {
@@ -308,7 +311,10 @@ public sealed class McpManager : IAsyncDisposable
                 IClientTransport transport;
                 if (transportKind == "stdio")
                 {
-                    var env = new Dictionary<string, string?>(cfg.Env, StringComparer.Ordinal);
+                    // ${NAME} в переменных окружения берётся из окружения процесса (mcp.py: expand), чтобы секрету
+                    // не приходилось лежать в файле настроек.
+                    var env = cfg.Env.ToDictionary(
+                        p => p.Key, p => (string?)ExpandEnvironment(p.Value ?? string.Empty), StringComparer.Ordinal);
                     // cmd.exe сервера и его дочерних .cmd не ищет программы по короткому имени в рабочем каталоге.
                     env["NoDefaultCurrentDirectoryInExePath"] = "1";
                     var serverDirectory = Path.Combine(this.workingDirectory, cfg.WorkingDirectory ?? string.Empty);
@@ -343,13 +349,20 @@ public sealed class McpManager : IAsyncDisposable
                         continue;
                     }
 
-                    transport = new HttpClientTransport(new HttpClientTransportOptions
+                    var headers = cfg.Headers.ToDictionary(
+                        p => p.Key, p => ExpandEnvironment(p.Value), StringComparer.OrdinalIgnoreCase);
+                    var httpOptions = new HttpClientTransportOptions
                     {
                         Name = name,
                         Endpoint = endpoint,
-                        AdditionalHeaders = cfg.Headers.Count > 0 ? cfg.Headers : null,
+                        AdditionalHeaders = headers.Count > 0 ? headers : null,
                         ConnectionTimeout = TimeSpan.FromSeconds(Math.Clamp(cfg.TimeoutSeconds, 1, 300)),
-                    });
+                    };
+
+                    // Перенаправления не выполняются: настроенные заголовки предназначены только этому адресу
+                    // (mcp.py: _NoRedirect), иначе ушли бы по адресу из ответа сервера.
+                    var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+                    transport = new HttpClientTransport(httpOptions, http, loggerFactory: null, ownsHttpClient: true);
                 }
 
                 var client = await McpClient.CreateAsync(transport, cancellationToken: timeoutCts.Token);
@@ -469,13 +482,22 @@ public sealed class McpManager : IAsyncDisposable
         return null;
     }
 
+    /// <summary>Подставляет в строку значения <c>${NAME}</c> из окружения процесса (незаданное имя — пусто).</summary>
+    /// <param name="value">Значение из env или headers конфигурации сервера.</param>
+    public static string ExpandEnvironment(string value) =>
+        EnvironmentPattern().Replace(value, match => Environment.GetEnvironmentVariable(match.Groups[1].Value) ?? string.Empty);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")]
+    private static partial System.Text.RegularExpressions.Regex EnvironmentPattern();
+
     private static string SanitizePrefix(string serverName)
     {
         var chars = serverName.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_').ToArray();
         return new string(chars);
     }
 
-    private static void MergeJsonFile(Dictionary<string, McpServerSettings> target, string filePath)
+    private static void MergeJsonFile(
+        Dictionary<string, McpServerSettings> target, string filePath, bool requireEndpoint = false)
     {
         if (!File.Exists(filePath))
         {
@@ -492,7 +514,8 @@ public sealed class McpManager : IAsyncDisposable
 
             JsonElement serversElement;
             if (!doc.RootElement.TryGetProperty("mcpServers", out serversElement)
-                && !doc.RootElement.TryGetProperty("McpServers", out serversElement))
+                && !doc.RootElement.TryGetProperty("McpServers", out serversElement)
+                && !doc.RootElement.TryGetProperty("mcp_servers", out serversElement))
             {
                 return;
             }
@@ -577,7 +600,11 @@ public sealed class McpManager : IAsyncDisposable
                     }
                 }
 
-                target[prop.Name] = cfg;
+                // Сервер без command и url (как в mcp.py: servers) не принимается: строка настроек не про сервер.
+                if (!requireEndpoint || !string.IsNullOrWhiteSpace(cfg.Command) || !string.IsNullOrWhiteSpace(cfg.Url))
+                {
+                    target[prop.Name] = cfg;
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

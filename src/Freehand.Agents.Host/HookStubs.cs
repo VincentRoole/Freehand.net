@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -23,17 +24,33 @@ namespace Freehand.Agents.Host;
 /// <param name="journal">Журнал: через него идёт вывод и маскируются ключи API.</param>
 /// <param name="show">Дополнительный показ строки (лента полноэкранного режима); <see langword="null"/> — только журнал.</param>
 /// <param name="enforce">Применять вердикты; по умолчанию — режим наблюдения.</param>
-public sealed partial class HookStubs(Journal journal, Action<string>? show = null, bool enforce = false)
+/// <param name="userHooks">Хуки из <c>~/.freehand/config.json</c> (<see cref="UserHooks"/>); <see langword="null"/> — их нет.</param>
+/// <param name="workingDirectory">Рабочий каталог для хуков пользователя.</param>
+public sealed partial class HookStubs(
+    Journal journal,
+    Action<string>? show = null,
+    bool enforce = false,
+    UserHooks? userHooks = null,
+    string? workingDirectory = null)
 {
     // Кириллица в аргументах — как есть, а не \uXXXX: строка для человека, не для HTML.
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private readonly Stopwatch hookClock = Stopwatch.StartNew();
+    private string? startedSession;
 
     /// <summary>
     /// Хуки по настройкам <c>Freehand:Hooks</c>: выключены (<c>Enabled = false</c> или <c>--no-hooks</c>) — <see langword="null"/>.
     /// В режиме наблюдения ядро пакета сначала проверяется: если оно не работает на этой платформе, — одно предупреждение
     /// и <see langword="null"/>, программа работает без хуков.
     /// </summary>
-    public static async Task<FreehandHooks?> CreateAsync(FreehandSettings settings, Journal journal, Action<string>? show = null)
+    /// <param name="userHooks">Хуки из <c>~/.freehand/config.json</c>; <see langword="null"/> — не подключать.</param>
+    /// <param name="workingDirectory">Рабочий каталог агента для хуков пользователя.</param>
+    public static async Task<FreehandHooks?> CreateAsync(
+        FreehandSettings settings,
+        Journal journal,
+        Action<string>? show = null,
+        UserHooks? userHooks = null,
+        string? workingDirectory = null)
     {
         if (!settings.Hooks.Enabled)
         {
@@ -46,7 +63,7 @@ public sealed partial class HookStubs(Journal journal, Action<string>? show = nu
             return null;
         }
 
-        return new HookStubs(journal, show, settings.Hooks.Enforce).Hooks;
+        return new HookStubs(journal, show, settings.Hooks.Enforce, userHooks, workingDirectory).Hooks;
     }
 
     /// <summary>Все восемь заглушек, каждая — на свою точку.</summary>
@@ -79,6 +96,20 @@ public sealed partial class HookStubs(Journal journal, Action<string>? show = nu
         {
             var tools = context.Json["agent_init"]?["tools_registered"]?.AsArray().Select(t => t?.GetValue<string>());
             this.Print(context, $"сессия {context.Json["session"]?["id"]}, средства: {string.Join(", ", tools ?? [])}");
+            // on_session_start — один раз на сессию агента: точка поднимается на каждый ход, а событие личное.
+            var sessionId = context.Json["session"]?["id"] is JsonValue value && value.TryGetValue<string>(out var id) ? id : string.Empty;
+            if (userHooks is { IsEmpty: false } && this.startedSession != sessionId)
+            {
+                this.startedSession = sessionId;
+                userHooks.Run(
+                    UserHooks.OnSessionStart,
+                    new JsonObject
+                    {
+                        ["session"] = SessionName(context),
+                        ["cwd"] = workingDirectory ?? string.Empty,
+                    },
+                    workingDirectory);
+            }
         }
         catch (Exception)
         {
@@ -153,19 +184,44 @@ public sealed partial class HookStubs(Journal journal, Action<string>? show = nu
     /// </summary>
     public ValueTask<Verdict> OnPreToolCall(AgentContext context, CancellationToken ct)
     {
+        var verdict = Verdict.Allow;
         try
         {
             var call = context.Json["tool_call"];
             var args = call?["args"];
             var shown = args?["command"] is JsonValue command ? command.ToString() : args?.ToJsonString(Readable);
             this.Print(context, $"{call?["name"]}: {shown}");
+            // pre_bash из ~/.freehand/config.json: ненулевой код хука запрещает команду, причина — в вердикте.
+            var name = call?["name"] is JsonValue nameValue && nameValue.TryGetValue<string>(out var toolName) ? toolName : null;
+            if (userHooks is { IsEmpty: false }
+                && IsShellTool(name)
+                && args?["command"] is JsonValue commandValue
+                && commandValue.TryGetValue<string>(out var shellCommand))
+            {
+                var reason = userHooks.RunBlocking(
+                    UserHooks.PreBash,
+                    new JsonObject
+                    {
+                        ["session"] = SessionName(context),
+                        ["cwd"] = workingDirectory ?? string.Empty,
+                        ["command"] = shellCommand,
+                    },
+                    workingDirectory);
+                if (!string.IsNullOrEmpty(reason))
+                {
+                    var line = Secrets().Replace(journal.Mask($"⚑ hook pre_bash запретил команду: {reason}"), "$1***");
+                    journal.Write(LogEventLevel.Information, line);
+                    show?.Invoke(line);
+                    verdict = Verdict.Deny("pre_bash", reason);
+                }
+            }
         }
         catch (Exception)
         {
             // Сбой вывода не должен стать запретом.
         }
 
-        return ValueTask.FromResult(Verdict.Allow);
+        return ValueTask.FromResult(verdict);
     }
 
     /// <summary>
@@ -182,6 +238,37 @@ public sealed partial class HookStubs(Journal journal, Action<string>? show = nu
                 context,
                 $"{context.Json["tool_call"]?["name"]} {(result?["is_error"]?.GetValue<bool>() == true ? "ошибка" : "ok")}"
                 + $", {result?["duration_ms"]} мс: {(value is JsonValue v && v.TryGetValue<string>(out var s) ? s : value?.ToJsonString(Readable))}");
+            // post_bash — наблюдательный: команда, код выхода и длительность в JSON события.
+            var call = context.Json["tool_call"];
+            var name = call?["name"] is JsonValue nameValue && nameValue.TryGetValue<string>(out var toolName) ? toolName : null;
+            if (userHooks is { IsEmpty: false }
+                && IsShellTool(name)
+                && call?["args"]?["command"] is JsonValue commandValue
+                && commandValue.TryGetValue<string>(out var shellCommand))
+            {
+                var text = value is JsonValue resultValue && resultValue.TryGetValue<string>(out var resultText) ? resultText : value?.ToJsonString(Readable) ?? string.Empty;
+                var exitCode = -1;
+                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(text, @"\[exit (-?\d+), [\d.]+s\]"))
+                {
+                    if (int.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                    {
+                        exitCode = parsed;
+                    }
+                }
+
+                var durationMs = result?["duration_ms"] is JsonValue d && d.TryGetValue<double>(out var ms) ? ms : 0.0;
+                userHooks.Run(
+                    UserHooks.PostBash,
+                    new JsonObject
+                    {
+                        ["session"] = SessionName(context),
+                        ["cwd"] = workingDirectory ?? string.Empty,
+                        ["command"] = shellCommand,
+                        ["exit_code"] = exitCode,
+                        ["duration_s"] = Math.Round(durationMs / 1000.0, 3),
+                    },
+                    workingDirectory);
+            }
         }
         catch (Exception)
         {
@@ -218,6 +305,21 @@ public sealed partial class HookStubs(Journal journal, Action<string>? show = nu
         try
         {
             this.Print(context, $"{context.Json["summary"]?["reason"]}, сессия {context.Json["session"]?["id"]}");
+            // post_turn — конец хода (задачи): статус берётся из причины закрытия AGENT-HOOKS.
+            if (userHooks is { IsEmpty: false })
+            {
+                var reason = context.Json["summary"]?["reason"]?.GetValue<string>() ?? string.Empty;
+                userHooks.Run(
+                    UserHooks.PostTurn,
+                    new JsonObject
+                    {
+                        ["session"] = SessionName(context),
+                        ["cwd"] = workingDirectory ?? string.Empty,
+                        ["status"] = reason,
+                        ["elapsed_s"] = Math.Round(this.hookClock.Elapsed.TotalSeconds, 1),
+                    },
+                    workingDirectory);
+            }
         }
         catch (Exception)
         {
@@ -240,6 +342,22 @@ public sealed partial class HookStubs(Journal journal, Action<string>? show = nu
             CultureInfo.InvariantCulture, $"⚑ hook {context.InterceptionPoint.ToWireName()} [{DateTime.Now:HH:mm:ss.fff}] {text}");
         journal.Write(LogEventLevel.Information, line);
         show?.Invoke(line);
+    }
+
+    private static bool IsShellTool(string? name) => name is "bash" or "pwsh";
+
+    private static string SessionName(AgentContext context)
+    {
+        var raw = context.Json["session"]?["id"] is JsonValue value && value.TryGetValue<string>(out var id)
+            ? id
+            : string.Empty;
+        if (raw.Length == 0)
+        {
+            return raw;
+        }
+
+        var trimmed = raw.TrimEnd('/', '\\');
+        return trimmed.Contains('/') || trimmed.Contains('\\') ? Path.GetFileName(trimmed) : raw;
     }
 
     // Значения после имён вида api_key, token, secret, password (в том числе FREEHAND_APIKEY=…, --api-key …, Bearer …)

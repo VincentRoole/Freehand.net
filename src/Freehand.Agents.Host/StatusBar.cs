@@ -27,6 +27,8 @@ public static class StatusBar
     private const string FgGreen = "\x1b[32m";
     private const string FgYellow = "\x1b[33m";
     private const string FgRed = "\x1b[31m";
+    private const string FgAccent = "\x1b[36m";
+    private const string HintText = " Alt+D голос  |  Ctrl+P / Ctrl+M модель  |  /help  |  /voice  |  /clear  |  Ctrl+C стоп";
 
     /// <summary>Компактное форматирование числа токенов: <c>850</c>, <c>12.4k</c>, <c>1.25M</c>.</summary>
     public static string FormatTokens(long count)
@@ -137,11 +139,159 @@ public static class StatusBar
     }
 
     /// <summary>Формирует нижнюю строку подсказок горячих клавиш.</summary>
-    public static string FormatHintsPlain(int width) =>
-        Fit(" Alt+D голос  |  Ctrl+P / Ctrl+M модель  |  /help  |  /voice  |  /clear  |  Ctrl+C стоп", width);
+    public static string FormatHintsPlain(int width) => Fit(HintText, width);
 
     /// <summary>Формирует ANSI-строку подсказок горячих клавиш.</summary>
     public static string FormatHintsAnsi(int width) => BgHint + FgDim + FormatHintsPlain(width) + Reset;
+
+    /// <summary>Сколько ячеек занимает полоса контекста в подвале такой ширины (0 — места нет; порт <c>meter.bar_width</c>).</summary>
+    /// <param name="columns">Ширина терминала в колонках.</param>
+    /// <param name="kind">Вид: <c>line</c> (тонкая линия), <c>wide</c> (длиннее) или <c>block</c> (сплошная).</param>
+    public static int ContextBarWidth(int columns, string kind = "line")
+    {
+        if (columns < 72)
+        {
+            return 0;
+        }
+
+        if (kind == "wide")
+        {
+            return columns < 90 ? 16 : columns < 100 ? 24 : columns < 140 ? 40 : 48;
+        }
+
+        return columns < 90 ? 12 : columns < 100 ? 16 : columns < 140 ? 24 : 32;
+    }
+
+    /// <summary>
+    /// Полоса заполнения окна контекста как текст: <c>line</c>/<c>wide</c> — целые ячейки <c>━</c> и <c>─</c>,
+    /// <c>block</c> — восьмые доли <c>▏▎▍▌▋▊▉█</c>; затем пробел и процент (как <c>meter.footer</c>).
+    /// </summary>
+    /// <param name="level">Доля окна 0..1.</param>
+    /// <param name="columns">Ширина терминала.</param>
+    /// <param name="kind">Вид полосы.</param>
+    public static string FormatContextBar(double level, int columns, string kind = "line")
+    {
+        var n = ContextBarWidth(columns, kind);
+        if (n == 0)
+        {
+            return string.Empty;
+        }
+
+        var clamped = Math.Clamp(level, 0.0, 1.0);
+        var filled = clamped >= 0.005 ? Math.Max(1, (int)Math.Round(clamped * n, MidpointRounding.AwayFromZero)) : 0;
+        string cells;
+        if (kind == "block")
+        {
+            const string Parts = " ▏▎▍▌▋▊▉█";
+            var ke = clamped * n;
+            var builder = new StringBuilder(n);
+            for (var i = 0; i < n; i++)
+            {
+                var eighths = (int)Math.Round(Math.Clamp(ke - i, 0.0, 1.0) * 8, MidpointRounding.AwayFromZero);
+                builder.Append(Parts[Math.Clamp(eighths, 0, 8)]);
+            }
+
+            cells = builder.ToString();
+        }
+        else
+        {
+            cells = new string('━', Math.Min(filled, n)) + new string('─', Math.Max(0, n - filled));
+        }
+
+        var percent = ((int)Math.Round(clamped * 100, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture).PadLeft(3);
+        return cells + " " + percent + "%";
+    }
+
+    /// <summary>ANSI-полоса контекста: заполнение цветом акцента, трек и процент — тусклые.</summary>
+    /// <param name="level">Доля окна 0..1.</param>
+    /// <param name="columns">Ширина терминала.</param>
+    /// <param name="kind">Вид полосы.</param>
+    public static string FormatContextBarAnsi(double level, int columns, string kind = "line")
+    {
+        var n = ContextBarWidth(columns, kind);
+        if (n == 0)
+        {
+            return string.Empty;
+        }
+
+        var clamped = Math.Clamp(level, 0.0, 1.0);
+        var filled = clamped >= 0.005 ? Math.Max(1, (int)Math.Round(clamped * n, MidpointRounding.AwayFromZero)) : 0;
+        var percent = ((int)Math.Round(clamped * 100, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture).PadLeft(3) + "%";
+        if (kind == "block")
+        {
+            const string Parts = " ▏▎▍▌▋▊▉█";
+            var ke = clamped * n;
+            var builder = new StringBuilder();
+            for (var i = 0; i < n; i++)
+            {
+                var eighths = (int)Math.Round(Math.Clamp(ke - i, 0.0, 1.0) * 8, MidpointRounding.AwayFromZero);
+                builder.Append(eighths > 0 ? FgAccent : FgDim).Append(Parts[Math.Clamp(eighths, 0, 8)]);
+            }
+
+            return BgHint + builder.Append(FgDim).Append(' ').Append(percent).Append(Reset).ToString();
+        }
+
+        return BgHint + FgAccent + new string('━', Math.Min(filled, n)) + FgDim
+               + new string('─', Math.Max(0, n - filled)) + " " + percent + Reset;
+    }
+
+    /// <summary>
+    /// Строка результата правки контекста (как <c>meter.Slam.line</c>): ромб, кто правил, и счёт сообщений
+    /// «до → после».
+    /// </summary>
+    /// <param name="messagesBefore">Сообщений до правки.</param>
+    /// <param name="messagesAfter">Сообщений после правки.</param>
+    /// <param name="byModel">Правила модель (<see langword="true"/>) или человек.</param>
+    public static string FormatContextEditLine(int messagesBefore, int messagesAfter, bool byModel = true) =>
+        $"◆ {(byModel ? "Модель изменила свой контекст" : "Вы изменили контекст")} · {messagesBefore} → {messagesAfter} сообщений";
+
+    /// <summary>Нижняя строка подвала без ANSI: подсказки слева и полоса контекста справа, если есть окно и место.</summary>
+    /// <param name="state">Состояние статус-бара.</param>
+    /// <param name="width">Ширина терминала.</param>
+    /// <param name="kind">Вид полосы контекста.</param>
+    public static string FormatFooterPlain(StatusBarState state, int width, string kind = "wide")
+    {
+        var usage = state.Usage;
+        var window = usage?.ContextWindow ?? state.FallbackContextWindow;
+        if (usage is null || window is not > 0)
+        {
+            return FormatHintsPlain(width);
+        }
+
+        var bar = FormatContextBar(usage.ContextTokens / (double)window.Value, width, kind);
+        if (bar.Length == 0 || width <= bar.Length + 8)
+        {
+            return FormatHintsPlain(width);
+        }
+
+        return Fit(HintText, width - bar.Length - 1) + " " + bar;
+    }
+
+    /// <summary>Нижняя строка подвала с ANSI: подсказки слева и полоса контекста справа.</summary>
+    /// <param name="state">Состояние статус-бара.</param>
+    /// <param name="width">Ширина терминала.</param>
+    /// <param name="kind">Вид полосы контекста.</param>
+    public static string FormatFooterAnsi(StatusBarState state, int width, string kind = "wide")
+    {
+        var plain = FormatFooterPlain(state, width, kind);
+        var usage = state.Usage;
+        var window = usage?.ContextWindow ?? state.FallbackContextWindow;
+        if (usage is null || window is not > 0)
+        {
+            return BgHint + FgDim + plain + Reset;
+        }
+
+        var barLength = FormatContextBar(usage.ContextTokens / (double)window.Value, width, kind).Length;
+        if (barLength == 0 || width <= barLength + 8)
+        {
+            return BgHint + FgDim + plain + Reset;
+        }
+
+        var hintsLength = width - barLength - 1;
+        return BgHint + FgDim + Fit(HintText, hintsLength) + " "
+               + FormatContextBarAnsi(usage.ContextTokens / (double)window.Value, width, kind).Replace(BgHint, string.Empty, StringComparison.Ordinal)
+               + Reset;
+    }
 
     private static string ShortenModel(string modelId)
     {
