@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Freehand.Auth;
 
 namespace Freehand.Web;
 
@@ -165,7 +166,39 @@ public static class Connections
             }
         }
 
+        if (env.Length == 0)
+        {
+            foreach (var google in WebHub.GoogleServices)
+            {
+                if (NormalizeProvider(google.Provider) == provider && MatchesTemplate(google.ApiBase, baseUrl))
+                {
+                    return google.Label;
+                }
+            }
+        }
+
         return "Current connection";
+    }
+
+    internal static bool MatchesTemplate(string template, string baseUrl)
+    {
+        template = template.TrimEnd('/');
+        var pattern = new System.Text.StringBuilder("^");
+        var index = 0;
+        foreach (Match match in Regex.Matches(template, @"\{(project|region|resource)\}"))
+        {
+            pattern.Append(Regex.Escape(template[index..match.Index]));
+            pattern.Append(match.Groups[1].Value switch
+            {
+                "project" => "[a-z][a-z0-9-]{4,28}[a-z0-9]",
+                "region" => "[a-z]{2}(?:-[a-z]+)+-\\d{1,2}",
+                _ => "[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?",
+            });
+            index = match.Index + match.Length;
+        }
+
+        pattern.Append(Regex.Escape(template[index..])).Append('$');
+        return Regex.IsMatch(baseUrl.TrimEnd('/'), pattern.ToString(), RegexOptions.CultureInvariant);
     }
 
     /// <summary>Встроенная служба по провайдеру и адресу (session.service_of).</summary>
@@ -179,6 +212,14 @@ public static class Connections
                 && string.Equals(WebHub.PresetBase(service.Id).TrimEnd('/'), baseUrl, StringComparison.OrdinalIgnoreCase))
             {
                 return service.Id;
+            }
+        }
+
+        foreach (var google in WebHub.GoogleServices)
+        {
+            if (NormalizeProvider(google.Provider) == provider && MatchesTemplate(google.ApiBase, baseUrl))
+            {
+                return google.Id;
             }
         }
 
@@ -561,7 +602,7 @@ public static class Connections
 
             if (name == "anthropic"
                 && !Regex.IsMatch(WebJson.GetString(result, "api_base"),
-                    "^https://aiplatform\\.googleapis\\.com/v1/projects/[^/]+/locations/[^/]+(/.*)?$"))
+                    "^https?://[^/]+/v1/projects/[^/]+/locations/[^/]+/?$"))
             {
                 throw new WorkbenchException(
                     "Claude on Vertex AI is reached at https://aiplatform.googleapis.com/v1/projects/<project>/locations/<location>.");
@@ -771,14 +812,18 @@ public static class Connections
         var provider = NormalizeProvider(WebJson.GetString(config, "provider"));
         if (provider == "copilot")
         {
+            var ready = Copilot.Ready(new AuthStore(home));
             return WebJson.Obj(
-                ("source", string.Empty), ("variable", "COPILOT_GITHUB_TOKEN"), ("ready", false), ("saved", false));
+                ("source", ready ? "sign-in" : string.Empty), ("variable", "COPILOT_GITHUB_TOKEN"),
+                ("ready", ready), ("saved", false));
         }
 
         var mode = WebJson.GetString(config, "auth", "auto");
         if (mode == "google")
         {
-            return WebJson.Obj(("source", string.Empty), ("variable", string.Empty), ("ready", false), ("saved", false));
+            var ready = new GoogleAuth().Problem() is null;
+            return WebJson.Obj(
+                ("source", ready ? "sign-in" : string.Empty), ("variable", string.Empty), ("ready", ready), ("saved", false));
         }
 
         var env = WebJson.GetString(config["gateway"] as JsonObject, "api_key_env");
@@ -1077,6 +1122,36 @@ public static class Connections
             presets.Add(WebJson.Obj(("id", id), ("name", label), ("config", config)));
         }
 
+        foreach (var google in WebHub.GoogleServices)
+        {
+            var offered = PlaceOffered("project");
+            var config = new JsonObject
+            {
+                ["provider"] = NormalizeProvider(google.Provider),
+                ["api_base"] = offered.Length > 0 ? google.ApiBase.Replace("{project}", offered, StringComparison.Ordinal) : google.ApiBase,
+                ["model"] = google.Model,
+                ["auth"] = "google",
+            };
+            var places = new JsonObject();
+            if (google.ApiBase.Contains("{project}", StringComparison.Ordinal))
+            {
+                places["project"] = WebJson.Obj(
+                    ("value", offered),
+                    ("pattern", "[a-z][a-z0-9-]{4,28}[a-z0-9]"),
+                    ("what", "a Google Cloud project ID like my-project"));
+            }
+
+            var preset = WebJson.Obj(("id", google.Id), ("name", google.Label), ("config", config));
+            if (places.Count > 0)
+            {
+                preset["places"] = places;
+                preset["address"] = google.ApiBase;
+            }
+
+            preset["signin"] = new GoogleAuth().Problem() ?? string.Empty;
+            presets.Add(preset);
+        }
+
         var items = new JsonArray();
         if (data["connections"] is JsonObject profiles)
         {
@@ -1115,6 +1190,23 @@ public static class Connections
         "xai" => "grok-4.7",
         _ => string.Empty,
     };
+
+    private static string PlaceOffered(string place)
+    {
+        var names = place == "project"
+            ? new[] { "GOOGLE_CLOUD_PROJECT", "CLOUDSDK_CORE_PROJECT", "GCLOUD_PROJECT" }
+            : Array.Empty<string>();
+        foreach (var name in names)
+        {
+            var value = Environment.GetEnvironmentVariable(name)?.Trim() ?? string.Empty;
+            if (value.Length > 0 && Regex.IsMatch(value, "^(?:[a-z][a-z0-9-]{4,28}[a-z0-9])$"))
+            {
+                return value;
+            }
+        }
+
+        return string.Empty;
+    }
 
     /// <summary>Меняет провайдера новых сессий, сохраняя профили и восстанавливая подходящий (connections.switch_provider).</summary>
     public static List<string> SwitchProvider(string home, string provider, JsonObject extra)

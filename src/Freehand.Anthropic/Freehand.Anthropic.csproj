@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
+    <ProjectReference Include="..\Freehand.Auth\Freehand.Auth.csproj" />
   </ItemGroup>
 </Project>

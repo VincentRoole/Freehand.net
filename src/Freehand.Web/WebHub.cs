@@ -37,6 +37,15 @@ public sealed partial class WebHub
         ("azure", "Azure OpenAI", "openai-responses", "AZURE_OPENAI_API_KEY"),
     ];
 
+    /// <summary>Службы со входом Google Cloud (session.SERVICES с auth google): метка, провайдер, шаблон адреса, модель.</summary>
+    public static readonly (string Id, string Label, string Provider, string ApiBase, string Model)[] GoogleServices =
+    [
+        ("vertex", "Google Vertex AI", "openai-chat",
+            "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/endpoints/openapi", "google/gemini-4-neon"),
+        ("vertex-claude", "Vertex AI Claude", "anthropic",
+            "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global", "claude-opus-5-5"),
+    ];
+
     /// <summary>Настройки веб-страницы, которые можно менять через /api/settings, и их допустимые значения.</summary>
     public static readonly Dictionary<string, string?[]> SettingsChoices = new(StringComparer.Ordinal)
     {

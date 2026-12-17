@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Freehand.Auth;
 
 namespace Freehand.Agents.Host;
 
@@ -79,10 +81,33 @@ public static class LoginCommands
         string service = "chatgpt";
         string? keyEnv = null, region = null, resource = null, deployment = null, project = null;
         var makeDefault = false;
+        var browserOff = false;
+        var allowPlaintext = false;
         var serviceSet = false;
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i];
+            if (arg.StartsWith("--", StringComparison.Ordinal) && arg.Contains('=', StringComparison.Ordinal))
+            {
+                var equals = arg.IndexOf('=');
+                var name = arg[..equals];
+                var inline = arg[(equals + 1)..];
+                switch (name)
+                {
+                    case "--key-env": keyEnv = inline; break;
+                    case "--region": region = inline; break;
+                    case "--resource": resource = inline; break;
+                    case "--deployment": deployment = inline; break;
+                    case "--project": project = inline; break;
+                    case "--port": break;
+                    default:
+                        context.Error.WriteLine($"freehand-agents: неизвестный параметр {arg}. Справка: freehand-agents --help");
+                        return 2;
+                }
+
+                continue;
+            }
+
             if (arg is "--key-env" or "--region" or "--resource" or "--deployment" or "--project" or "--port")
             {
                 if (i + 1 >= args.Count)
@@ -112,6 +137,8 @@ public static class LoginCommands
 
             if (arg is "--new-account" or "--no-browser" or "--allow-plaintext")
             {
+                browserOff |= arg == "--no-browser";
+                allowPlaintext |= arg == "--allow-plaintext";
                 continue;
             }
 
@@ -166,16 +193,134 @@ public static class LoginCommands
 
         if (service == "copilot")
         {
-            // TODO(Freehand.Auth/runtime copilot): вход GitHub Copilot через официальный SDK.
-            context.Error.WriteLine("Copilot sign-in is not available in this build: the official Copilot runtime is not integrated yet.");
-            return 1;
+            var store = new AuthStore(context.Home);
+            if (!allowPlaintext)
+            {
+                // Спрашиваем до кода устройства, чтобы авторизация на GitHub не пропала из-за позднего «нет».
+                context.Out.WriteLine(Copilot.StorageNotice(store));
+                if (!context.Interactive)
+                {
+                    context.Error.WriteLine("Copilot sign-in needs your agreement to that: pass --allow-plaintext, or use a "
+                        + "supported environment token; see docs/copilot.md.");
+                    return 1;
+                }
+
+                context.Out.Write("Keep the sign-in in that file? [y/N] ");
+                string? answer;
+                try
+                {
+                    answer = context.In.ReadLine();
+                }
+                catch (IOException)
+                {
+                    answer = null;
+                }
+
+                if (answer is null || answer.Trim().ToLowerInvariant() is not ("y" or "yes"))
+                {
+                    context.Out.WriteLine("Nothing was saved.");
+                    return 1;
+                }
+            }
+
+            context.Out.WriteLine("Starting the official Copilot runtime (first use may download it).");
+            context.Out.Flush();
+            try
+            {
+                var result = Copilot.Invoke(store, "login", message =>
+                {
+                    if (message["login"] is JsonObject login)
+                    {
+                        var url = WebValue.String(login, "url");
+                        var code = WebValue.String(login, "code");
+                        context.Out.WriteLine($"Open {url} and enter code {code}.");
+                        context.Out.Flush();
+                        if (!browserOff && url.Length > 0)
+                        {
+                            LoginCommands.OpenBrowser(url);
+                        }
+                    }
+                }, new JsonObject { ["allow_plaintext"] = true }, TimeSpan.FromSeconds(600), context.Env, context.Cancellation);
+                if (!WebValue.Bool(result, "authenticated"))
+                {
+                    context.Error.WriteLine("GitHub Copilot sign-in was not completed.");
+                    return 1;
+                }
+
+                var login = WebValue.String(result, "login");
+                context.Out.WriteLine($"Signed in with GitHub Copilot as {(login.Length > 0 ? login : "your GitHub account")}.");
+                context.Out.WriteLine("Requests use your Copilot subscription and are subject to its usage limits and billing.");
+                if (makeDefault)
+                {
+                    var data = UserConfig.Load(context.Home);
+                    ConnectionsStore.SwitchProvider(data, "copilot", new Dictionary<string, string>(StringComparer.Ordinal));
+                    UserConfig.Save(context.Home, data);
+                }
+                else
+                {
+                    context.Out.WriteLine("Use `freehand --provider copilot`, or sign in with --default for new sessions.");
+                }
+
+                return 0;
+            }
+            catch (CopilotException ex)
+            {
+                context.Error.WriteLine($"Copilot sign-in failed: {ex.Message}");
+                return 1;
+            }
         }
 
         if (GoogleServices.TryGetValue(service, out var google))
         {
-            // TODO(Freehand.Auth): вход через Google Cloud (vertex/vertex-claude).
-            context.Error.WriteLine($"{google.Label} needs Google's Cloud sign-in; it is not available in this build yet.");
-            return 1;
+            // Новые сессии указывают на Vertex AI в проекте человека; вход — Google Cloud (ADC или OAuth).
+            var auth = new GoogleAuth(env: context.Env);
+            var problem = auth.Problem();
+            var googlePlaces = AskPlaces(context, google, region, resource, project);
+            if (googlePlaces is null)
+            {
+                return 1;
+            }
+
+            if (problem is not null && context.Interactive)
+            {
+                context.Out.WriteLine("Signing in with Google Cloud...");
+                context.Out.Flush();
+                try
+                {
+                    var result = GoogleOAuth.LoginAsync(null, url =>
+                    {
+                        context.Out.WriteLine($"Open {url} in your browser.");
+                        context.Out.Flush();
+                        if (!browserOff)
+                        {
+                            LoginCommands.OpenBrowser(url);
+                        }
+                    }, context.Cancellation, env: context.Env).GetAwaiter().GetResult();
+                    context.Out.WriteLine(result.Email.Length > 0
+                        ? $"Signed in with Google Cloud as {result.Email}."
+                        : "Signed in with Google Cloud.");
+                    problem = new GoogleAuth(env: context.Env).Problem();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException)
+                {
+                    context.Error.WriteLine($"Google Cloud sign-in failed: {ex.Message}");
+                }
+            }
+
+            var extra = ServiceSettings(service, googlePlaces, null);
+            var data = UserConfig.Load(context.Home);
+            var dropped = ConnectionsStore.SwitchProvider(data, google.Provider, extra);
+            UserConfig.Save(context.Home, data);
+            context.Out.WriteLine($"New sessions use {google.Label} in the project {googlePlaces["project"]}" + (
+                dropped.Count > 0
+                    ? $" (removed the previous provider's {string.Join(", ", dropped)} from {UserConfig.FilePath(context.Home)})."
+                    : "."));
+            if (problem is not null)
+            {
+                context.Error.WriteLine(problem);
+            }
+
+            return 0;
         }
 
         if (!Services.TryGetValue(service, out var preset))
@@ -250,8 +395,19 @@ public static class LoginCommands
     private static Dictionary<string, string> ServiceSettings(string? service, IReadOnlyDictionary<string, string>? places, string? model)
     {
         var settings = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (service is not null && Services.TryGetValue(service, out var preset) && preset.ApiBase is { Length: > 0 } template)
+        ServicePreset? found = null;
+        if (service is not null)
         {
+            Services.TryGetValue(service, out found);
+            if (found is null)
+            {
+                GoogleServices.TryGetValue(service, out found);
+            }
+        }
+
+        if (found?.ApiBase is { Length: > 0 } template)
+        {
+            var preset = found;
             var baseUrl = template;
             foreach (var (place, allowed, what) in Places)
             {
@@ -276,6 +432,11 @@ public static class LoginCommands
             if (preset.Model is { Length: > 0 } presetModel)
             {
                 settings["model"] = presetModel;
+            }
+
+            if (preset.Google)
+            {
+                settings["auth"] = "google";
             }
         }
 
@@ -400,9 +561,24 @@ public static class LoginCommands
 
         if (service == "copilot")
         {
-            // TODO(Freehand.Auth): выход из GitHub Copilot через официальный runtime.
-            context.Error.WriteLine("Copilot sign-out is not available in this build: the official Copilot runtime is not integrated yet.");
-            return 1;
+            try
+            {
+                var result = Copilot.Invoke(
+                    new AuthStore(context.Home), "logout", env: context.Env, cancellationToken: context.Cancellation);
+                context.Out.WriteLine("Removed the active Copilot-managed sign-in. Credentials are managed by the official SDK runtime.");
+                if (WebValue.Bool(result, "authenticated"))
+                {
+                    context.Out.WriteLine("Another credential source remains active; check COPILOT_GITHUB_TOKEN, GH_TOKEN and gh auth.");
+                }
+
+                context.Out.WriteLine("To revoke authorization, use GitHub Settings > Applications > Authorized OAuth Apps.");
+                return 0;
+            }
+            catch (CopilotException ex)
+            {
+                context.Error.WriteLine($"Copilot sign-out failed: {ex.Message}");
+                return 1;
+            }
         }
 
         if (Services.TryGetValue(service, out var preset) && preset.ApiKeyEnv is { Length: > 0 } name)
@@ -502,11 +678,35 @@ public static class LoginCommands
             context.Out.WriteLine("No API keys (`freehand login openai`, `freehand login anthropic`, or the environment).");
         }
 
+        var copilotReady = Copilot.Ready(new AuthStore(context.Home), context.Env);
+        if (copilotReady)
+        {
+            context.Out.WriteLine("GitHub Copilot: configured (official runtime verifies credentials when used).");
+        }
+
+        var googleReady = new GoogleAuth(env: context.Env).Problem() is null;
+        if (googleReady)
+        {
+            context.Out.WriteLine("Google Cloud: configured (Vertex AI uses its sign-in).");
+        }
+
         var settings = UserConfig.Load(context.Home);
         var provider = WebValue.String(settings, "provider") is { Length: > 0 } configured ? configured : "openai-responses";
         context.Out.WriteLine($"Provider of new sessions: {provider}" + (settings["gateway"] is JsonObject { } gateway && WebValue.String(gateway, "api_base").Length > 0 ? " (through the gateway in config.json)" : string.Empty));
         context.Out.WriteLine($"Credentials: {AuthFile.FilePath(context.Home)}");
-        return signedIn || found.Count > 0 ? 0 : 1;
+        return signedIn || found.Count > 0 || copilotReady || googleReady ? 0 : 1;
+    }
+
+    private static void OpenBrowser(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException)
+        {
+            // браузер не открылся — адрес уже напечатан
+        }
     }
 
     /// <summary>Команда <c>limits</c>: остаток тарифного плана ChatGPT (оригинал <c>limits.py</c>) — ждёт Freehand.Auth.</summary>

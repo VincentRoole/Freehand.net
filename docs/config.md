@@ -113,10 +113,10 @@ OpenAI Chat Completions; вопрос о доверии к папке задаё
 
 | Ключ | Значения | Что делает в порте |
 |---|---|---|
-| `provider` | `openai-responses`, `openai-chat`, `anthropic`, `github-copilot` | выбор провайдера; Web создаёт Anthropic-клиент для `anthropic`, для остальных — `OpenAIChatClientProvider` (Chat Completions); `github-copilot` не поддерживается входом |
+| `provider` | `openai-responses`, `openai-chat`, `anthropic`, `copilot`, `github-copilot` (старое имя `copilot`) | выбор провайдера; Web создаёт Anthropic-клиент для `anthropic`, Copilot-клиент для `copilot` (официальный runtime), Google Vertex-клиент при `auth: google`, для остальных — `OpenAIChatClientProvider` (Chat Completions) или Responses |
 | `model` | имя модели | уходит в запрос; по умолчанию `gpt-6.1-sol` / `claude-opus-5-5` |
 | `reasoning_effort` | `off`, `low`, `medium`, `high`, `xhigh`, `max` | `ChatOptions.Reasoning` и поле усилия провайдера (по умолчанию `high`) |
-| `api_base`, `api_key_env`, `auth` | URL, имя переменной, `auto`/`api_key`/`chatgpt`/`google`/`none` | адрес и откуда берётся ключ (`SessionStore.ApiKey`: сначала окружение, затем `auth.json`); для своего адреса без ключа отправляется `no-key`; `auth=none` разрешает пустой ключ |
+| `api_base`, `api_key_env`, `auth` | URL, имя переменной, `auto`/`api_key`/`chatgpt`/`google`/`none` | адрес и откуда берётся ключ (`SessionStore.ApiKey`: сначала окружение, затем `auth.json`); для своего адреса без ключа отправляется `no-key`; `auth=none` разрешает пустой ключ; `auth=google` использует ADC Google Cloud (Vertex AI, см. [google-vertex.md](google-vertex.md)); `provider=copilot` — вход GitHub Copilot (см. [copilot.md](copilot.md)) |
 | `bash_timeout_s` | 1..86400 | таймаут команды по умолчанию в Web-сессии |
 | `context_window` | целое | окно контекста; для новой сессии берётся из `ModelData.ContextWindow` (кэш `models.json` → встроенный каталог → таблица) |
 | `max_output_tokens` | целое | сохраняется; в Web-сессию как лимит ответа не передаётся |
@@ -146,9 +146,23 @@ OpenAI Chat Completions; вопрос о доверии к папке задаё
 ```
 
 Имя переменной окружения → ключ. Переменная окружения процесса важнее сохранённого ключа. Веб-интерфейс сохраняет
-ключ через `/api/login` или `POST /api/workbench/endpoint-key` (`auth.json`, атомарная запись). Входа ChatGPT
-(`refresh_token`) и Copilot в порте нет: `/api/login` для них возвращает ошибку. Файл создаётся с правами по
+ключ через `/api/login` или `POST /api/workbench/endpoint-key` (`auth.json`, атомарная запись). Вход ChatGPT
+хранится в `auth.json` (`accounts`/`active`), GitHub Copilot — в официальном runtime под
+`<FREEHAND_HOME>/copilot-sdk` (в `auth.json` только `copilot-status.json` рядом, без секретов), Google Cloud —
+в ADC-файле gcloud/`GOOGLE_APPLICATION_CREDENTIALS`; `/api/login` поддерживает `chatgpt`, `copilot` (с
+согласием `allow_plaintext`) и `google`/`vertex` (loopback OAuth). Файл `auth.json` создаётся с правами по
 умолчанию (umask), без явного `0600`, как в оригинале — см. [security.md](security.md).
+
+## Провайдеры Copilot и Google Vertex
+
+- **GitHub Copilot**: `provider: copilot`, `auth: auto`, `api_base: https://api.githubcopilot.com`, модель по
+  умолчанию `auto`. Вход — `freehand-agents login copilot [--allow-plaintext] [--default]`, список моделей —
+  `freehand-agents models --provider copilot`; подробности и ограничения — [copilot.md](copilot.md).
+- **Google Vertex AI**: `provider: openai-chat` (Gemini, модель `google/gemini-4-neon`) или `anthropic`
+  (Claude, `claude-opus-5-5`) с `auth: google` и `api_base` вида
+  `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global[/endpoints/openapi]`. Вход —
+  `freehand-agents login vertex --project <id>` / `login vertex-claude`, ADC, метаданные GCE или встроенный
+  OAuth loopback; подробности — [google-vertex.md](google-vertex.md).
 
 ## Каталог моделей
 
@@ -222,5 +236,4 @@ freehand-agents kv del notes/plan --scope global
 - `cache_keepalive_s`, `cache_keepalive_max`, `unbounded_connection_retries`, `stream_idle_timeout_ms`,
   `retry_budget_s` не влияют на ядро порта (часть сохраняется в Web Advanced);
 - `model_catalog_url` и `freehand models --sync` отсутствуют;
-- вход ChatGPT/Copilot (`auth: chatgpt`, `freehand login`) не поддерживается;
 - отдельного `freehand config`/`/theme` нет.

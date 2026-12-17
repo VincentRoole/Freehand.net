@@ -1,6 +1,7 @@
 using System.Collections;
 using Freehand.Agents;
 using Freehand.Anthropic;
+using Freehand.Auth;
 using Freehand.Core;
 using Freehand.OpenAI;
 using Freehand.Valkey;
@@ -66,6 +67,9 @@ public sealed class ProviderConnection
 
     /// <summary>Ключ API. В журнал и сообщения не выводится.</summary>
     public string ApiKey { get; set; } = string.Empty;
+
+    /// <summary>Способ входа: пусто/auto — ключ или вход провайдера, <c>google</c> — Google Cloud (Vertex AI).</summary>
+    public string? Auth { get; set; }
 
     /// <summary>
     /// Модели подключения. Массив, а не словарь: в ключах конфигурации <c>:</c> — разделитель разделов,
@@ -369,7 +373,11 @@ public sealed class FreehandSettings
 {
     /// <summary>Подключённые сборки провайдеров; их имена — допустимые значения <c>Type</c>.</summary>
     public static IReadOnlyList<IChatClientProvider> Types { get; } =
-        [new OpenAIChatClientProvider(), new OpenAIResponsesChatClientProvider(), new AnthropicChatClientProvider(), new Freehand.Auth.ChatGptChatClientProvider()];
+    [
+        new OpenAIChatClientProvider(), new OpenAIResponsesChatClientProvider(), new AnthropicChatClientProvider(),
+        new ChatGptChatClientProvider(), new CopilotChatClientProvider(), new GoogleVertexChatClientProvider(),
+        new VertexAnthropicChatClientProvider(),
+    ];
 
     /// <summary>Имя выбранного подключения без учёта регистра.</summary>
     public string Provider { get; set; } = string.Empty;
@@ -588,7 +596,10 @@ public sealed class FreehandSettings
 
             var hasCreds = !string.IsNullOrWhiteSpace(connection.BaseUrl)
                            || !string.IsNullOrWhiteSpace(connection.ApiKey)
-                           || !string.IsNullOrWhiteSpace(this.ApiKey);
+                           || !string.IsNullOrWhiteSpace(this.ApiKey)
+                           || (connection.Auth == "google" && new GoogleAuth().Problem() is null)
+                           || (string.Equals(connection.Type, "Copilot", StringComparison.OrdinalIgnoreCase)
+                               && Copilot.Ready(new AuthStore()));
             var providerDisplay = string.IsNullOrWhiteSpace(connection.Name) ? name : connection.Name;
 
             foreach (var model in connection.Models)
@@ -628,6 +639,23 @@ public sealed class FreehandSettings
             ?? throw new ArgumentException(
                 $"у подключения «{name}» неизвестный Type «{connection.Type}». "
                 + $"Допустимые типы: {string.Join(", ", Types.Select(t => t.Name))}");
+        var auth = connection.Auth?.Trim() ?? string.Empty;
+        if (auth.Length > 0 && auth != "google" && auth != "auto")
+        {
+            throw new ArgumentException($"у подключения «{name}» неизвестный Auth «{connection.Auth}»: допустимы auto и google");
+        }
+
+        if (auth == "google")
+        {
+            provider = provider.Name switch
+            {
+                "OpenAI" => new GoogleVertexChatClientProvider(),
+                "Anthropic" => new VertexAnthropicChatClientProvider(),
+                "GoogleVertex" or "VertexAnthropic" => provider,
+                _ => throw new ArgumentException(
+                    "The Google Cloud sign-in is for Vertex AI's Chat Completions or Claude."),
+            };
+        }
 
         var overriddenBaseUrl = applyOverrides ? this.BaseUrl : null;
         var baseUrl = string.IsNullOrWhiteSpace(overriddenBaseUrl) ? connection.BaseUrl : overriddenBaseUrl;
@@ -646,8 +674,9 @@ public sealed class FreehandSettings
             : this.ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            // Локальному серверу и входу ChatGPT ключ подключения не нужен, а SDK без него не работают — уходит заглушка.
-            apiKey = endpoint is not null || provider.Name == "ChatGPT"
+            // Локальному серверу, входу ChatGPT/Copilot и Google Cloud ключ подключения не нужен, а SDK без него не работают — уходит заглушка.
+            apiKey = endpoint is not null || provider.Name is "ChatGPT" or "Copilot" or "GoogleVertex" or "VertexAnthropic"
+                || auth == "google"
                 ? "no-key"
                 : throw new ArgumentException(
                     $"не задан ключ API подключения «{name}»: Freehand:Providers:{name}:ApiKey в appsettings.Local.json "

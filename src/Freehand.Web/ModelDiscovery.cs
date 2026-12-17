@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Freehand.Auth;
 
 namespace Freehand.Web;
 
@@ -17,6 +18,29 @@ public static class ModelDiscovery
     public static async Task<List<string>> FetchAsync(JsonObject cfg, string home, CancellationToken cancellationToken = default)
     {
         var provider = Connections.NormalizeProvider(WebJson.GetString(cfg, "provider"));
+        if (provider == "copilot")
+        {
+            try
+            {
+                var result = await Copilot.InvokeAsync(new AuthStore(home), "models", cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                var slugs = new List<string>();
+                foreach (var node in result["models"] as JsonArray ?? new JsonArray())
+                {
+                    if (node is JsonObject model && WebJson.GetString(model, "slug") is { Length: > 0 } slug)
+                    {
+                        slugs.Add(slug);
+                    }
+                }
+
+                return slugs;
+            }
+            catch (CopilotException ex)
+            {
+                throw new WebException(502, ex.Message, ex.Status == 401 ? "discovery_credentials" : "discovery_unknown");
+            }
+        }
+
         var gateway = cfg["gateway"] as JsonObject;
         if (gateway is not null && WebJson.GetString(gateway, "api_base").Length > 0)
         {
@@ -27,9 +51,10 @@ public static class ModelDiscovery
 
         if (WebJson.GetString(cfg, "auth") == "google")
         {
+            var problem = new GoogleAuth().Problem();
             throw new WebException(
                 502,
-                "Vertex AI does not list its models here; enter a model ID, like google/gemini-4-neon or claude-opus-5-5.",
+                problem ?? "Vertex AI does not list its models here; enter a model ID, like google/gemini-4-neon or claude-opus-5-5.",
                 "discovery_credentials");
         }
 

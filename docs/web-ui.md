@@ -99,10 +99,15 @@ API (все маршруты под токеном; кратко):
   `File checkpoints are not available in Freehand.NET.`; `revert-files`, `put-back`, `undo`, `rewind`
   отклоняются. Ветвление разговора (`branch`) работает и копирует файлы снимков, если они есть.
 - **Подсказка следующего сообщения выключена**: `/api/sessions/{id}/suggestion` отвечает `status: "disabled"`.
-- **Вход ChatGPT и Copilot недоступен**: `/api/login` для `chatgpt`/`copilot` возвращает сообщение с советом
-  сохранить ключ API; `limits-install` — «not available». Пресет `github-copilot` в настройках есть, но
-  `WebHub.ResolveChatClient` создаёт клиента только для `anthropic` (Anthropic SDK) или для всего остального
-  через `OpenAIChatClientProvider` (Chat Completions), в том числе для `openai-responses` и `github-copilot`.
+- **Вход и провайдеры**: `/api/login` поддерживает `chatgpt`, `copilot` (сначала согласие на файл вместо
+  связки ключей, затем код устройства; `POST` с `allow_plaintext: true` подтверждает согласие),
+  `google`/`vertex` (loopback OAuth, ADC-файл) и ключи API; `logout` для `copilot` удаляет вход runtime.
+  `WebHub.ResolveChatClient` создаёт Anthropic-клиент для `anthropic`, Copilot-клиент для `copilot`,
+  Google Vertex-клиенты (Gemini Chat Completions / Claude Messages с токеном ADC) при `auth: google`,
+  Responses — для `openai-responses` и Chat Completions для остальных. Пресеты подключений включают
+  `copilot`, `vertex` и `vertex-claude` с `places`/`address`/`signin`; обнаружение моделей Vertex не
+  выполняет (ID модели вводится вручную), а для Copilot берёт список у официального runtime.
+  `limits-install` по-прежнему отвечает «not available».
 - **MCP**: настройка серверов в Settings и `/api/mcp` работает, но список инструментов сервера через
   `/api/mcp/{name}/tools` не отдаётся (502).
 - **Часть настроек Advanced сохраняется, но Web-сессией не применяется**: `model_options`, `request_extra`,

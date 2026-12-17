@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Freehand.Anthropic;
+using Freehand.Auth;
 using Freehand.Core;
 using Freehand.OpenAI;
 using Microsoft.Extensions.AI;
@@ -181,10 +182,25 @@ public sealed partial class WebHub
         var key = SessionStore.ApiKey(this.Home, env);
         var baseRaw = WebJson.GetString(config, "api_base");
         Uri? baseUri = Uri.TryCreate(baseRaw, UriKind.Absolute, out var parsed) ? parsed : null;
+        var auth = WebJson.GetString(config, "auth", "auto");
+        if (provider == "copilot")
+        {
+            return new CopilotChatClientProvider(new AuthStore(this.Home))
+                .CreateChatClient(new ChatProviderSettings("no-key", model, baseUri));
+        }
+
+        if (auth == "google")
+        {
+            var googleSettings = new ChatProviderSettings("no-key", model, baseUri);
+            return provider == "anthropic"
+                ? new VertexAnthropicChatClientProvider().CreateChatClient(googleSettings)
+                : new GoogleVertexChatClientProvider().CreateChatClient(googleSettings);
+        }
+
         var custom = baseUri is not null && baseUri.Host is not ("api.openai.com" or "api.anthropic.com");
         if (key.Length == 0)
         {
-            if (!custom && WebJson.GetString(config, "auth") != "none")
+            if (!custom && auth != "none")
             {
                 throw new InvalidOperationException(this.CredentialsProblem(config) ?? "No API key.");
             }

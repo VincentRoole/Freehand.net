@@ -1442,10 +1442,15 @@
               () => signIn(() => request("connections").then((d) => { data = d; if (active(body)) draw(); })), "ink"));
           }
           // Vertex AI: Google's own tools keep the sign-in; there is no key to paste here
-          if (p.config.auth === "google") return sub(tr("Google Cloud sign-in", "Google Cloud 登录"),
-            p.credential?.ready ? tr("Found on this computer.", "已在本机找到。")
-              : tr("Run `gcloud auth application-default login`, and install freehand-ai[vertex].",
-                "请运行 `gcloud auth application-default login`，并安装 freehand-ai[vertex]。"));
+          if (p.config.auth === "google") {
+            if (p.credential?.ready) return sub(tr("Google Cloud sign-in", "Google Cloud 登录"),
+              tr("Found on this computer.", "已在本机找到。"));
+            return sub(tr("Google Cloud sign-in", "Google Cloud 登录"),
+              tr("Sign in with Google Cloud, or run `gcloud auth application-default login` on this computer.",
+                "使用 Google Cloud 登录，或在本机运行 `gcloud auth application-default login`。"),
+              button(tr("Sign in with Google", "使用 Google 登录"), () => signIn(() => request("connections")
+                .then((d) => { data = d; if (active(body)) draw(); }), "google"), "ink"));
+          }
           const box = textBox("", "password", tr("Paste your API key", "粘贴 API 密钥"));
           box.autocomplete = "new-password";
           box.setAttribute("aria-label", "API key");

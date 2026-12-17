@@ -1,8 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Freehand.Core;
-using Microsoft.Extensions.AI;
 
 namespace Freehand.Auth;
 
@@ -11,22 +9,65 @@ namespace Freehand.Auth;
 /// <param name="Login">Имя пользователя GitHub в последний раз.</param>
 public sealed record CopilotStatus(bool Authenticated, string Login);
 
+/// <summary>Модель из списка официального Copilot runtime.</summary>
+/// <param name="Slug">Идентификатор модели (например, <c>auto</c>).</param>
+/// <param name="Name">Отображаемое имя.</param>
+public sealed record CopilotModel(string Slug, string Name);
+
+/// <summary>Код устройства GitHub, который человек вводит на странице проверки.</summary>
+/// <param name="Url">Адрес страницы проверки (<c>https://github.com/login/device</c>).</param>
+/// <param name="Code">Одноразовый код.</param>
+public sealed record CopilotDeviceCode(string Url, string Code);
+
 /// <summary>
 /// Состояние GitHub Copilot: расположение каталога официального runtime, кэш <c>copilot-status.json</c> и
-/// сообщение об отсутствии поддержки. Порт частей <c>runtime/copilot.py</c>.
+/// операции моста (порт <c>runtime/copilot.py</c>). Учётные данные не копируются в <c>auth.json</c>: их держит
+/// официальный Copilot CLI в <c>&lt;FREEHAND_HOME&gt;/copilot-sdk</c> при выключенной связке ключей системы.
 /// </summary>
 public static class Copilot
 {
-    /// <summary>Почему мост Copilot не перенесён (см. отчёт и <c>docs/copilot.md</c> оригинала).</summary>
-    public const string NotSupportedMessage =
-        "GitHub Copilot is not available in Freehand.NET: the official GitHub.Copilot.SDK for .NET (1.0.34) does not "
-        + "expose the transcript history import and single-turn handoff APIs that Freehand's external tool loop needs.";
+    /// <summary>Что сделать, если официальный runtime не найден и не скачан.</summary>
+    public const string InstallMessage =
+        "Install Copilot support: Freehand needs the official GitHub Copilot CLI runtime. Install it with "
+        + "`npm install -g @github/copilot`, set COPILOT_CLI_PATH to its executable, or let Freehand download it on "
+        + "first use; see docs/copilot.md.";
 
-    /// <summary>Есть ли в этой сборке рабочий мост Copilot; здесь его нет.</summary>
-    public static bool Available => false;
+    /// <summary>Сообщение, когда вход Copilot не выполнен (оригинал <c>serve</c>).</summary>
+    public const string LoginRequiredMessage = "Not signed in with GitHub Copilot. Run `freehand login copilot`.";
 
-    /// <summary>Готов ли Copilot к вызову; без моста всегда <see langword="false"/>.</summary>
-    public static bool Ready(AuthStore store) => false;
+    /// <summary>Безопасное сообщение при неожиданной ошибке runtime (подробности сервиса не пересекают мост).</summary>
+    public const string GenericFailureMessage =
+        "The Copilot SDK could not complete this operation. Check its runtime installation, sign-in, model access "
+        + "and network; see docs/copilot.md.";
+
+    /// <summary>Сообщение, когда процесс моста завершился.</summary>
+    public const string StoppedMessage = "The Copilot adapter stopped. Check its installation. " + InstallMessage;
+
+    /// <summary>Сообщение о неразборчивом ответе моста.</summary>
+    public const string InvalidResponseMessage = "The Copilot adapter sent an invalid response.";
+
+    /// <summary>Подмена моста в тестах; <see langword="null"/> — настоящий процесс Copilot CLI.</summary>
+    internal static Func<AuthStore, Func<string, string?>?, CopilotBridge>? BridgeFactory { get; set; }
+
+    /// <summary>Есть ли в этой сборке рабочий мост Copilot (платформа поддерживается).</summary>
+    public static bool Available => CopilotRuntime.IsPlatformSupported;
+
+    /// <summary>Готов ли Copilot к вызову: есть подтверждённый вход или токен в окружении.</summary>
+    /// <param name="store">Хранилище Freehand (каталог состояния).</param>
+    /// <param name="env">Переменные окружения; <see langword="null"/> — процесса.</param>
+    public static bool Ready(AuthStore store, Func<string, string?>? env = null)
+    {
+        if (!Available)
+        {
+            return false;
+        }
+
+        env ??= Environment.GetEnvironmentVariable;
+        return CachedStatus(store).Authenticated
+               || !string.IsNullOrEmpty(env("COPILOT_GITHUB_TOKEN"))
+               || !string.IsNullOrEmpty(env("GH_TOKEN"))
+               || !string.IsNullOrEmpty(env("GITHUB_TOKEN"));
+    }
 
     /// <summary>Каталог состояния официального runtime: <c>&lt;FREEHAND_HOME&gt;/copilot-sdk</c>.</summary>
     public static string Storage(AuthStore store) => Path.Combine(store.Root, "copilot-sdk");
@@ -98,37 +139,45 @@ public static class Copilot
             }
         }
     }
-}
 
-/// <summary>
-/// Заглушка моста к официальному Copilot SDK (<c>runtime/copilot.py</c>, <c>copilot_bridge.py</c>). Официальный
-/// пакет <c>GitHub.Copilot.SDK</c> 1.0.34 для .NET есть, но в нём нет импорта истории переписки
-/// (<c>history.import_conversation</c>) и ограничения одним ходом (<c>max_tool_turns</c>), на которых держится
-/// внешний цикл средств Freehand. Поэтому мост честно отказывает, а не изображает работу.
-/// </summary>
-public sealed class CopilotBridge
-{
-    /// <summary>Любая операция моста не поддерживается в этой сборке.</summary>
-    public Task<JsonObject> RequestAsync(
-        string operation, JsonObject? data = null, CancellationToken cancellationToken = default) =>
-        Task.FromException<JsonObject>(new NotSupportedException(Copilot.NotSupportedMessage));
-
-    /// <summary>Закрытие моста; заглушке делать нечего.</summary>
-    public void Close()
+    /// <summary>Запоминает признаки входа из результата операции моста (объект с <c>authenticated</c> и <c>login</c>).</summary>
+    public static CopilotStatus Remember(AuthStore store, JsonObject status)
     {
+        var remembered = new CopilotStatus(
+            AuthHelpers.BoolField(status, "authenticated"),
+            AuthHelpers.StringField(status, "login") ?? string.Empty);
+        Remember(store, remembered.Authenticated, remembered.Login);
+        return remembered;
     }
-}
 
-/// <summary>
-/// Провайдер модели через GitHub Copilot (<c>Name = "Copilot"</c>). Пока это заглушка: создание клиента сразу
-/// сообщает <see cref="NotSupportedException"/>, чтобы настройки не делали вид, что Copilot доступен.
-/// </summary>
-public sealed class CopilotChatClientProvider : IChatClientProvider
-{
-    /// <inheritdoc/>
-    public string Name => "Copilot";
+    /// <summary>
+    /// Выполняет одну операцию моста (<c>status</c>, <c>login</c>, <c>logout</c>, <c>models</c>, <c>call</c>) во
+    /// временном процессе и закрывает его. Для <c>login</c>/<c>status</c>/<c>logout</c> запоминает результат.
+    /// </summary>
+    public static JsonObject Invoke(
+        AuthStore store, string operation, Action<JsonObject>? notify = null, JsonObject? data = null,
+        TimeSpan? timeout = null, Func<string, string?>? env = null, CancellationToken cancellationToken = default) =>
+        InvokeAsync(store, operation, notify, data, timeout, env, cancellationToken).GetAwaiter().GetResult();
 
-    /// <inheritdoc/>
-    public IChatClient CreateChatClient(ChatProviderSettings settings) =>
-        throw new NotSupportedException(Copilot.NotSupportedMessage);
+    /// <summary>Асинхронная версия <see cref="Invoke"/>.</summary>
+    public static async Task<JsonObject> InvokeAsync(
+        AuthStore store, string operation, Action<JsonObject>? notify = null, JsonObject? data = null,
+        TimeSpan? timeout = null, Func<string, string?>? env = null, CancellationToken cancellationToken = default)
+    {
+        var bridge = BridgeFactory?.Invoke(store, env) ?? new CopilotBridge(store, env);
+        try
+        {
+            var result = await bridge.RequestAsync(operation, data, notify, timeout, cancellationToken).ConfigureAwait(false);
+            if (operation is "login" or "status" or "logout")
+            {
+                Remember(store, result);
+            }
+
+            return result;
+        }
+        finally
+        {
+            bridge.Close();
+        }
+    }
 }

@@ -12,6 +12,7 @@
     <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
     <ProjectReference Include="..\Freehand.OpenAI\Freehand.OpenAI.csproj" />
     <ProjectReference Include="..\Freehand.Anthropic\Freehand.Anthropic.csproj" />
+    <ProjectReference Include="..\Freehand.Auth\Freehand.Auth.csproj" />
     <ProjectReference Include="..\Freehand.Catalog\Freehand.Catalog.csproj" />
     <ProjectReference Include="..\Freehand.Acp\Preview\Freehand.Preview.csproj" />
     <ProjectReference Include="..\Freehand.Workbench\Freehand.Workbench.csproj" />

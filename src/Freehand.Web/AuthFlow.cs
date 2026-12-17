@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Freehand.Auth;
 
 namespace Freehand.Web;
 
@@ -21,6 +22,10 @@ public static class AuthFlow
     /// <summary>Адрес сервера входа (FREEHAND_AUTH_BASE для тестов).</summary>
     public static string AuthBase =>
         (Environment.GetEnvironmentVariable("FREEHAND_AUTH_BASE") ?? "https://auth.openai.com").TrimEnd('/');
+
+    /// <summary>Вход Google Cloud из веб-панели: loopback-приложение с PKCE, ADC-файл в формате gcloud.</summary>
+    public static Task<GoogleSignInResult> GoogleLoginAsync(Action<string> opened, CancellationToken cancellationToken) =>
+        GoogleOAuth.LoginAsync(null, opened, cancellationToken);
 
     /// <summary>Запускает вход; адрес для браузера передаётся в opened синхронно до ожидания callback.</summary>
     public static async Task LoginAsync(string home, Action<string> opened, CancellationToken cancellationToken)
