@@ -12,6 +12,7 @@
     <ProjectReference Include="..\..\src\Freehand.Catalog\Freehand.Catalog.csproj" />
     <ProjectReference Include="..\..\src\Freehand.Acp\Preview\Freehand.Preview.csproj" />
     <ProjectReference Include="..\..\src\Freehand.Core\Freehand.Core.csproj" />
+    <ProjectReference Include="..\..\src\Freehand.Auth\Freehand.Auth.csproj" />
     <ProjectReference Include="..\..\src\Freehand.Agents\Freehand.Agents.csproj" />
     <ProjectReference Include="..\..\src\Freehand.Agents.Host\Freehand.Agents.Host.csproj" />
     <ProjectReference Include="..\..\src\Freehand.Voice\Freehand.Voice.csproj" />
