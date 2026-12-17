@@ -164,7 +164,7 @@ public sealed partial class OpenCodeConsole
             using var cts = new CancellationTokenSource();
             lock (this.cancelGate)
             {
-                this.runningCts = cts;
+                this.shellCts = cts;
             }
 
             (exitCode, output) = await Inputs.RunShellAsync(command, this.workingDirectory, 40_000, cts.Token);
@@ -184,10 +184,14 @@ public sealed partial class OpenCodeConsole
         {
             lock (this.cancelGate)
             {
-                this.runningCts = null;
+                this.shellCts = null;
             }
 
-            this.activity = "Готов";
+            if (!this.busy)
+            {
+                this.activity = "Готов";
+            }
+
             this.RenderStatusOnly();
         }
 
@@ -204,63 +208,161 @@ public sealed partial class OpenCodeConsole
         }
 
         var shared = $"I ran this command myself:\n$ {command}\n{output.TrimEnd()}\n[exit {exitCode}]";
+        if (this.agent is FreehandAgent fa && this.session is FreehandSession fs)
+        {
+            // Как в оригинале: во время хода — в очередь ядра (следующий шаг), между ходами — контекст без хода.
+            if (this.busy)
+            {
+                try
+                {
+                    if (fa.QueueMessage(fs, shared))
+                    {
+                        this.WriteTranscript($"{Dim}Модель увидит этот вывод на следующем шаге хода (!! — без передачи).{Reset}");
+                        return;
+                    }
+                }
+                catch (InvalidOperationException ex)
+                {
+                    this.WriteTranscript($"{Yellow}Вывод не передан: {ex.Message}{Reset}");
+                    return;
+                }
+            }
+            else
+            {
+                try
+                {
+                    fa.AddUserContext(fs, shared);
+                    this.WriteTranscript($"{Dim}Модель увидит этот вывод со следующим сообщением (!! — без передачи).{Reset}");
+                    return;
+                }
+                catch (SessionBusyException)
+                {
+                    this.WriteTranscript(
+                        $"{Yellow}Модель работает с этой сессией в другом окне или терминале; вывод не передан.{Reset}");
+                    return;
+                }
+            }
+        }
+
         this.pendingContext = this.pendingContext.Length == 0 ? shared : this.pendingContext + "\n\n" + shared;
         this.WriteTranscript($"{Dim}Модель увидит этот вывод со следующим сообщением (!! — без передачи).{Reset}");
     }
 
-    // Картинки, названные путями в сообщении: бюджет и замечания; передача самих картинок ждёт API ядра submit(text, images).
-    private void ReportAttachments(string text)
+    private int ImageBudget()
     {
-        var budget = ImageAttachments.Budget(null);
-        var (images, problems) = Inputs.FindImages(text, this.workingDirectory, budget, ImageAttachments.ImagesMax);
-        foreach (var problem in problems)
+        int? configured = null;
+        if (this.session is FreehandSession fs)
         {
-            this.WriteTranscript($"{Yellow}{problem}{Reset}");
+            try
+            {
+                var path = Path.Combine(fs.Directory, "config.json");
+                if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject config
+                    && config["image_max_bytes"] is JsonValue value && value.TryGetValue<int>(out var bytes))
+                {
+                    configured = bytes;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // конфиг сессии не прочитан — бюджет по умолчанию
+            }
         }
 
-        if (images.Count > 0)
-        {
-            this.pendingImages.AddRange(images);
-            var names = string.Join(", ", images.Select(i => $"{Path.GetFileName(i.Path)} ({i.Data.Length / 1024} КБ)"));
-            this.WriteTranscript($"{Dim}Вложения: {names}. {CoreIntegration.ImagesPendingMessage}{Reset}");
-        }
+        return ImageAttachments.Budget(configured);
     }
 
-    // Картинка из буфера (Ctrl+V): сохраняется в images/ сессии; модели она пока не уходит — см. итоговый отчёт.
-    private void PasteClipboardImage()
+    // Картинки сообщения: [Image #n] из вставленных (Ctrl+V), затем пути картинок в тексте. При consume=true
+    // использованные [Image #n] забираются из набора; иначе набор остаётся (сообщение вернулось в ввод).
+    private (List<(string Label, byte[] Data)> Images, List<string> Labels, List<string> Problems) ComposeImages(
+        string text, bool consume)
+    {
+        var budget = this.ImageBudget();
+        var images = new List<(string Label, byte[] Data)>();
+        var labels = new List<string>();
+        var problems = new List<string>();
+        var seenNumbers = new HashSet<int>();
+        foreach (System.Text.RegularExpressions.Match match in
+                 System.Text.RegularExpressions.Regex.Matches(text, @"\[Image #(\d+)\]"))
+        {
+            if (!int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
+                || !seenNumbers.Add(n) || !this.attachedImages.TryGetValue(n, out var stored))
+            {
+                continue;
+            }
+
+            if (images.Count >= ImageAttachments.ImagesMax)
+            {
+                problems.Add($"Only {ImageAttachments.ImagesMax} images can be attached per message.");
+                break;
+            }
+
+            byte[] prepared;
+            try
+            {
+                prepared = ImageAttachments.Prepare(stored.Data, budget);
+            }
+            catch (ArgumentException ex)
+            {
+                problems.Add($"{stored.Label} was not attached ({ex.Message})");
+                continue;
+            }
+
+            images.Add((stored.Label, prepared));
+            labels.Add($"[Image #{n}] {stored.Label} · {prepared.Length / 1024} КБ");
+            if (consume)
+            {
+                this.attachedImages.Remove(n);
+            }
+        }
+
+        var (found, notes) = Inputs.FindImages(
+            text, this.workingDirectory, budget, ImageAttachments.ImagesMax - images.Count);
+        problems.AddRange(notes);
+        foreach (var (path, data) in found)
+        {
+            images.Add((Path.GetFileName(path), data));
+            var shown = Path.GetRelativePath(this.workingDirectory, path);
+            labels.Add($"{shown} · {data.Length / 1024} КБ");
+        }
+
+        return (images, labels, problems);
+    }
+
+    // Картинка из буфера (Ctrl+V): в строку встаёт [Image #n], байты уходят с сообщением в модель.
+    private string? PasteClipboardImage()
     {
         var data = ClipboardImage.TryReadPng();
         if (data is null)
         {
-            return;
+            this.WriteTranscript($"{Dim}В буфере обмена нет картинки (Ctrl+V вставляет текст).{Reset}");
+            return null;
         }
 
+        byte[] prepared;
         try
         {
-            var stateDir = this.session is FreehandSession fs ? fs.Directory : this.harnessStateDir;
-            var folder = Path.Combine(stateDir, "images");
-            Directory.CreateDirectory(folder);
-            var mime = ImageAttachments.Mime(data);
-            var ext = mime switch
-            {
-                "image/png" => ".png",
-                "image/jpeg" => ".jpg",
-                "image/gif" => ".gif",
-                "image/webp" => ".webp",
-                _ => ".bin",
-            };
-            var number = Directory.EnumerateFiles(folder).Select(p => int.TryParse(Path.GetFileNameWithoutExtension(p), out var n) ? n : 0)
-                .DefaultIfEmpty(0).Max() + 1;
-            var target = Path.Combine(folder, number.ToString("0000", CultureInfo.InvariantCulture) + ext);
-            File.WriteAllBytes(target, data);
-            this.pendingImages.Add((target, data));
-            this.WriteTranscript(
-                $"{Dim}Картинка из буфера сохранена: {target} ({data.Length / 1024} КБ). {CoreIntegration.ImagesPendingMessage}{Reset}");
+            prepared = ImageAttachments.Prepare(data, this.ImageBudget());
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (ArgumentException ex)
         {
-            this.WriteTranscript($"{Yellow}Не удалось сохранить картинку из буфера: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Yellow}clipboard не приложен ({ex.Message}){Reset}");
+            return null;
         }
+
+        var number = 1;
+        while (this.attachedImages.ContainsKey(number))
+        {
+            number++;
+        }
+
+        if (this.attachedImages.Count >= ImageAttachments.ImagesMax)
+        {
+            this.WriteTranscript($"{Yellow}Only {ImageAttachments.ImagesMax} images can be attached per message.{Reset}");
+            return null;
+        }
+
+        this.attachedImages[number] = ("clipboard", prepared);
+        return $"[Image #{number}] ";
     }
 
     private Snapshots EnsureSnapshots()
@@ -746,7 +848,6 @@ public sealed partial class OpenCodeConsole
     }
 
     private readonly ConcurrentQueue<string> notices = new();
-    private readonly List<(string Path, byte[] Data)> pendingImages = [];
 
     private void ShowConnections(string arg)
     {

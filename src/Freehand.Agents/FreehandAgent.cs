@@ -48,7 +48,9 @@ public sealed class FreehandSession : AgentSession
 /// Фреймворк не добавляет ни средств, ни инструкций, ни сжатия контекста.
 /// </summary>
 /// <remarks>
-/// Задача — текст входных сообщений, соединённый переводами строк; нетекстовое содержимое не передаётся.
+/// Задача — текст входных сообщений, соединённый переводами строк; части <see cref="DataContent"/> (картинки)
+/// уходят в ядро вместе с текстом. Очередь идущего хода (<see cref="QueueMessage"/>), <see cref="Unqueue"/> и
+/// контекст без хода (<see cref="AddUserContext"/>) работают поверх ядра сессии.
 /// В стриминге каждое обновление несёт исходное событие ядра в <see cref="AgentResponseUpdate.RawRepresentation"/>:
 /// текст модели — <see cref="TextContent"/>, команда — <see cref="FunctionCallContent"/> с
 /// <see cref="FunctionCallContent.InformationalOnly"/> (уже выполнена агентом), её вывод — <see cref="FunctionResultContent"/>,
@@ -126,6 +128,82 @@ public sealed class FreehandAgent : AIAgent
     public void SetReasoning(ReasoningOptions? reasoning, FreehandSession? session = null) =>
         session?.Core?.SetReasoning(reasoning);
 
+    /// <summary>
+    /// Ставит сообщение в очередь идущего хода (steer): модель получит его на следующем шаге текущего хода
+    /// (порт <c>queue_message</c>). <see langword="false"/> — ядро сессии ещё не создано (ход не начинался).
+    /// </summary>
+    public bool QueueMessage(FreehandSession session, string text, IReadOnlyList<AgentImage>? images = null)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (session.Core is not { } core)
+        {
+            return false;
+        }
+
+        core.QueueMessage(text, images);
+        return true;
+    }
+
+    /// <summary>Убирает последнее поставленное в очередь сообщение с этим текстом (порт <c>unqueue</c>).</summary>
+    public bool Unqueue(FreehandSession session, string text)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Core?.Unqueue(text) ?? false;
+    }
+
+    /// <summary>Забирает поставленные в очередь сообщения (порт <c>take_pending</c>); без ядра — пусто.</summary>
+    public IReadOnlyList<QueuedMessage> TakePending(FreehandSession session, int? limit = null)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return session.Core?.TakePending(limit) ?? [];
+    }
+
+    /// <summary>
+    /// Добавляет сообщение пользователя в контекст без хода модели (порт <c>add_user_context</c>, например вывод
+    /// своей команды <c>!command</c> между ходами). Если сессию уже ведёт другой процесс —
+    /// <see cref="SessionBusyException"/>.
+    /// </summary>
+    public void AddUserContext(FreehandSession session, string text)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        this.EnsureCore(session);
+        session.Core!.AddUserContext(text);
+    }
+
+    private void EnsureCore(FreehandSession freehand)
+    {
+        if (freehand.Core is not null)
+        {
+            return;
+        }
+
+        var coreOptions = this.configure(freehand.Directory);
+        freehand.Core = new Agent(
+            this.hooks is null ? this.client : new HookedChatClient(this.client, () => freehand.Hooks), coreOptions);
+        freehand.ToolNames = [freehand.Core.Shell.Name, .. coreOptions.AdditionalTools?.Select(t => t.Name) ?? []];
+
+        // session.json — сведения о сессии для списков и выбора по каталогу (как у сессий ACP и оригинала).
+        var sessionInfoPath = Path.Combine(freehand.Directory, "session.json");
+        if (!File.Exists(sessionInfoPath))
+        {
+            try
+            {
+                var sessionInfo = new JsonObject
+                {
+                    ["id"] = Path.GetFileName(freehand.Directory),
+                    ["cwd"] = coreOptions.WorkingDirectory,
+                    ["created"] = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
+                    ["interactive"] = coreOptions.Interactive,
+                };
+                File.WriteAllText(sessionInfoPath, sessionInfo.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // сведения о сессии необязательны — ход из-за них не прерывается
+            }
+        }
+    }
+
     /// <inheritdoc/>
     protected override ValueTask<AgentSession> CreateSessionCoreAsync(CancellationToken cancellationToken = default) =>
         new(this.OpenSession(Path.Combine(
@@ -175,11 +253,16 @@ public sealed class FreehandAgent : AIAgent
         AgentRunOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var task = string.Join("\n", messages.Select(m => m.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
+        var messageList = messages as IReadOnlyCollection<ChatMessage> ?? [.. messages];
+        var task = string.Join("\n", messageList.Select(m => m.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
         if (task.Length == 0)
         {
             throw new ArgumentException("Нужна задача: во входных сообщениях нет текста.", nameof(messages));
         }
+
+        // Картинки пользователя в содержимом сообщений (DataContent) идут в ядро вместе с текстом.
+        var images = messageList.SelectMany(m => m.Contents).OfType<DataContent>()
+            .Select(AgentImage.FromDataContent).ToList();
 
         session ??= await this.CreateSessionAsync(cancellationToken);
         if (session is not FreehandSession freehand)
@@ -192,36 +275,8 @@ public sealed class FreehandAgent : AIAgent
             throw new InvalidOperationException("В этой сессии уже выполняется задача.");
         }
 
-        if (freehand.Core is null)
-        {
-            var coreOptions = this.configure(freehand.Directory);
-            freehand.Core = new Agent(
-                this.hooks is null ? this.client : new HookedChatClient(this.client, () => freehand.Hooks), coreOptions);
-            freehand.ToolNames = [freehand.Core.Shell.Name, .. coreOptions.AdditionalTools?.Select(t => t.Name) ?? []];
-
-            // session.json — сведения о сессии для списков и выбора по каталогу (как у сессий ACP и оригинала).
-            var sessionInfoPath = Path.Combine(freehand.Directory, "session.json");
-            if (!File.Exists(sessionInfoPath))
-            {
-                try
-                {
-                    var sessionInfo = new JsonObject
-                    {
-                        ["id"] = Path.GetFileName(freehand.Directory),
-                        ["cwd"] = coreOptions.WorkingDirectory,
-                        ["created"] = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
-                        ["interactive"] = coreOptions.Interactive,
-                    };
-                    File.WriteAllText(sessionInfoPath, sessionInfo.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // сведения о сессии необязательны — ход из-за них не прерывается
-                }
-            }
-        }
-
-        var core = freehand.Core;
+        this.EnsureCore(freehand);
+        var core = freehand.Core!;
         var responseId = Guid.NewGuid().ToString("N");
         var channel = Channel.CreateUnbounded<AgentResponseUpdate>(new UnboundedChannelOptions { SingleReader = true });
         string? callId = null;
@@ -361,7 +416,9 @@ public sealed class FreehandAgent : AIAgent
                         await hookRun.InputAsync(task, stop.Token);
                     }
 
-                    var reply = await core.RunAsync(task, stop.Token);
+                    var reply = images.Count > 0
+                        ? await core.RunAsync(task, images, stop.Token)
+                        : await core.RunAsync(task, stop.Token);
                     if (hookRun is not null)
                     {
                         await hookRun.OutputAsync(reply, stop.Token);

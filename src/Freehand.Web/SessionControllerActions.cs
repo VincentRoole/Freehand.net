@@ -75,12 +75,40 @@ public sealed partial class SessionController
         if (share)
         {
             var text = $"I ran this command myself:\n$ {command}\n{output.TrimEnd()}\n[exit {rc}]";
+            bool busy;
             lock (this.gate)
             {
-                SessionJournal.Append(this.Dir, WebJson.Obj(
-                    ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn),
-                    ("kind", "user"), ("text", text), ("context_only", true), ("images", 0)));
-                this.pendingShared.Add(text);
+                busy = this.busy;
+            }
+
+            if (busy)
+            {
+                // Идёт ход: ядро доставит вывод на следующем шаге модели (как queue_message в оригинале).
+                try
+                {
+                    this.agent.QueueMessage(text);
+                }
+                catch (InvalidOperationException)
+                {
+                    shared = false;
+                }
+            }
+            else
+            {
+                try
+                {
+                    // Журнал ведёт Web: запись до AddUserContext, чтобы ядро не забрало journal.jsonl себе
+                    // (CoreOwnsJournal смотрит на непустой файл), и контекст без хода модели.
+                    SessionJournal.Append(this.Dir, WebJson.Obj(
+                        ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn),
+                        ("kind", "user"), ("text", text), ("context_only", true), ("images", 0)));
+                    this.agent.AddUserContext(text);
+                }
+                catch (SessionBusyException)
+                {
+                    // другой процесс ведёт ход этой сессии — его транскрипт сейчас не нам писать
+                    shared = false;
+                }
             }
         }
 

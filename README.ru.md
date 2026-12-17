@@ -220,8 +220,10 @@ Streamable HTTP). Модель и адрес берутся из `FREEHAND_MODEL
 ## Управление в TUI
 
 - **Горячие клавиши:** `Ctrl+P` / `Ctrl+M` — выбор модели, `Alt+Enter`/`Shift+Enter` — новая строка, `Tab` —
-  автодополнение команды/`@файла`, `↑`/`↓` — история, `Ctrl+L` — очистка экрана, `Ctrl+V` — картинка из буфера,
-  `Alt+D` — голосовой ввод, `Ctrl+C` — прервать задачу, `Ctrl+D` — выход.
+  автодополнение команды/`@файла`, `↑`/`↓` — история (`↑` на пустом вводе во время хода возвращает последнее
+  сообщение из очереди), `Ctrl+L` — очистка экрана, `Ctrl+V` — картинка из буфера (`[Image #n]`, уходит с
+  сообщением), `Alt+D` — голосовой ввод, `Esc`/`Ctrl+C` — прервать ход, `Enter` во время хода — steer на следующем
+  шаге того же хода, `Ctrl+D` — выход.
 - **Slash-команды:** `/help`, `/model [имя]`, `/thinking [on|off|low|medium|high|extrahigh|show|hide]`,
   `/voice [команда]`, `/mcp [reload]`, `/skills`, `/skill <имя> [задача]`, `/context`,
   `/details [имя|full|commands|all|history|db]`, `/undo`, `/rewind [номер]`, `/export [файл]`,
@@ -441,8 +443,11 @@ freehand-agents kv del notes/plan --scope global
   `post_tool_call` прерывает задачу, но не убирает результат из истории ядра: ядро записывает его до события.
 
 Дополнительно есть пользовательские хуки оболочки: раздел `hooks` в `~/.freehand/config.json`
-(`on_session_start`, `pre_bash`, `post_bash`, `post_turn`); ненулевой код `pre_bash` запрещает команду и передаёт
-модели причину (`src/Freehand.Agents.Host/UserHooks.cs`).
+(`on_session_start`, `pre_bash`, `post_bash`, `post_turn`). `pre_bash` подключён к `AgentOptions.PreBashHook` ядра
+(`src/Freehand.Core/UserHooks.cs`, `CoreIntegration.PreBashHook` в Host и Web-сессия): ненулевой код (или
+таймаут/сбой запуска) запрещает команду до выполнения и передаёт модели причину (`bash: blocked by hook: …`).
+Он не зависит от режима наблюдения/принуждения AGENT-HOOKS и работает в `-p`, TUI и Web; `--no-hooks` /
+`Freehand:Hooks:Enabled=false` отключает и пользовательские хуки.
 
 ---
 

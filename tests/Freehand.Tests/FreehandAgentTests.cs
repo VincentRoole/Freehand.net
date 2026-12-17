@@ -146,4 +146,58 @@ public sealed class FreehandAgentTests : IDisposable
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"команда не прервана: {clock.Elapsed}");
         Assert.Contains("[cancelled by the user]", File.ReadAllText(Path.Combine(session.Directory, "context.json")));
     }
+
+    [Fact]
+    public async Task RunStreaming_WithDataContentImage_PassesImageToCore()
+    {
+        AIAgent agent = this.NewAgent();
+        var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("вижу"));
+        var message = new ChatMessage(ChatRole.User, new List<AIContent>
+        {
+            new TextContent("смотри"),
+            new DataContent(png, "image/png") { Name = "dot.png" },
+        });
+
+        await foreach (var _ in agent.RunStreamingAsync([message], session, cancellationToken: TestContext.Current.CancellationToken))
+        {
+        }
+
+        var user = this.model.Requests[0].Messages.Last(m => m.Role == ChatRole.User);
+        Assert.Equal("смотри", Assert.Single(user.Contents.OfType<TextContent>()).Text);
+        var image = Assert.Single(user.Contents.OfType<DataContent>());
+        Assert.Equal(png, image.Data.ToArray());
+        Assert.Contains("data:image/png;base64,", File.ReadAllText(Path.Combine(((FreehandSession)session).Directory, "context.json")));
+    }
+
+    [Fact]
+    public async Task QueueMessage_And_AddUserContext_PassThroughFreehandAgent()
+    {
+        var agent = this.NewAgent();
+        var session = (FreehandSession)await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
+        this.model.Script.Enqueue(_ =>
+        {
+            Assert.True(agent.QueueMessage(session, "во время хода"));
+            return FakeChatClient.Call(ShellName, "echo hi");
+        });
+        this.model.Script.Enqueue(messages => messages.Any(m => m.Role == ChatRole.User && m.Text == "во время хода")
+            ? FakeChatClient.Reply("ok")
+            : throw new InvalidOperationException("очередное сообщение не дошло до модели"));
+
+        var response = await agent.RunAsync("задача", session, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("ok", response.Text);
+        Assert.Equal(2, this.model.Requests.Count);
+
+        agent.AddUserContext(session, "I ran this command myself:\n$ echo shared\nshared");
+        Assert.Equal(2, this.model.Requests.Count);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("дальше"));
+        response = await agent.RunAsync("next", session, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("дальше", response.Text);
+        Assert.Contains(this.model.Requests[2].Messages, m =>
+            m.Role == ChatRole.User && m.Text.Contains("echo shared", StringComparison.Ordinal));
+        Assert.Contains("echo shared", File.ReadAllText(Path.Combine(session.Directory, "context.json")), StringComparison.Ordinal);
+    }
 }

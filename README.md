@@ -232,13 +232,14 @@ Streamable HTTP MCP servers. Model and endpoint come from `FREEHAND_MODEL`/`FREE
 | Shortcut | Action |
 |---|---|
 | `Ctrl+P` / `Ctrl+M` | Open interactive AI model picker (switch provider/model mid-session) |
-| `Enter` | Submit prompt |
+| `Enter` | Submit prompt; while the model works, steer it (delivered on its next step) |
 | `Alt+Enter` / `Shift+Enter` | Insert newline in prompt |
 | `Tab` | Autocomplete slash command, `@file` path or skill name |
-| `↑` / `↓` | Navigate prompt history |
+| `↑` / `↓` | Navigate prompt history; `↑` on an empty prompt during a turn takes back the last queued message |
+| `Esc` | Stop the running turn (or clear the input when idle) |
 | `Ctrl+L` | Clear & redraw screen |
 | `Ctrl+U` / `Ctrl+W` | Clear input line / delete previous word |
-| `Ctrl+V` | Attach an image from the clipboard |
+| `Ctrl+V` | Attach an image from the clipboard (`[Image #n]`, sent with the message) |
 | `Alt+D` | Voice input (start/stop dictation) |
 | `Ctrl+C` | Cancel running task (or clear input / double-press to exit) |
 | `Ctrl+D` | Exit on empty prompt |
@@ -573,7 +574,7 @@ Turn hooks off with `"Freehand": { "Hooks": { "Enabled": false } }` or `--no-hoo
 Put your own logic into the body of the matching `On…` method (replace, do not remove a stub). In Enforce mode transform
 verdicts are not applied back yet: such a run stops with an error.
 
-User shell hooks are a separate mechanism: entries under `"hooks"` in `~/.freehand/config.json` for `on_session_start`, `pre_bash`, `post_bash`, `post_turn`; a non-zero `pre_bash` exit refuses the command and tells the model why (`src/Freehand.Agents.Host/UserHooks.cs`).
+User shell hooks are a separate mechanism: entries under `"hooks"` in `~/.freehand/config.json` for `on_session_start`, `pre_bash`, `post_bash`, `post_turn`. `pre_bash` is wired to the core `AgentOptions.PreBashHook` (`src/Freehand.Core/UserHooks.cs`, Host `CoreIntegration.PreBashHook`, and the web session), so a non-zero exit (or timeout/launch failure) refuses the command before it runs and tells the model why (`bash: blocked by hook: …`). It is independent of the AGENT-HOOKS observe/enforce mode and applies in `-p`, the TUI and the web interface; `--no-hooks` / `Freehand:Hooks:Enabled=false` turns user hooks off too.
 
 ---
 

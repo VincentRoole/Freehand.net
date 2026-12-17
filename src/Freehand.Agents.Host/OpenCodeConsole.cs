@@ -55,7 +55,13 @@ public sealed partial class OpenCodeConsole
     private ThemePalette palette;
     private readonly List<string> history = [];
     private readonly Lock cancelGate = new();
+    private readonly Lock renderGate = new();
     private readonly ConcurrentQueue<string> hookLines = new();
+    private readonly ConcurrentQueue<string> returnedInput = new();
+    private readonly Dictionary<int, (string Label, byte[] Data)> attachedImages = new();
+    private readonly List<string> queuedTexts = [];
+    private readonly Dictionary<string, string> sentAs = new(StringComparer.Ordinal);
+    private readonly Func<string, Func<string, string?>?>? preBashFor;
 
     private ModelSelection currentSelection;
     private AgentSession session;
@@ -64,6 +70,10 @@ public sealed partial class OpenCodeConsole
     private bool showThinking = true;
     private string activity = "Готов";
     private CancellationTokenSource? runningCts;
+    private CancellationTokenSource? shellCts;
+    private Task? runningTask;
+    private volatile bool busy;
+    private string prefill = string.Empty;
     private readonly Func<Task>? afterTask;
     private int width;
     private int height;
@@ -84,7 +94,8 @@ public sealed partial class OpenCodeConsole
         string? additionalSystemPrompt,
         VoiceInputSession? voice = null,
         Func<Task>? afterTask = null,
-        RuntimeSettings? runtime = null)
+        RuntimeSettings? runtime = null,
+        Func<string, Func<string, string?>?>? preBashFor = null)
     {
         this.settings = settings;
         this.currentSelection = initialSelection;
@@ -102,6 +113,7 @@ public sealed partial class OpenCodeConsole
         this.voice = voice;
         this.afterTask = afterTask;
         this.runtime = runtime ?? UserConfig.ReadRuntime(FreehandPaths.Home());
+        this.preBashFor = preBashFor;
         this.palette = ThemePalette.Resolve(this.runtime.Theme);
         this.showThinking = this.runtime.ShowThinking != "off";
     }
@@ -117,10 +129,19 @@ public sealed partial class OpenCodeConsole
     {
         lock (this.cancelGate)
         {
+            if (this.shellCts is not null)
+            {
+                this.shellCts.Cancel();
+                return true;
+            }
+
             this.runningCts?.Cancel();
             return this.runningCts is not null;
         }
     }
+
+    // Команды, которые можно выполнять, пока модель работает (как BUSY_OK в оригинале).
+    private static bool IsBusyAllowedCommand(string cmd) => cmd is "/help" or "/status" or "/usage" or "/thinking" or "/theme" or "/skills";
 
     /// <summary>Запускает интерактивный TUI-цикл до выхода пользователя.</summary>
     public async Task<int> RunAsync()
@@ -140,6 +161,7 @@ public sealed partial class OpenCodeConsole
                 var input = await this.ReadPromptLineAsync();
                 if (input is null)
                 {
+                    await this.StopRunningAsync();
                     return 0;
                 }
 
@@ -151,6 +173,7 @@ public sealed partial class OpenCodeConsole
 
                 if (trimmed is "exit" or "/exit" or "quit" or "/quit")
                 {
+                    await this.StopRunningAsync();
                     return 0;
                 }
 
@@ -162,7 +185,8 @@ public sealed partial class OpenCodeConsole
                 // Строка с ведущим пробелом — буквальный текст для модели, а не команда (как в оригинале).
                 var literal = input.Length > 0 && char.IsWhiteSpace(input[0]);
 
-                // `!command` — своя команда человека: вывод в ленту и, если не `!!`, контекстом следующему сообщению.
+                // `!command` — своя команда человека: вывод в ленту и, если не `!!`, контекстом следующему сообщению
+                // (или на следующем шаге модели, если ход уже идёт).
                 if (!literal && trimmed.StartsWith('!'))
                 {
                     await this.RunUserShellAsync(trimmed);
@@ -172,6 +196,42 @@ public sealed partial class OpenCodeConsole
 
                 if (!literal && trimmed.StartsWith('/'))
                 {
+                    var space = trimmed.IndexOf(' ');
+                    var cmd = (space < 0 ? trimmed : trimmed[..space]).ToLowerInvariant();
+                    if (this.busy)
+                    {
+                        if (SlashCommands.Contains(cmd, StringComparer.Ordinal))
+                        {
+                            if (!IsBusyAllowedCommand(cmd))
+                            {
+                                // Команда не может выполниться посреди хода: строка возвращается в ввод.
+                                this.prefill = input;
+                                this.WriteTranscript(
+                                    $"{Dim}{cmd} выполнится после конца хода; строка возвращена в ввод (Esc или Ctrl+C останавливает модель).{Reset}");
+                                this.RenderFooter(string.Empty, 0);
+                                continue;
+                            }
+
+                            await this.HandleSlashCommandAsync(trimmed);
+                            this.RenderFooter(string.Empty, 0);
+                            continue;
+                        }
+
+                        // Своя команда или навык — это сообщение модели: ставим в очередь идущего хода.
+                        var expandedBusy = this.ExpandSlashMessage(trimmed);
+                        if (expandedBusy is not null)
+                        {
+                            this.WriteTranscript($"{Bold}{Blue}> {trimmed}{Reset}");
+                            this.QueueWhileBusy(trimmed, expandedBusy);
+                            this.RenderFooter(string.Empty, 0);
+                            continue;
+                        }
+
+                        await this.HandleSlashCommandAsync(trimmed);
+                        this.RenderFooter(string.Empty, 0);
+                        continue;
+                    }
+
                     var handled = await this.HandleSlashCommandAsync(trimmed);
                     if (handled)
                     {
@@ -180,7 +240,13 @@ public sealed partial class OpenCodeConsole
                     }
                 }
 
-                this.ReportAttachments(trimmed);
+                if (this.busy)
+                {
+                    this.HandleBusyUserMessage(input, trimmed);
+                    this.RenderFooter(string.Empty, 0);
+                    continue;
+                }
+
                 await this.ExecuteTaskAsync(trimmed);
                 this.RenderFooter(string.Empty, 0);
             }
@@ -264,6 +330,13 @@ public sealed partial class OpenCodeConsole
     {
         var buffer = new StringBuilder();
         var cursor = 0;
+        if (this.prefill.Length > 0)
+        {
+            buffer.Append(this.prefill);
+            this.prefill = string.Empty;
+            cursor = buffer.Length;
+        }
+
         var historyIndex = this.history.Count;
         var ctrlCPrimed = false;
 
@@ -273,6 +346,12 @@ public sealed partial class OpenCodeConsole
             while (true)
             {
                 this.RefreshDimensions();
+                if (this.returnedInput.TryDequeue(out var returned) && buffer.Length == 0)
+                {
+                    buffer.Append(returned);
+                    cursor = buffer.Length;
+                }
+
                 this.DrainNotices();
                 this.RenderFooter(buffer.ToString(), cursor);
 
@@ -284,6 +363,12 @@ public sealed partial class OpenCodeConsole
                     && key.Key == ConsoleKey.D)
                 {
                     ctrlCPrimed = false;
+                    if (this.busy)
+                    {
+                        this.WriteTranscript($"{Yellow}Голосовой ввод недоступен, пока модель работает (Esc или Ctrl+C останавливает ход).{Reset}");
+                        continue;
+                    }
+
                     var (newCursor, sendImmediately) = await this.RunVoiceDictationAsync(buffer, cursor);
                     cursor = newCursor;
                     if (sendImmediately && buffer.Length > 0)
@@ -299,12 +384,46 @@ public sealed partial class OpenCodeConsole
                     && (key.Key == ConsoleKey.P || (OperatingSystem.IsWindows() && key.Key == ConsoleKey.M)))
                 {
                     ctrlCPrimed = false;
+                    if (this.busy)
+                    {
+                        this.WriteTranscript($"{Dim}Модель переключится после конца хода (Esc или Ctrl+C останавливает модель).{Reset}");
+                        continue;
+                    }
+
                     this.OpenModelPicker();
+                    continue;
+                }
+
+                // Esc — остановить идущий ход (как в оригинале); без хода очищает строку ввода.
+                if (key.Key == ConsoleKey.Escape && key.Modifiers == 0)
+                {
+                    ctrlCPrimed = false;
+                    if (this.busy)
+                    {
+                        this.CancelCurrent();
+                        this.WriteTranscript($"{Yellow}Останавливаю…{Reset}");
+                        continue;
+                    }
+
+                    if (buffer.Length > 0)
+                    {
+                        buffer.Clear();
+                        cursor = 0;
+                    }
+
                     continue;
                 }
 
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.C)
                 {
+                    if (this.busy)
+                    {
+                        ctrlCPrimed = false;
+                        this.CancelCurrent();
+                        this.WriteTranscript($"{Yellow}Останавливаю…{Reset}");
+                        continue;
+                    }
+
                     if (buffer.Length > 0)
                     {
                         buffer.Clear();
@@ -337,8 +456,12 @@ public sealed partial class OpenCodeConsole
 
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.L)
                 {
-                    Console.Write("\x1b[2J\x1b[H");
-                    this.ApplyScrollRegion();
+                    lock (this.renderGate)
+                    {
+                        Console.Write("\x1b[2J\x1b[H");
+                        this.ApplyScrollRegion();
+                    }
+
                     continue;
                 }
 
@@ -390,10 +513,16 @@ public sealed partial class OpenCodeConsole
                     continue;
                 }
 
-                // Ctrl+V — картинка из буфера обмена (сохраняется в images/ сессии; см. PasteClipboardImage).
+                // Ctrl+V — картинка из буфера обмена: в строку встаёт [Image #n], байты уходят с сообщением.
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.V)
                 {
-                    this.PasteClipboardImage();
+                    var token = this.PasteClipboardImage();
+                    if (!string.IsNullOrEmpty(token))
+                    {
+                        buffer.Insert(cursor, token);
+                        cursor += token.Length;
+                    }
+
                     continue;
                 }
 
@@ -435,6 +564,14 @@ public sealed partial class OpenCodeConsole
                         cursor = buffer.Length;
                         break;
                     case ConsoleKey.UpArrow:
+                        // ↑ на пустом вводе во время хода: вернуть последнее поставленное в очередь сообщение.
+                        if (this.busy && buffer.Length == 0 && this.TryTakeBackQueued(out var takenBack))
+                        {
+                            buffer.Append(takenBack);
+                            cursor = buffer.Length;
+                            break;
+                        }
+
                         if (this.history.Count > 0 && historyIndex > 0)
                         {
                             historyIndex--;
@@ -474,6 +611,29 @@ public sealed partial class OpenCodeConsole
         finally
         {
             Console.TreatControlCAsInput = false;
+        }
+    }
+
+    private async Task StopRunningAsync()
+    {
+        Task? task;
+        lock (this.cancelGate)
+        {
+            this.shellCts?.Cancel();
+            this.runningCts?.Cancel();
+            task = this.runningTask;
+        }
+
+        if (task is not null)
+        {
+            try
+            {
+                await task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+            {
+                // ход не дождался — процесс завершается, фоновые потоки daemon-ные
+            }
         }
     }
 
@@ -698,7 +858,7 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript($"  {Dim}Свои команды: /init, /review и ~/.freehand/commands/*.md; @файл — дополнение пути, !команда — своя команда оболочки{Reset}");
                 this.WriteTranscript($"  {Cyan}/clear{Reset}           — начать новую чистую сессию");
                 this.WriteTranscript($"  {Cyan}/exit{Reset}            — выйти из программы");
-                this.WriteTranscript($"  {Dim}Alt+Enter — новая строка, Tab — дополнить команду, Ctrl+V — картинка из буфера, Ctrl+C — прервать задачу{Reset}");
+                this.WriteTranscript($"  {Dim}Alt+Enter — новая строка, Tab — дополнить команду, Ctrl+V — картинка из буфера, Enter во время хода — steer на следующем шаге, ↑ на пустом вводе — вернуть из очереди, Esc/Ctrl+C — прервать задачу{Reset}");
                 return true;
 
             case "/model":
@@ -954,9 +1114,13 @@ public sealed partial class OpenCodeConsole
                 this.session = await this.agent.CreateSessionAsync();
                 this.lastUsage = null;
                 this.pendingContext = string.Empty;
+                this.attachedImages.Clear();
                 this.pendingSnapshotCommit = null;
-                Console.Write("\x1b[2J\x1b[H");
-                this.ApplyScrollRegion();
+                lock (this.renderGate)
+                {
+                    Console.Write("\x1b[2J\x1b[H");
+                    this.ApplyScrollRegion();
+                }
                 this.WriteBanner();
                 var clearedName = this.session is FreehandSession fsNew ? Path.GetFileName(fsNew.Directory) : "новая";
                 this.WriteTranscript($"{Green}Начата новая сессия: {clearedName}{Reset}");
@@ -1290,227 +1454,220 @@ public sealed partial class OpenCodeConsole
         await this.ExecuteTaskAsync(prompt, echoUserPrompt: false);
     }
 
-    private async Task ExecuteTaskAsync(string task, bool echoUserPrompt = true)
+    private Task ExecuteTaskAsync(string task, bool echoUserPrompt = true)
     {
+        var (images, labels, problems) = this.ComposeImages(task, consume: true);
         if (echoUserPrompt)
         {
             this.WriteTranscript($"{Bold}{Blue}> {task.ReplaceLineEndings(" ↵ ")}{Reset}");
         }
 
+        foreach (var problem in problems)
+        {
+            this.WriteTranscript($"{Yellow}{problem}{Reset}");
+        }
+
+        if (echoUserPrompt)
+        {
+            foreach (var label in labels)
+            {
+                this.WriteTranscript($"{Dim}  ⎿ {label}{Reset}");
+            }
+        }
+
+        this.StartTurn(task, images);
+        return Task.CompletedTask;
+    }
+
+    // Раскрывает свою команду или навык в текст сообщения (как в HandleSlashCommandAsync, но без запуска).
+    private string? ExpandSlashMessage(string input)
+    {
+        var space = input.IndexOf(' ');
+        var cmd = (space < 0 ? input : input[..space]).ToLowerInvariant();
+        var arg = space < 0 ? string.Empty : input[(space + 1)..].Trim();
+        var candidate = cmd.Length > 1 ? cmd[1..] : string.Empty;
+        if (this.skills.TryGet(candidate, out var skill) && skill is not null)
+        {
+            return SkillPrompt(skill, arg);
+        }
+
+        return UserCommands.Expand(
+            this.workingDirectory, input, project: true, taken: SlashCommands, skills: this.skills.Skills, home: FreehandPaths.Home());
+    }
+
+    private static string SkillPrompt(SkillDefinition? skill, string taskText)
+    {
+        if (skill is null)
+        {
+            return taskText;
+        }
+
+        var body = SkillRegistry.ReadBody(skill);
+        return string.IsNullOrWhiteSpace(taskText)
+            ? $"Используй скилл «{skill.Name}» (каталог: {skill.Directory}):\n\n{body}"
+            : $"Используй скилл «{skill.Name}» (каталог: {skill.Directory}) для выполнения задачи.\n\nИнструкции скилла:\n{body}\n\nЗадача:\n{taskText}";
+    }
+
+    // Сообщение человека, пока модель работает: текст уходит в очередь ядра (следующий шаг хода),
+    // сообщение с картинками возвращается в ввод до конца хода (как в оригинале).
+    private void HandleBusyUserMessage(string input, string trimmed)
+    {
+        var (images, _, problems) = this.ComposeImages(trimmed, consume: false);
+        foreach (var problem in problems)
+        {
+            this.WriteTranscript($"{Yellow}{problem}{Reset}");
+        }
+
+        if (images.Count > 0)
+        {
+            this.prefill = input;
+            this.WriteTranscript(
+                $"{Yellow}Картинки уйдут с новым сообщением после конца хода (Esc или Ctrl+C останавливает модель); "
+                + $"сообщение возвращено в ввод.{Reset}");
+            return;
+        }
+
+        this.QueueWhileBusy(trimmed, trimmed);
+    }
+
+    private void QueueWhileBusy(string originalText, string modelText)
+    {
+        var text = modelText.Trim();
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        var (images, _, _) = this.ComposeImages(text, consume: false);
+        if (images.Count > 0)
+        {
+            this.WriteTranscript(
+                $"{Yellow}Картинки уйдут с новым сообщением после конца хода (Esc или Ctrl+C останавливает модель).{Reset}");
+            return;
+        }
+
+        if (this.agent is not FreehandAgent fa || this.session is not FreehandSession fs)
+        {
+            this.WriteTranscript($"{Yellow}Сообщение во время хода недоступно в этом режиме.{Reset}");
+            return;
+        }
+
+        try
+        {
+            if (!fa.QueueMessage(fs, text))
+            {
+                this.WriteTranscript($"{Yellow}Ядро сессии ещё не готово; сообщение не поставлено в очередь.{Reset}");
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            this.WriteTranscript($"{Yellow}{ex.Message}{Reset}");
+            return;
+        }
+
+        lock (this.renderGate)
+        {
+            this.queuedTexts.Add(originalText);
+            this.sentAs[originalText] = text;
+        }
+
+        this.WriteTranscript(
+            $"{Dim}↳ {originalText.Split('\n')[0]} · будет доставлено на следующем шаге хода "
+            + $"(↑ на пустом вводе вернёт сообщение){Reset}");
+    }
+
+    // ↑ на пустом вводе во время хода: забрать последнее поставленное в очередь сообщение из inbox ядра.
+    private bool TryTakeBackQueued(out string text)
+    {
+        text = string.Empty;
+        lock (this.renderGate)
+        {
+            if (this.queuedTexts.Count == 0)
+            {
+                return false;
+            }
+
+            var original = this.queuedTexts[^1];
+            var model = this.sentAs.TryGetValue(original, out var mapped) ? mapped : original;
+            if (this.agent is not FreehandAgent fa || this.session is not FreehandSession fs || !fa.Unqueue(fs, model))
+            {
+                this.WriteTranscript($"{Yellow}Модель уже прочитала это сообщение.{Reset}");
+                return false;
+            }
+
+            this.queuedTexts.RemoveAt(this.queuedTexts.Count - 1);
+            this.sentAs.Remove(original);
+            text = original;
+            return true;
+        }
+    }
+
+    private void StartTurn(string task, List<(string Label, byte[] Data)> images)
+    {
         // Вывод `!command` и заметки /undo идут модели перед сообщением человека; снимок файлов — до первого запроса.
-        var images = this.pendingImages.ToList();
-        this.pendingImages.Clear();
-        var turnTask = CoreIntegration.PrepareTurn(task, images, out _);
-        // TODO(Freehand.Core): передать images в модель, когда Agent.RunTurnAsync получит картинки (CoreIntegration.PrepareTurn).
-        var outgoing = this.pendingContext.Length > 0 ? this.pendingContext + "\n\n" + turnTask : turnTask;
+        var outgoing = this.pendingContext.Length > 0 ? this.pendingContext + "\n\n" + task : task;
         this.pendingContext = string.Empty;
         this.BeginTurnSnapshot(task);
         this.activity = "Думает…";
         this.RenderStatusOnly();
 
-        using var cts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource();
         lock (this.cancelGate)
         {
             this.runningCts = cts;
         }
 
+        this.busy = true;
+        var started = Task.Run(() => this.RunTurnLoopAsync(outgoing, images, cts));
+        lock (this.cancelGate)
+        {
+            this.runningTask = started;
+        }
+    }
+
+    private async Task RunTurnLoopAsync(
+        string outgoing, List<(string Label, byte[] Data)> images, CancellationTokenSource cts)
+    {
+        var token = cts.Token;
         var completed = false;
         try
         {
-            var nextMessages = new List<ChatMessage> { new(ChatRole.User, outgoing) };
-            while (true)
+            var currentOutgoing = outgoing;
+            var currentImages = images;
+            while (!token.IsCancellationRequested)
             {
-                var sawFreehandEvent = false;
-                var textBuffer = new StringBuilder();
-                var thinkingBuffer = new StringBuilder();
-                var approvalRequests = new List<ToolApprovalRequestContent>();
-
-                await foreach (var update in this.agent.RunStreamingAsync(nextMessages, this.session, cancellationToken: cts.Token))
+                await this.RunSingleTurnAsync(currentOutgoing, currentImages, token);
+                // Успешный ход: steer, пришедший после последнего шага модели, становится следующим ходом.
+                IReadOnlyList<QueuedMessage> leftovers = this.agent is FreehandAgent faNext && this.session is FreehandSession fsNext
+                    ? faNext.TakePending(fsNext)
+                    : [];
+                if (leftovers.Count == 0)
                 {
-                    while (this.hookLines.TryDequeue(out var hookLine))
-                    {
-                        this.WriteTranscript($"{Dim}{hookLine}{Reset}");
-                    }
-
-                    switch (update.RawRepresentation)
-                    {
-                        case ModelThinkingEvent thinking:
-                            sawFreehandEvent = true;
-                            this.journal.Write(thinking);
-                            if (this.showThinking)
-                            {
-                                this.WriteTranscript($"{ItalicDim}💭 Рассуждения:{Reset}");
-                                foreach (var line in thinking.Text.ReplaceLineEndings("\n").Split('\n'))
-                                {
-                                    this.WriteTranscript($"{ItalicDim}  {line}{Reset}");
-                                }
-                            }
-
-                            continue;
-
-                        case ModelTextEvent text:
-                            sawFreehandEvent = true;
-                            this.journal.Write(text);
-                            this.WriteTranscript(text.Text);
-                            continue;
-
-                        case CommandStartedEvent started:
-                            sawFreehandEvent = true;
-                            this.journal.Write(started);
-                            this.activity = $"Команда: {started.Description ?? started.Command}";
-                            this.RenderStatusOnly();
-                            this.WriteTranscript(
-                                $"{Yellow}$ {started.Command.ReplaceLineEndings(" ↵ ")}{Reset}"
-                                + (started.Description is { } desc ? $" {Dim}# {desc}{Reset}" : string.Empty));
-                            continue;
-
-                        case CommandFinishedEvent finished:
-                            sawFreehandEvent = true;
-                            this.journal.Write(finished);
-                            this.activity = "Думает…";
-                            this.RenderStatusOnly();
-                            if (finished.Result is { } res)
-                            {
-                                var color = res.ExitCode == 0 && !res.TimedOut ? Green : Red;
-                                this.WriteTranscript(string.Create(
-                                    CultureInfo.InvariantCulture,
-                                    $"  {color}[exit {res.ExitCode}, {res.Duration.TotalSeconds:0.0}s{(res.TimedOut ? ", таймаут" : "")}]{Reset}"));
-                            }
-                            else
-                            {
-                                this.WriteTranscript($"  {Red}{finished.ModelText}{Reset}");
-                            }
-
-                            continue;
-
-                        case ToolStartedEvent started:
-                            sawFreehandEvent = true;
-                            this.journal.Write(started);
-                            this.activity = $"Инструмент: {started.ToolName}";
-                            this.RenderStatusOnly();
-                            this.WriteTranscript(
-                                $"{Cyan}⚙ {started.ToolName}{Reset}"
-                                + (started.ArgumentsSummary is { } args ? $" {Dim}{args}{Reset}" : string.Empty));
-                            continue;
-
-                        case ToolFinishedEvent finished:
-                            sawFreehandEvent = true;
-                            this.journal.Write(finished);
-                            this.activity = "Думает…";
-                            this.RenderStatusOnly();
-                            var toolColor = finished.IsError ? Red : Green;
-                            this.WriteTranscript(string.Create(
-                                CultureInfo.InvariantCulture,
-                                $"  {toolColor}[{(finished.IsError ? "ошибка" : "ok")}, {finished.Duration.TotalSeconds:0.0}s]{Reset}"));
-                            continue;
-
-                        case ContextEditedEvent edited:
-                            sawFreehandEvent = true;
-                            this.journal.Write(edited);
-                            await this.ShowContextEditAsync(edited, cts.Token);
-                            continue;
-
-                        case MeterEvent meter:
-                            sawFreehandEvent = true;
-                            this.journal.Write(meter);
-                            if (meter.Usage is { } usage)
-                            {
-                                this.lastUsage = usage;
-                            }
-
-                            this.RenderStatusOnly();
-                            continue;
-
-                        case FreehandAgent.FinalReply:
-                            sawFreehandEvent = true;
-                            continue;
-                    }
-
-                    // Стандартные обновления Microsoft Agent Framework (HarnessAgent).
-                    foreach (var content in update.Contents)
-                    {
-                        switch (content)
-                        {
-                            case TextReasoningContent reasoning when !string.IsNullOrEmpty(reasoning.Text):
-                                thinkingBuffer.Append(reasoning.Text);
-                                break;
-                            case TextContent text when !string.IsNullOrEmpty(text.Text):
-                                textBuffer.Append(text.Text);
-                                break;
-                            case FunctionCallContent call:
-                                this.activity = $"Инструмент: {call.Name}";
-                                this.RenderStatusOnly();
-                                this.journal.Write(LogEventLevel.Information, $"⚙ {call.Name}");
-                                this.WriteTranscript($"{Cyan}⚙ {call.Name}{Reset}");
-                                break;
-                            case FunctionResultContent:
-                                this.activity = "Думает…";
-                                this.RenderStatusOnly();
-                                break;
-                            case ToolApprovalRequestContent approval:
-                                approvalRequests.Add(approval);
-                                break;
-                        }
-                    }
-                }
-
-                if (!sawFreehandEvent)
-                {
-                    if (thinkingBuffer.Length > 0)
-                    {
-                        var thinkingText = thinkingBuffer.ToString();
-                        this.journal.Write(LogEventLevel.Information, $"[thinking]\n{thinkingText}");
-                        if (this.showThinking)
-                        {
-                            this.WriteTranscript($"{ItalicDim}💭 Рассуждения:{Reset}");
-                            foreach (var line in thinkingText.ReplaceLineEndings("\n").Split('\n'))
-                            {
-                                this.WriteTranscript($"{ItalicDim}  {line}{Reset}");
-                            }
-                        }
-                    }
-
-                    if (textBuffer.Length > 0)
-                    {
-                        var replyText = textBuffer.ToString();
-                        this.journal.Write(LogEventLevel.Information, replyText);
-                        this.WriteTranscript(replyText);
-                    }
-
-                    if (this.agent is FreehandHarnessAgent ha)
-                    {
-                        this.lastUsage = ha.Usage;
-                        this.RenderStatusOnly();
-                    }
-                }
-
-                if (approvalRequests.Count == 0)
-                {
+                    completed = true;
                     break;
                 }
 
-                var responses = new List<AIContent>(approvalRequests.Count);
-                foreach (var request in approvalRequests)
+                lock (this.renderGate)
                 {
-                    var callName = request.ToolCall is FunctionCallContent fc ? fc.Name : request.ToolCall.CallId;
-                    this.activity = $"Подтверждение: {callName}";
-                    this.RenderStatusOnly();
-                    this.WriteTranscript($"{Yellow}? Разрешить вызов инструмента «{callName}»? [y/N]:{Reset}");
-                    var key = Console.ReadKey(intercept: true);
-                    var approved = key.Key == ConsoleKey.Y;
-                    this.WriteTranscript(approved ? $"  {Green}✓ разрешено{Reset}" : $"  {Red}✗ отклонено{Reset}");
-                    this.journal.Write(LogEventLevel.Information, $"  [подтверждение {callName}: {(approved ? "разрешено" : "отклонено")}]");
-                    responses.Add(request.CreateResponse(approved));
+                    this.queuedTexts.Clear();
+                    this.sentAs.Clear();
                 }
 
-                this.activity = "Думает…";
-                this.RenderStatusOnly();
-                nextMessages = [new ChatMessage(ChatRole.User, responses)];
-            }
+                currentOutgoing = string.Join("\n\n", leftovers.Select(m => m.Text));
+                currentImages = [];
+                foreach (var message in leftovers)
+                {
+                    foreach (var picture in message.Images)
+                    {
+                        currentImages.Add((picture.Name ?? "image", picture.Data.ToArray()));
+                    }
+                }
 
-            completed = true;
+                this.WriteTranscript($"{Bold}{Blue}> {currentOutgoing.ReplaceLineEndings(" ↵ ")}{Reset}");
+            }
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             this.journal.Write(LogEventLevel.Warning, "freehand-agents: прервано.");
             this.WriteTranscript($"{Yellow}[прервано пользователем]{Reset}");
@@ -1523,9 +1680,46 @@ public sealed partial class OpenCodeConsole
         }
         finally
         {
-            lock (this.cancelGate)
+            // Неотправленные сообщения возвращаются в ввод, а не теряются.
+            var pending = new List<string>();
+            if (this.agent is FreehandAgent fa && this.session is FreehandSession fs)
             {
-                this.runningCts = null;
+                foreach (var message in fa.TakePending(fs))
+                {
+                    pending.Add(message.Text);
+                }
+            }
+
+            var returnToInput = new List<string>();
+            lock (this.renderGate)
+            {
+                foreach (var modelText in pending)
+                {
+                    var original = this.sentAs.FirstOrDefault(kv => kv.Value == modelText).Key ?? modelText;
+                    if (!returnToInput.Contains(original))
+                    {
+                        returnToInput.Add(original);
+                    }
+                }
+
+                foreach (var original in this.queuedTexts)
+                {
+                    if (!returnToInput.Contains(original))
+                    {
+                        returnToInput.Add(original);
+                    }
+                }
+
+                this.queuedTexts.Clear();
+                this.sentAs.Clear();
+            }
+
+            if (returnToInput.Count > 0)
+            {
+                var restored = string.Join("\n\n", returnToInput);
+                this.WriteTranscript(
+                    $"{Dim}Не отправлено: {string.Join(" / ", returnToInput.Select(t => t.Split('\n')[0]))} · возвращено в ввод{Reset}");
+                this.returnedInput.Enqueue(restored);
             }
 
             while (this.hookLines.TryDequeue(out var hookLine))
@@ -1538,39 +1732,268 @@ public sealed partial class OpenCodeConsole
             this.RenderStatusOnly();
             this.NotifyTaskCompleted();
             this.SaveCurrentSessionDetails();
-        }
 
-        // Синхронизация с Valkey после задачи (в том числе прерванной).
-        if (this.afterTask is not null)
-        {
-            await this.afterTask();
-        }
-
-        if (this.sessionFile is not null)
-        {
-            try
+            // Синхронизация с Valkey после задачи (в том числе прерванной).
+            if (this.afterTask is not null)
             {
-                await File.WriteAllTextAsync(
-                    this.sessionFile, (await this.agent.SerializeSessionAsync(this.session)).GetRawText());
+                await this.afterTask();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+
+            if (this.sessionFile is not null)
             {
-                this.WriteTranscript($"{Red}Не удалось записать сессию в {this.sessionFile}: {ex.Message}{Reset}");
+                try
+                {
+                    await File.WriteAllTextAsync(
+                        this.sessionFile, (await this.agent.SerializeSessionAsync(this.session)).GetRawText());
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    this.WriteTranscript($"{Red}Не удалось записать сессию в {this.sessionFile}: {ex.Message}{Reset}");
+                }
             }
-        }
 
-        // Статистика сессии переживает перезапуск: /stats и экспорт читают её из .state/meta.json.
-        if (this.session is FreehandSession fsUsage && (this.lastUsage ?? this.GetAgentUsage()) is { } finalUsage)
+            // Статистика сессии переживает перезапуск: /stats и экспорт читают её из .state/meta.json.
+            if (this.session is FreehandSession fsUsage && (this.lastUsage ?? this.GetAgentUsage()) is { } finalUsage)
+            {
+                SessionUsage.Save(fsUsage.Directory, this.currentSelection.Connection.Model, finalUsage);
+            }
+
+            if (completed)
+            {
+                this.QueueAutoSuggestion();
+            }
+
+            lock (this.cancelGate)
+            {
+                this.runningCts = null;
+                this.runningTask = null;
+                cts.Dispose();
+            }
+
+            this.busy = false;
+            this.WriteTranscript(string.Empty);
+        }
+    }
+
+    private async Task RunSingleTurnAsync(string outgoing, List<(string Label, byte[] Data)> images, CancellationToken token)
+    {
+        this.activity = "Думает…";
+        this.RenderStatusOnly();
+        var contents = new List<AIContent> { new TextContent(outgoing) };
+        foreach (var (label, data) in images)
         {
-            SessionUsage.Save(fsUsage.Directory, this.currentSelection.Connection.Model, finalUsage);
+            var mime = ImageAttachments.Mime(data) ?? "image/png";
+            contents.Add(new DataContent(data, mime) { Name = label });
         }
 
-        if (completed)
+        var nextMessages = new List<ChatMessage> { new(ChatRole.User, contents) };
+        while (true)
         {
-            this.QueueAutoSuggestion();
-        }
+            var sawFreehandEvent = false;
+            var textBuffer = new StringBuilder();
+            var thinkingBuffer = new StringBuilder();
+            var approvalRequests = new List<ToolApprovalRequestContent>();
 
-        this.WriteTranscript(string.Empty);
+            await foreach (var update in this.agent.RunStreamingAsync(nextMessages, this.session, cancellationToken: token))
+            {
+                while (this.hookLines.TryDequeue(out var hookLine))
+                {
+                    this.WriteTranscript($"{Dim}{hookLine}{Reset}");
+                }
+
+                switch (update.RawRepresentation)
+                {
+                    case QueuedMessageDeliveredEvent delivered:
+                        sawFreehandEvent = true;
+                        lock (this.renderGate)
+                        {
+                            var index = this.queuedTexts.FindIndex(q =>
+                                q == delivered.Text || (this.sentAs.TryGetValue(q, out var model) && model == delivered.Text));
+                            if (index >= 0)
+                            {
+                                this.sentAs.Remove(this.queuedTexts[index]);
+                                this.queuedTexts.RemoveAt(index);
+                            }
+                        }
+
+                        this.WriteTranscript($"{Bold}{Blue}> {delivered.Text.ReplaceLineEndings(" ↵ ")}{Reset}");
+                        this.activity = "Думает…";
+                        this.RenderStatusOnly();
+                        continue;
+
+                    case ModelThinkingEvent thinking:
+                        sawFreehandEvent = true;
+                        this.journal.Write(thinking);
+                        if (this.showThinking)
+                        {
+                            this.WriteTranscript($"{ItalicDim}💭 Рассуждения:{Reset}");
+                            foreach (var line in thinking.Text.ReplaceLineEndings("\n").Split('\n'))
+                            {
+                                this.WriteTranscript($"{ItalicDim}  {line}{Reset}");
+                            }
+                        }
+
+                        continue;
+
+                    case ModelTextEvent text:
+                        sawFreehandEvent = true;
+                        this.journal.Write(text);
+                        this.WriteTranscript(text.Text);
+                        continue;
+
+                    case CommandStartedEvent started:
+                        sawFreehandEvent = true;
+                        this.journal.Write(started);
+                        this.activity = $"Команда: {started.Description ?? started.Command}";
+                        this.RenderStatusOnly();
+                        this.WriteTranscript(
+                            $"{Yellow}$ {started.Command.ReplaceLineEndings(" ↵ ")}{Reset}"
+                            + (started.Description is { } desc ? $" {Dim}# {desc}{Reset}" : string.Empty));
+                        continue;
+
+                    case CommandFinishedEvent finished:
+                        sawFreehandEvent = true;
+                        this.journal.Write(finished);
+                        this.activity = "Думает…";
+                        this.RenderStatusOnly();
+                        if (finished.Result is { } res)
+                        {
+                            var color = res.ExitCode == 0 && !res.TimedOut ? Green : Red;
+                            this.WriteTranscript(string.Create(
+                                CultureInfo.InvariantCulture,
+                                $"  {color}[exit {res.ExitCode}, {res.Duration.TotalSeconds:0.0}s{(res.TimedOut ? ", таймаут" : "")}]{Reset}"));
+                        }
+                        else
+                        {
+                            this.WriteTranscript($"  {Red}{finished.ModelText}{Reset}");
+                        }
+
+                        continue;
+
+                    case ToolStartedEvent started:
+                        sawFreehandEvent = true;
+                        this.journal.Write(started);
+                        this.activity = $"Инструмент: {started.ToolName}";
+                        this.RenderStatusOnly();
+                        this.WriteTranscript(
+                            $"{Cyan}⚙ {started.ToolName}{Reset}"
+                            + (started.ArgumentsSummary is { } args ? $" {Dim}{args}{Reset}" : string.Empty));
+                        continue;
+
+                    case ToolFinishedEvent finished:
+                        sawFreehandEvent = true;
+                        this.journal.Write(finished);
+                        this.activity = "Думает…";
+                        this.RenderStatusOnly();
+                        var toolColor = finished.IsError ? Red : Green;
+                        this.WriteTranscript(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"  {toolColor}[{(finished.IsError ? "ошибка" : "ok")}, {finished.Duration.TotalSeconds:0.0}s]{Reset}"));
+                        continue;
+
+                    case ContextEditedEvent edited:
+                        sawFreehandEvent = true;
+                        this.journal.Write(edited);
+                        await this.ShowContextEditAsync(edited, token);
+                        continue;
+
+                    case MeterEvent meter:
+                        sawFreehandEvent = true;
+                        this.journal.Write(meter);
+                        if (meter.Usage is { } usage)
+                        {
+                            this.lastUsage = usage;
+                        }
+
+                        this.RenderStatusOnly();
+                        continue;
+
+                    case FreehandAgent.FinalReply:
+                        sawFreehandEvent = true;
+                        continue;
+                }
+
+                // Стандартные обновления Microsoft Agent Framework (HarnessAgent).
+                foreach (var content in update.Contents)
+                {
+                    switch (content)
+                    {
+                        case TextReasoningContent reasoning when !string.IsNullOrEmpty(reasoning.Text):
+                            thinkingBuffer.Append(reasoning.Text);
+                            break;
+                        case TextContent text when !string.IsNullOrEmpty(text.Text):
+                            textBuffer.Append(text.Text);
+                            break;
+                        case FunctionCallContent call:
+                            this.activity = $"Инструмент: {call.Name}";
+                            this.RenderStatusOnly();
+                            this.journal.Write(LogEventLevel.Information, $"⚙ {call.Name}");
+                            this.WriteTranscript($"{Cyan}⚙ {call.Name}{Reset}");
+                            break;
+                        case FunctionResultContent:
+                            this.activity = "Думает…";
+                            this.RenderStatusOnly();
+                            break;
+                        case ToolApprovalRequestContent approval:
+                            approvalRequests.Add(approval);
+                            break;
+                    }
+                }
+            }
+
+            if (!sawFreehandEvent)
+            {
+                if (thinkingBuffer.Length > 0)
+                {
+                    var thinkingText = thinkingBuffer.ToString();
+                    this.journal.Write(LogEventLevel.Information, $"[thinking]\n{thinkingText}");
+                    if (this.showThinking)
+                    {
+                        this.WriteTranscript($"{ItalicDim}💭 Рассуждения:{Reset}");
+                        foreach (var line in thinkingText.ReplaceLineEndings("\n").Split('\n'))
+                        {
+                            this.WriteTranscript($"{ItalicDim}  {line}{Reset}");
+                        }
+                    }
+                }
+
+                if (textBuffer.Length > 0)
+                {
+                    var replyText = textBuffer.ToString();
+                    this.journal.Write(LogEventLevel.Information, replyText);
+                    this.WriteTranscript(replyText);
+                }
+
+                if (this.agent is FreehandHarnessAgent ha)
+                {
+                    this.lastUsage = ha.Usage;
+                    this.RenderStatusOnly();
+                }
+            }
+
+            if (approvalRequests.Count == 0)
+            {
+                break;
+            }
+
+            var responses = new List<AIContent>(approvalRequests.Count);
+            foreach (var request in approvalRequests)
+            {
+                var callName = request.ToolCall is FunctionCallContent fc ? fc.Name : request.ToolCall.CallId;
+                this.activity = $"Подтверждение: {callName}";
+                this.RenderStatusOnly();
+                this.WriteTranscript($"{Yellow}? Разрешить вызов инструмента «{callName}»? [y/N]:{Reset}");
+                var key = Console.ReadKey(intercept: true);
+                var approved = key.Key == ConsoleKey.Y;
+                this.WriteTranscript(approved ? $"  {Green}✓ разрешено{Reset}" : $"  {Red}✗ отклонено{Reset}");
+                this.journal.Write(LogEventLevel.Information, $"  [подтверждение {callName}: {(approved ? "разрешено" : "отклонено")}]");
+                responses.Add(request.CreateResponse(approved));
+            }
+
+            this.activity = "Думает…";
+            this.RenderStatusOnly();
+            nextMessages = [new ChatMessage(ChatRole.User, responses)];
+        }
     }
 
     private void OpenModelPicker()
@@ -1704,7 +2127,8 @@ public sealed partial class OpenCodeConsole
                 client,
                 directory => next.CreateAgentOptions(
                     directory, this.workingDirectory, this.timeoutSeconds, this.toolsProvider(), this.additionalSystemPrompt,
-                    this.currentReasoning, this.settings.Memory, this.runtime, interactive: true),
+                    this.currentReasoning, this.settings.Memory, this.runtime, interactive: true,
+                    preBashHook: this.preBashFor?.Invoke(directory)),
                 next.ContextLimit,
                 next.OutputLimit,
                 next.Pricing,
@@ -1779,86 +2203,101 @@ public sealed partial class OpenCodeConsole
         }
 
         sb.Append($"\x1b[{startRow + maxItems + 1};1H\x1b[2K{Dim}{new string('─', Math.Max(1, this.width))}{Reset}");
-        Console.Write(sb.ToString());
+        lock (this.renderGate)
+        {
+            Console.Write(sb.ToString());
+        }
     }
 
     private void ClearPickerArea()
     {
-        var scrollBottom = Math.Max(1, this.height - 4);
-        var clearFrom = Math.Max(1, scrollBottom - 12);
-        var sb = new StringBuilder();
-        for (var row = clearFrom; row <= scrollBottom; row++)
+        lock (this.renderGate)
         {
-            sb.Append($"\x1b[{row};1H\x1b[2K");
-        }
+            var scrollBottom = Math.Max(1, this.height - 4);
+            var clearFrom = Math.Max(1, scrollBottom - 12);
+            var sb = new StringBuilder();
+            for (var row = clearFrom; row <= scrollBottom; row++)
+            {
+                sb.Append($"\x1b[{row};1H\x1b[2K");
+            }
 
-        sb.Append("\x1b[?25h");
-        Console.Write(sb.ToString());
-        this.ApplyScrollRegion();
+            sb.Append("\x1b[?25h");
+            Console.Write(sb.ToString());
+            this.ApplyScrollRegion();
+        }
     }
 
     private void WriteTranscript(string text)
     {
-        this.RefreshDimensions();
-        var scrollBottom = Math.Max(1, this.height - 4);
-        var sb = new StringBuilder();
-        sb.Append("\x1b[?25l");
-        sb.Append($"\x1b[1;{scrollBottom}r");
-        sb.Append($"\x1b[{scrollBottom};1H");
-        foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
+        lock (this.renderGate)
         {
-            sb.Append('\n').Append(line);
-        }
+            this.RefreshDimensions();
+            var scrollBottom = Math.Max(1, this.height - 4);
+            var sb = new StringBuilder();
+            sb.Append("\x1b[?25l");
+            sb.Append($"\x1b[1;{scrollBottom}r");
+            sb.Append($"\x1b[{scrollBottom};1H");
+            foreach (var line in text.ReplaceLineEndings("\n").Split('\n'))
+            {
+                sb.Append('\n').Append(line);
+            }
 
-        sb.Append("\x1b[r");
-        Console.Write(sb.ToString());
-        this.RenderStatusOnly();
+            sb.Append("\x1b[r");
+            Console.Write(sb.ToString());
+            this.RenderStatusOnly();
+        }
     }
 
     private void RenderFooter(string inputText, int cursor)
     {
-        var sepRow = Math.Max(1, this.height - 3);
-        var inputRow = Math.Max(1, this.height - 2);
-        var statusRow = Math.Max(1, this.height - 1);
-        var hintsRow = Math.Max(1, this.height);
+        lock (this.renderGate)
+        {
+            var sepRow = Math.Max(1, this.height - 3);
+            var inputRow = Math.Max(1, this.height - 2);
+            var statusRow = Math.Max(1, this.height - 1);
+            var hintsRow = Math.Max(1, this.height);
 
-        var sb = new StringBuilder();
-        sb.Append("\x1b[?25l");
+            var sb = new StringBuilder();
+            sb.Append("\x1b[?25l");
 
-        // Разделитель или подсказка дополнения: команды «/» и файлы «@» (свои команды и навыки — тоже в меню).
-        var sepText = this.BuildCompletionHint(inputText, cursor) ?? new string('─', Math.Max(1, this.width));
+            // Разделитель или подсказка дополнения: команды «/» и файлы «@» (свои команды и навыки — тоже в меню).
+            var sepText = this.BuildCompletionHint(inputText, cursor) ?? new string('─', Math.Max(1, this.width));
 
-        sb.Append($"\x1b[{sepRow};1H\x1b[2K{Dim}{Fit(sepText, this.width)}{Reset}");
+            sb.Append($"\x1b[{sepRow};1H\x1b[2K{Dim}{Fit(sepText, this.width)}{Reset}");
 
-        // Строка ввода с горизонтальной прокруткой для длинного текста
-        var display = inputText.Replace('\n', '↵');
-        var promptPrefix = "> ";
-        var maxInputWidth = Math.Max(1, this.width - promptPrefix.Length - 1);
-        var windowStart = cursor > maxInputWidth ? cursor - maxInputWidth : 0;
-        var visible = windowStart < display.Length
-            ? display.Substring(windowStart, Math.Min(maxInputWidth, display.Length - windowStart))
-            : string.Empty;
-        sb.Append($"\x1b[{inputRow};1H\x1b[2K{Bold}{Cyan}{promptPrefix}{Reset}{visible}");
+            // Строка ввода с горизонтальной прокруткой для длинного текста
+            var display = inputText.Replace('\n', '↵');
+            var promptPrefix = "> ";
+            var maxInputWidth = Math.Max(1, this.width - promptPrefix.Length - 1);
+            var windowStart = cursor > maxInputWidth ? cursor - maxInputWidth : 0;
+            var visible = windowStart < display.Length
+                ? display.Substring(windowStart, Math.Min(maxInputWidth, display.Length - windowStart))
+                : string.Empty;
+            sb.Append($"\x1b[{inputRow};1H\x1b[2K{Bold}{Cyan}{promptPrefix}{Reset}{visible}");
 
-        // Статус-бар (2 строки); в нижней — подсказки и полоса контекста (meter.py)
-        var state = this.BuildStatusState();
-        sb.Append($"\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}");
-        sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
+            // Статус-бар (2 строки); в нижней — подсказки и полоса контекста (meter.py)
+            var state = this.BuildStatusState();
+            sb.Append($"\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}");
+            sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
 
-        // Позиционируем курсор в строке ввода
-        var cursorCol = Math.Min(this.width, promptPrefix.Length + (cursor - windowStart) + 1);
-        sb.Append($"\x1b[{inputRow};{cursorCol}H\x1b[?25h");
-        Console.Write(sb.ToString());
+            // Позиционируем курсор в строке ввода
+            var cursorCol = Math.Min(this.width, promptPrefix.Length + (cursor - windowStart) + 1);
+            sb.Append($"\x1b[{inputRow};{cursorCol}H\x1b[?25h");
+            Console.Write(sb.ToString());
+        }
     }
 
     private void RenderStatusOnly()
     {
-        var statusRow = Math.Max(1, this.height - 1);
-        var hintsRow = Math.Max(1, this.height);
-        var state = this.BuildStatusState();
-        Console.Write(
-            $"\x1b[?25l\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}"
-            + $"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
+        lock (this.renderGate)
+        {
+            var statusRow = Math.Max(1, this.height - 1);
+            var hintsRow = Math.Max(1, this.height);
+            var state = this.BuildStatusState();
+            Console.Write(
+                $"\x1b[?25l\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}"
+                + $"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
+        }
     }
 
     private UsageSnapshot? GetAgentUsage() => this.agent switch
@@ -1871,7 +2310,7 @@ public sealed partial class OpenCodeConsole
     private StatusBarState BuildStatusState() => new(
         this.currentSelection.Name,
         this.currentSelection.Connection.Model,
-        this.activity,
+        this.queuedTexts.Count > 0 ? $"{this.activity} · очередь {this.queuedTexts.Count}" : this.activity,
         this.lastUsage ?? this.GetAgentUsage(),
         this.currentSelection.ContextLimit,
         this.mcp.ConnectedCount,
@@ -1880,8 +2319,11 @@ public sealed partial class OpenCodeConsole
 
     private void ApplyScrollRegion()
     {
-        var scrollBottom = Math.Max(1, this.height - 4);
-        Console.Write($"\x1b[1;{scrollBottom}r\x1b[{scrollBottom};1H");
+        lock (this.renderGate)
+        {
+            var scrollBottom = Math.Max(1, this.height - 4);
+            Console.Write($"\x1b[1;{scrollBottom}r\x1b[{scrollBottom};1H");
+        }
     }
 
     private void RefreshDimensions()
