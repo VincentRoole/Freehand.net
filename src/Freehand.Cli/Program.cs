@@ -177,6 +177,49 @@ internal class Program
             // Оболочки нет — сообщение об этом даст создание агента ниже.
         }
 
+        // Доверие к папке проекта: интерактивно спрашиваем один раз и запоминаем в <FREEHAND_HOME>/config.json;
+        // headless-запуск не спрашивает, а только предупреждает, что инструкции проекта не загружены.
+        var interactive = prompt is null;
+        var trusted = ProjectContext.Trust(home, workingDirectory) is true;
+        if (interactive)
+        {
+            var trust = ProjectContext.Trust(home, workingDirectory);
+            if (trust is null)
+            {
+                try
+                {
+                    Console.Error.WriteLine("Do you trust the files in this folder?");
+                    Console.Error.WriteLine($"  {ProjectContext.ProjectKey(workingDirectory)}");
+                    Console.Error.WriteLine("  Either way, commands run with your permissions: Freehand has no sandbox. "
+                                            + "Use a container for code you do not trust.");
+                    Console.Error.Write("Trust this folder? [y/N] ");
+                    var answer = Console.ReadLine();
+                    if (answer is null)
+                    {
+                        return 0;
+                    }
+
+                    trusted = answer.Trim().ToLowerInvariant() is "y" or "yes" or "д" or "да";
+                    ProjectContext.SetTrust(home, workingDirectory, trusted);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    Console.Error.WriteLine($"freehand: не удалось запомнить доверие к папке: {ex.Message}");
+                    trusted = false;
+                }
+            }
+            else
+            {
+                trusted = trust.Value;
+            }
+        }
+        else if (!trusted && ProjectContext.ProjectFiles(workingDirectory).Count > 0)
+        {
+            Console.Error.WriteLine(
+                "This folder is not trusted, so its AGENTS.md and project skills are left out. "
+                + "To load them, run `freehand` here once and trust the folder.");
+        }
+
         // Valkey — до создания агента: первая синхронизация может принести память с сервера.
         Environment.SetEnvironmentVariable(ValkeyOptions.ProjectVariable, workingDirectory);
         await using var valkey = await ValkeySession.StartAsync(
@@ -207,6 +250,12 @@ internal class Program
                 DefaultTimeoutSeconds = timeout ?? 120,
                 ContextWindow = contextWindow,
                 Pricing = priceIn is { } pin && priceOut is { } pout ? new ModelPricing(pin, pout, priceCached) : null,
+                Model = model,
+                ApiBase = endpoint ?? new Uri("https://api.openai.com/v1"),
+                Interactive = interactive,
+                IncludeContextBlock = true,
+                ProjectInstructions = trusted,
+                GlobalInstructionsPath = Path.Combine(home, ProjectContext.AgentsFileName),
             });
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -258,8 +307,17 @@ internal class Program
             running = new CancellationTokenSource();
             try
             {
-                Console.WriteLine(await agent.RunAsync(prompt, running.Token));
-                return 0;
+                var result = await agent.RunTurnAsync(prompt, running.Token);
+                if (result.Status == "done")
+                {
+                    Console.WriteLine(result.Summary);
+                    return 0;
+                }
+
+                Console.Error.WriteLine(result.Status == "error"
+                    ? $"freehand: ошибка: {result.Summary}"
+                    : $"freehand: {result.Summary}");
+                return 1;
             }
             catch (OperationCanceledException)
             {
@@ -299,7 +357,14 @@ internal class Program
             running = new CancellationTokenSource();
             try
             {
-                await agent.RunAsync(line, running.Token);   // ответ уже показан событием ModelTextEvent
+                // ответ уже показан событием ModelTextEvent; здесь только сообщения об остановке или ошибке
+                var result = await agent.RunTurnAsync(line, running.Token);
+                if (result.Status is not ("done" or "replied"))
+                {
+                    Console.Error.WriteLine(result.Status == "error"
+                        ? $"freehand: ошибка: {result.Summary}"
+                        : $"freehand: {result.Summary}");
+                }
             }
             catch (OperationCanceledException)
             {

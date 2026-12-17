@@ -10,4 +10,7 @@
   <ItemGroup>
     <EmbeddedResource Include="prompt.md" LogicalName="Freehand.Core.prompt.md" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Freehand.Tests" />
+  </ItemGroup>
 </Project>
