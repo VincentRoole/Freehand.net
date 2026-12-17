@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Freehand.Anthropic;
+using Freehand.Auth;
 using Freehand.Catalog;
 using Freehand.Core;
 using Freehand.OpenAI;
@@ -43,7 +45,7 @@ public static class ConnectionsStore
         ["model", "api_base", "auth", "api_key_env", "request_extra", "context_window", "max_output_tokens", "image_max_bytes", "model_options", "service_tier"];
 
     /// <summary>Допустимые протоколы подключения.</summary>
-    public static readonly IReadOnlyList<string> Providers = ["openai-responses", "anthropic", "openai-chat"];
+    public static readonly IReadOnlyList<string> Providers = ["openai-responses", "anthropic", "openai-chat", "copilot"];
 
     /// <summary>Модель по умолчанию для протокола (как <c>session.DEFAULT_MODELS</c>).</summary>
     /// <param name="provider">Протокол.</param>
@@ -51,6 +53,7 @@ public static class ConnectionsStore
     {
         "openai-responses" => "gpt-6.1-sol",
         "anthropic" => "claude-opus-5-5",
+        "copilot" => "auto",
         _ => null,
     };
 
@@ -60,6 +63,7 @@ public static class ConnectionsStore
     {
         "anthropic" => "https://api.anthropic.com",
         "openai-responses" => "https://api.openai.com/v1",
+        "copilot" => "https://api.githubcopilot.com",
         _ => string.Empty,
     };
 
@@ -240,13 +244,23 @@ public static class ConnectionsStore
             return string.Empty;
         }
 
-        return provider == "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+        return provider switch
+        {
+            "anthropic" => "ANTHROPIC_API_KEY",
+            "copilot" => "COPILOT_GITHUB_TOKEN",
+            _ => "OPENAI_API_KEY",
+        };
     }
 
     /// <summary>Человеческое название подключения (как <c>connections.label</c>).</summary>
     /// <param name="config">Конфигурация подключения.</param>
     public static string Label(JsonObject config)
     {
+        if (WebValue.String(config, "provider") == "copilot")
+        {
+            return "GitHub Copilot";
+        }
+
         if (config["gateway"] is JsonObject)
         {
             return "Gateway";
@@ -254,17 +268,48 @@ public static class ConnectionsStore
 
         var name = WebValue.String(config, "provider") is { Length: > 0 } provider ? provider : "openai-responses";
         var baseUrl = WebValue.String(config, "api_base");
+        var resolved = baseUrl.Length > 0 ? baseUrl : DefaultApiBase(name);
         var env = KeyEnv(config, name);
         foreach (var service in LoginCommands.Services.Values)
         {
-            if (service.Provider == name && (service.ApiBase ?? DefaultApiBase(name)).TrimEnd('/') == (baseUrl.Length > 0 ? baseUrl : DefaultApiBase(name)).TrimEnd('/')
+            if (service.Provider == name && (service.ApiBase ?? DefaultApiBase(name)).TrimEnd('/') == resolved.TrimEnd('/')
                 && (service.ApiKeyEnv ?? string.Empty) == env)
             {
                 return service.Label;
             }
         }
 
+        foreach (var service in LoginCommands.GoogleServices.Values)
+        {
+            if (service.Provider == name && service.ApiBase is { Length: > 0 } template
+                && MatchesTemplate(template, resolved) && env.Length == 0)
+            {
+                return service.Label;
+            }
+        }
+
         return "Current connection";
+    }
+
+    internal static bool MatchesTemplate(string template, string value)
+    {
+        template = template.TrimEnd('/');
+        var pattern = new StringBuilder("^");
+        var index = 0;
+        foreach (Match match in Regex.Matches(template, @"\{(project|region|resource)\}"))
+        {
+            pattern.Append(Regex.Escape(template[index..match.Index]));
+            pattern.Append(match.Groups[1].Value switch
+            {
+                "project" => "[a-z][a-z0-9-]{4,28}[a-z0-9]",
+                "region" => "[a-z]{2}(?:-[a-z]+)+-\\d{1,2}",
+                _ => "[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?",
+            });
+            index = match.Index + match.Length;
+        }
+
+        pattern.Append(Regex.Escape(template[index..])).Append('$');
+        return Regex.IsMatch(value.TrimEnd('/'), pattern.ToString(), RegexOptions.CultureInvariant);
     }
 
     /// <summary>Откуда берётся ключ подключения: <c>environment</c>, <c>saved</c>, <c>none</c> или пусто; значение не возвращается.</summary>
@@ -275,7 +320,17 @@ public static class ConnectionsStore
     {
         var get = environment ?? Environment.GetEnvironmentVariable;
         var provider = WebValue.String(config, "provider") is { Length: > 0 } name ? name : "openai-responses";
+        if (provider == "copilot")
+        {
+            return (Copilot.Ready(new AuthStore(home), get) ? "sign-in" : string.Empty, "COPILOT_GITHUB_TOKEN");
+        }
+
         var mode = WebValue.String(config, "auth") is { Length: > 0 } auth ? auth : "auto";
+        if (mode == "google")
+        {
+            return (new GoogleAuth(env: get).Problem() is null ? "sign-in" : string.Empty, string.Empty);
+        }
+
         var variable = KeyEnv(config, provider);
         if (mode == "none")
         {
@@ -366,7 +421,7 @@ public static class ConnectionsStore
 
         clean["provider"] = provider;
         var auth = WebValue.String(clean, "auth");
-        if (auth.Length > 0 && auth is not ("auto" or "api_key" or "chatgpt" or "none"))
+        if (auth.Length > 0 && auth is not ("auto" or "api_key" or "chatgpt" or "none" or "google"))
         {
             throw new ArgumentException("Unknown auth mode.");
         }
@@ -382,6 +437,31 @@ public static class ConnectionsStore
         }
 
         var baseUrl = WebValue.String(clean, "api_base");
+        if (provider == "copilot")
+        {
+            var copilotBase = baseUrl.Length > 0 ? baseUrl : DefaultApiBase("copilot");
+            if (auth is not ("" or "auto") || clean["gateway"] is JsonObject || clean["request_extra"] is not null
+                || clean["max_output_tokens"] is not null
+                || copilotBase.TrimEnd('/') != DefaultApiBase("copilot").TrimEnd('/'))
+            {
+                throw new ArgumentException("Copilot uses the official SDK sign-in, not a custom API.");
+            }
+        }
+
+        if (auth == "google")
+        {
+            if (provider is not ("openai-chat" or "anthropic") || clean["gateway"] is JsonObject)
+            {
+                throw new ArgumentException("The Google Cloud sign-in is for Vertex AI's Chat Completions or Claude.");
+            }
+
+            if (provider == "anthropic" && !Regex.IsMatch(baseUrl,
+                    @"^https?://[^/]+/v1/projects/[^/]+/locations/[^/]+/?$"))
+            {
+                throw new ArgumentException(
+                    "Claude on Vertex AI is reached at https://aiplatform.googleapis.com/v1/projects/<project>/locations/<location>.");
+            }
+        }
         if (baseUrl.Length > 0)
         {
             if (baseUrl.Contains('{', StringComparison.Ordinal))
@@ -533,8 +613,19 @@ public static class ConnectionsStore
             "openai-responses" => new OpenAIResponsesChatClientProvider(),
             "anthropic" => new AnthropicChatClientProvider(),
             "openai-chat" => new OpenAIChatClientProvider(),
+            "copilot" => new CopilotChatClientProvider(new AuthStore(home), get),
             _ => throw new ArgumentException($"Unknown provider: {providerName}"),
         };
+        var mode = WebValue.String(config, "auth");
+        if (mode == "google")
+        {
+            provider = providerName switch
+            {
+                "anthropic" => new VertexAnthropicChatClientProvider(env: get),
+                "openai-chat" => new GoogleVertexChatClientProvider(env: get),
+                _ => throw new ArgumentException("The Google Cloud sign-in is for Vertex AI's Chat Completions or Claude."),
+            };
+        }
         var model = WebValue.String(config, "model");
         if (model.Length == 0)
         {
@@ -548,13 +639,20 @@ public static class ConnectionsStore
             throw new ArgumentException("api_base must be an http or https URL.");
         }
 
-        var mode = WebValue.String(config, "auth");
         var variable = KeyEnv(config, providerName);
-        var key = mode == "none" ? "no-key" : variable.Length == 0 ? string.Empty : get(variable) ?? string.Empty;
-        if (key.Length == 0 && variable.Length > 0
-            && AuthFile.FileApiKeys(home)[variable] is JsonValue saved && saved.TryGetValue<string>(out var text))
+        string key;
+        if (mode == "none" || mode == "google" || providerName == "copilot")
         {
-            key = text;
+            key = "no-key";
+        }
+        else
+        {
+            key = variable.Length == 0 ? string.Empty : get(variable) ?? string.Empty;
+            if (key.Length == 0 && variable.Length > 0
+                && AuthFile.FileApiKeys(home)[variable] is JsonValue saved && saved.TryGetValue<string>(out var text))
+            {
+                key = text;
+            }
         }
 
         if (key.Length == 0)
@@ -599,4 +697,7 @@ internal static class WebValue
 
     public static string String(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : string.Empty;
+
+    public static bool Bool(JsonNode? node, string key) =>
+        node is JsonObject obj && obj[key] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
 }

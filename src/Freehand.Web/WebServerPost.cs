@@ -121,7 +121,12 @@ public sealed partial class WebServer
 
             if (service == "copilot")
             {
-                hub.SignInCopilot();
+                return WebJson.Obj(("signin", hub.SignInCopilot(WebJson.IsTrue(data, "allow_plaintext"))));
+            }
+
+            if (service is "google" or "vertex" or "vertex-claude")
+            {
+                return WebJson.Obj(("signin", hub.SignInGoogle()));
             }
 
             hub.SaveKey(service, WebJson.GetString(data, "key"), WebJson.IsTrue(data, "default"));

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Freehand.Auth;
 
 namespace Freehand.Web;
 
@@ -201,7 +202,17 @@ public sealed partial class WebHub
         var env = Connections.KeyEnv(cfg);
         if (provider == "copilot")
         {
-            return "Not signed in with GitHub Copilot. Run `freehand login copilot`.";
+            if (!Copilot.Available)
+            {
+                return Copilot.InstallMessage;
+            }
+
+            return Copilot.Ready(new AuthStore(this.Home)) ? null : Copilot.LoginRequiredMessage;
+        }
+
+        if (mode == "google")
+        {
+            return new GoogleAuth().Problem();
         }
 
         if (mode == "none" || provider == "openai-chat")
@@ -295,8 +306,11 @@ public sealed partial class WebHub
                 ("source", signedIn ? "sign-in" : ""),
                 ("detail", signedIn ? SessionStore.LoginDetail(this.Home) : ""), ("primary", true)),
             WebJson.Obj(
-                ("id", "copilot"), ("name", "GitHub Copilot"), ("label", "GitHub Copilot"), ("present", false),
-                ("source", ""), ("detail", ""), ("provider", "copilot"), ("primary", true)),
+                ("id", "copilot"), ("name", "GitHub Copilot"), ("label", "GitHub Copilot"),
+                ("present", Copilot.Ready(new AuthStore(this.Home))),
+                ("source", Copilot.Ready(new AuthStore(this.Home)) ? "sign-in" : ""),
+                ("detail", Copilot.CachedStatus(new AuthStore(this.Home)).Login),
+                ("provider", "copilot"), ("primary", true)),
         };
         var saved = SessionStore.ApiKeys(this.Home);
         foreach (var (id, label, provider, env) in KeyServices)
@@ -308,6 +322,15 @@ public sealed partial class WebHub
                 ("id", id), ("label", label + " API key"), ("name", label), ("present", source.Length > 0),
                 ("source", source), ("detail", env), ("provider", provider),
                 ("primary", id is "openai" or "anthropic")));
+        }
+
+        var google = new GoogleAuth().Problem() is null;
+        foreach (var service in WebHub.GoogleServices)
+        {
+            rows.Add(WebJson.Obj(
+                ("id", service.Id), ("label", service.Label), ("name", service.Label), ("present", google),
+                ("source", google ? "sign-in" : ""), ("detail", "Google Cloud sign-in"),
+                ("provider", service.Provider), ("primary", false)));
         }
 
         return rows;
@@ -328,11 +351,6 @@ public sealed partial class WebHub
         }
 
         var own = Connections.ProviderBase(provider);
-        if (own.Length == 0)
-        {
-            return null;
-        }
-
         var baseUrl = WebJson.GetString(s, "api_base", own).TrimEnd('/');
         if (provider == "openai-responses" && baseUrl == own)
         {
@@ -541,7 +559,16 @@ public sealed partial class WebHub
 
         if (service == "copilot")
         {
-            throw new WebException(400, "GitHub Copilot sign-in is not available in Freehand.NET.");
+            try
+            {
+                Copilot.Invoke(new AuthStore(this.Home), "logout");
+            }
+            catch (CopilotException ex)
+            {
+                throw new WebException(400, ex.Message);
+            }
+
+            return;
         }
 
         throw new WebException(400, "There is no such credential.");

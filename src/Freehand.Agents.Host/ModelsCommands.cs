@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Freehand.Auth;
 using Freehand.Catalog;
 using Freehand.Core;
 using Microsoft.Extensions.AI;
@@ -91,12 +92,22 @@ public static class ModelsCommands
 
         var name = provider ?? (settings.Provider.Length > 0 ? settings.Provider : settings.Providers.Keys.FirstOrDefault() ?? string.Empty);
         var connection = settings.Providers.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+        if (connection is null && string.Equals(provider, "copilot", StringComparison.OrdinalIgnoreCase))
+        {
+            return ListCopilotModels(context);
+        }
+
         if (connection is null)
         {
             context.Error.WriteLine(
                 $"freehand-agents: неизвестное подключение «{name}» (Freehand:Providers). "
                 + $"Есть: {string.Join(", ", settings.Providers.Keys.Order(StringComparer.OrdinalIgnoreCase))}");
             return 1;
+        }
+
+        if (string.Equals(connection.Type, "Copilot", StringComparison.OrdinalIgnoreCase))
+        {
+            return ListCopilotModels(context);
         }
 
         foreach (var model in connection.Models)
@@ -112,6 +123,29 @@ public static class ModelsCommands
         }
 
         return 0;
+    }
+
+    private static int ListCopilotModels(CommandContext context)
+    {
+        try
+        {
+            var result = Copilot.Invoke(
+                new AuthStore(context.Home), "models", env: context.Env, cancellationToken: context.Cancellation);
+            foreach (var node in result["models"] as JsonArray ?? new JsonArray())
+            {
+                if (node is JsonObject model)
+                {
+                    context.Out.WriteLine(WebValue.String(model, "slug"));
+                }
+            }
+
+            return 0;
+        }
+        catch (CopilotException ex)
+        {
+            context.Error.WriteLine($"Could not list Copilot models: {ex.Message}");
+            return 1;
+        }
     }
 
     /// <summary>Команда <c>check</c>: живая проверка подключения крошечным прогоном агента.</summary>
@@ -151,7 +185,17 @@ public static class ModelsCommands
         ModelSelection selection;
         try
         {
-            if (service is not null && LoginCommands.Services.TryGetValue(service, out var preset))
+            if (service == "copilot")
+            {
+                var modelId = model ?? "auto";
+                var capabilities = ModelMetadata.Lookup(modelId);
+                selection = new ModelSelection(
+                    "GitHub Copilot",
+                    new CopilotChatClientProvider(new AuthStore(context.Home), context.Env),
+                    new ChatProviderSettings("no-key", modelId, null),
+                    capabilities.ContextWindow, capabilities.MaxOutputTokens, ModelListed: true);
+            }
+            else if (service is not null && LoginCommands.Services.TryGetValue(service, out var preset))
             {
                 var name = provider ?? preset.Provider;
                 var variable = keyEnv ?? preset.ApiKeyEnv ?? string.Empty;

@@ -35,6 +35,15 @@ Freehand — локальный инструмент, который дейст�
   урезанным окружением или в контейнере.
 - **`/undo` — удобство, не резервная копия** (и только в TUI `freehand-agents`/`--plain`): не покрывает
   `.gitignore`, файлы больше 1 МБ, зависимости и кэши, всё вне рабочего каталога и сетевые изменения.
+- **Вход Copilot и Google Cloud.** GitHub Copilot не копирует токены в `auth.json`: официальный Copilot CLI
+  запускается с `COPILOT_DISABLE_KEYTAR=1` и `COPILOT_HOME=<FREEHAND_HOME>/copilot-sdk`, поэтому вход (после
+  явного согласия) лежит файлом в этом каталоге; `copilot-status.json` хранит только имя входа и флаг. Мост
+  удаляет из окружения процесса `COPILOT_PROVIDER*`, `GITHUB_COPILOT_API_TOKEN`, `COPILOT_API_URL` и не
+  печатает stderr runtime и тексты ошибок сервиса. Google Cloud использует ADC-файл gcloud или
+  `GOOGLE_APPLICATION_CREDENTIALS` (сервисный аккаунт/`authorized_user`); встроенный OAuth loopback с PKCE
+  пишет `authorized_user` в файл gcloud с правами `0600` на Unix (на Windows — права профиля), access token
+  живёт только в памяти, а обновление идёт по refresh token/JWT/метаданным GCE. Ключи API и эти входы не
+  попадают в журналы и трассы моделей.
 - **Локальные файлы.** Сессии в `~/.freehand/sessions/` — открытый текст со всем, что видела модель, включая
   секреты из вывода команд. Каталог конкретной сессии и `~/.freehand/logs` на Unix создаются с режимом 0700
   (`Agent`, `Program.cs` Host); сам корень `~/.freehand`, `auth.json` с ключами и `config.json` пишутся с

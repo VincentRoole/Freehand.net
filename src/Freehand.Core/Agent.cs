@@ -399,6 +399,7 @@ public sealed class Agent
     private DateTimeOffset startedAt;
     private int modelCalls;
     private int? contextWindow;
+    private int? configuredContextWindow;
     private ModelPricing? pricing;
     private List<ChatMessage> messages = [];
     private string savedHash = string.Empty;
@@ -559,6 +560,7 @@ public sealed class Agent
         this.statusLine = effective.StatusLine;
         this.keepReasoningItems = effective.KeepReasoningItems;
         this.contextWindow = effective.ContextWindow;
+        this.configuredContextWindow = effective.ContextWindow;
         this.pricing = effective.Pricing ?? ModelPricingTable.Lookup(effective.Model ?? effective.ChatOptions?.ModelId);
         this.progressEnabled = effective.ProgressUpdates ?? effective.Interactive;
         this.Shell = effective.Shell ?? Shell.Detect();
@@ -691,6 +693,7 @@ public sealed class Agent
         if (config.Contains("max_output_tokens"))
         {
             this.chatOptions.MaxOutputTokens = config.MaxOutputTokens;
+            additional["max_output_tokens"] = config.MaxOutputTokens;
         }
 
         if (config.Contains("parallel_tool_calls"))
@@ -817,6 +820,7 @@ public sealed class Agent
     {
         this.client = newClient;
         this.contextWindow = contextWindow;
+        this.configuredContextWindow = contextWindow;
         this.chatOptions.MaxOutputTokens = maxOutputTokens;
         this.pricing = pricing;
     }
@@ -1230,6 +1234,24 @@ public sealed class Agent
                 this.Save();                     // принятая версия контекста становится last_good
 
                 var callCost = this.AccountUsage(response.Usage);
+                if (response.AdditionalProperties is { } providerProperties)
+                {
+                    // Провайдер может сообщить фактическое окно и размер импортированного контекста (Copilot).
+                    if (providerProperties.TryGetValue("_provider_context_window", out var windowValue)
+                        && windowValue is int reportedWindow && reportedWindow > 0)
+                    {
+                        this.contextWindow = this.configuredContextWindow is int ceiling && ceiling > 0
+                            ? Math.Min(ceiling, reportedWindow)
+                            : reportedWindow;
+                    }
+
+                    if (providerProperties.TryGetValue("_provider_context_tokens", out var contextValue)
+                        && contextValue is int reportedContext && reportedContext > 0)
+                    {
+                        this.lastContextTokens = reportedContext;
+                    }
+                }
+
                 this.JournalModelCall(response, callCost);
                 if (this.options.Compaction.Enabled && response.Usage?.InputTokenCount is > 0)
                 {
