@@ -152,7 +152,7 @@ public sealed class SettingsTests : IDisposable
 
     [Theory]
     [InlineData("Provider", "gemini", "anthropic, broken, local-ai, openai")]
-    [InlineData("Provider", "broken", "OpenAI, Anthropic")]
+    [InlineData("Provider", "broken", "OpenAI, OpenAI Responses, Anthropic")]
     [InlineData("BaseUrl", "localhost:11434", "BaseUrl")]
     [InlineData("ResponseTokenLimit", "0", "больше нуля")]
     public void Resolve_InvalidSettings_ExplainsWhatIsWrong(string key, string value, string expected)

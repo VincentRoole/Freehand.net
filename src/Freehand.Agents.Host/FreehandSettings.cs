@@ -360,7 +360,7 @@ public sealed class FreehandSettings
 {
     /// <summary>Подключённые сборки провайдеров; их имена — допустимые значения <c>Type</c>.</summary>
     public static IReadOnlyList<IChatClientProvider> Types { get; } =
-        [new OpenAIChatClientProvider(), new AnthropicChatClientProvider()];
+        [new OpenAIChatClientProvider(), new OpenAIResponsesChatClientProvider(), new AnthropicChatClientProvider()];
 
     /// <summary>Имя выбранного подключения без учёта регистра.</summary>
     public string Provider { get; set; } = string.Empty;
@@ -557,12 +557,12 @@ public sealed class FreehandSettings
 
         return effort.Trim().ToLowerInvariant() switch
         {
-            "off" or "none" or "false" or "0" => null,
+            "off" or "none" or "false" or "0" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.None, Output = ReasoningOutput.Full },
             "low" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.Low, Output = ReasoningOutput.Full },
             "on" or "true" or "medium" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.Medium, Output = ReasoningOutput.Full },
             "high" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.High, Output = ReasoningOutput.Full },
-            "extrahigh" or "max" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.ExtraHigh, Output = ReasoningOutput.Full },
-            _ => throw new ArgumentException($"неверный уровень рассуждений «{effort}»: допустимы off, low, medium, high, extrahigh"),
+            "extrahigh" or "xhigh" or "max" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.ExtraHigh, Output = ReasoningOutput.Full },
+            _ => throw new ArgumentException($"неверный уровень рассуждений «{effort}»: допустимы off, low, medium, high, extrahigh, xhigh, max"),
         };
     }
 
