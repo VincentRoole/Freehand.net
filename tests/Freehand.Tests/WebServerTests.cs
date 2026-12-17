@@ -441,7 +441,11 @@ public sealed class WebServerTests
         Assert.Equal("fake-model-2", models["current"]?.GetValue<string>());
         Assert.Contains("fake-model-2", models["models"]!.AsArray().Select(m => m?.GetValue<string>()));
         var icons = await host.PostJsonAsync("/api/model-icons", new JsonObject { ["models"] = new JsonArray("claude-opus-4-8") });
-        Assert.Equal(string.Empty, icons.Value["icons"]?["claude-opus-4-8"]?.GetValue<string>());
+        Assert.Equal("claude-color", icons.Value["icons"]?["claude-opus-4-8"]?.GetValue<string>());
+        using var iconClient = host.Client();
+        var iconSvg = await iconClient.GetAsync("/api/model-icons/claude-color.svg");
+        Assert.Equal(HttpStatusCode.OK, iconSvg.StatusCode);
+        Assert.Equal("image/svg+xml", iconSvg.Content.Headers.ContentType?.MediaType);
         var meta = await host.GetJsonAsync("/api/workbench/model-metadata?session=" + id + "&model=gpt-6.1-sol");
         Assert.Equal(500000, meta["metadata"]?["context_window"]?.GetValue<int>());
 

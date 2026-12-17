@@ -1,19 +1,17 @@
-using System.Collections.Concurrent;
-using System.Globalization;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
+using Freehand.Catalog;
 using Microsoft.Extensions.AI;
 
 namespace Freehand.Web;
 
 /// <summary>Возможности моделей и уровни рассуждений из встроенного каталога и кэша models.json (аналог modelmetadata.py).</summary>
-public static partial class ModelData
+public static class ModelData
 {
     /// <summary>Порядок уровней рассуждений; none выключает размышления.</summary>
-    public static readonly string[] Levels = ["none", "low", "medium", "high", "xhigh", "max"];
+    public static readonly string[] Levels = [.. ModelMetadata.Levels];
 
     /// <summary>Уровни модели, о которой ничего не известно.</summary>
-    public static readonly string[] DefaultEfforts = ["low", "medium", "high", "xhigh", "max"];
+    public static readonly string[] DefaultEfforts = [.. ModelMetadata.DefaultEfforts];
 
     private static readonly Dictionary<string, int> ContextWindows = new(StringComparer.Ordinal)
     {
@@ -38,16 +36,6 @@ public static partial class ModelData
         ["grok-4.5"] = 500000, ["grok-4"] = 256000,
     };
 
-    private static readonly (string Host, string Service)[] HostProviders =
-    [
-        ("api.openai.com", "openai"), ("chatgpt.com", "openai"), ("api.anthropic.com", "anthropic"),
-        ("generativelanguage.googleapis.com", "google"), ("api.x.ai", "xai"), ("api.groq.com", "groq"),
-        ("api.mistral.ai", "mistral"), ("amazonaws.com", "amazon-bedrock"), ("openai.azure.com", "azure"),
-        ("services.ai.azure.com", "azure-cognitive-services"), ("apiplatform.googleapis.com", "google-vertex"),
-    ];
-
-    private static readonly ConcurrentDictionary<string, (DateTime Written, JsonObject Data)> MetadataCache = new();
-
     /// <summary>Имя модели без префикса шлюза, версии после @ и суффикса :free.</summary>
     public static string BaseModel(string? model)
     {
@@ -57,136 +45,19 @@ public static partial class ModelData
     }
 
     /// <summary>Только публичные, правильно оформленные поля возможностей модели.</summary>
-    public static JsonObject Clean(JsonObject? value)
-    {
-        var result = new JsonObject();
-        if (value is null)
-        {
-            return result;
-        }
+    public static JsonObject Clean(JsonObject? value) => ModelMetadata.Clean(value).ToJsonObject();
 
-        foreach (var key in new[] { "context_window", "max_output_tokens" })
-        {
-            if (value.TryGetPropertyValue(key, out var node) && node is JsonValue number
-                && number.TryGetValue<int>(out var limit) && limit > 0 && limit <= 100_000_000)
-            {
-                result[key] = limit;
-            }
-        }
-
-        if (value.TryGetPropertyValue("input_modalities", out var modalitiesNode) && modalitiesNode is JsonArray modalities
-            && modalities.Count > 0 && modalities.All(m => m is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0))
-        {
-            result["input_modalities"] = WebJson.Array(
-                modalities.Select(m => (object?)(m?.GetValue<string>() ?? string.Empty)).Distinct().Order());
-        }
-
-        if (value.TryGetPropertyValue("reasoning", out var reasoning) && reasoning is JsonValue rv
-            && rv.TryGetValue<bool>(out var flag))
-        {
-            result["reasoning"] = flag;
-        }
-
-        return result;
-    }
-
-    /// <summary>Встроенный каталог (model-metadata.json) читается один раз по времени изменения файла.</summary>
-    public static JsonObject Bundled(string? metadataPath)
-    {
-        if (string.IsNullOrEmpty(metadataPath) || !File.Exists(metadataPath))
-        {
-            return new JsonObject();
-        }
-
-        var written = File.GetLastWriteTimeUtc(metadataPath);
-        return MetadataCache.GetOrAdd(metadataPath, path =>
-        {
-            var data = WebJson.ReadObject(path) ?? new JsonObject();
-            return (written, data);
-        }).Data;
-    }
-
-    /// <summary>Уровни рассуждений сервиса по адресу API; пустой словарь, если каталог не загружен.</summary>
-    public static JsonObject EffortsTable(string? metadataPath, string? home)
-    {
-        var result = new JsonObject();
-        var bundled = Bundled(metadataPath);
-        if (bundled["efforts"] is JsonObject table)
-        {
-            foreach (var (service, models) in table)
-            {
-                if (models is JsonObject map)
-                {
-                    result[service] = map.DeepClone();
-                }
-            }
-        }
-
-        if (!string.IsNullOrEmpty(home))
-        {
-            var cache = WebJson.ReadObject(Path.Combine(home, "models.json"));
-            if (cache?["efforts"] is JsonObject cached)
-            {
-                foreach (var (service, models) in cached)
-                {
-                    if (models is JsonObject map)
-                    {
-                        result[service] = map.DeepClone();
-                    }
-                }
-            }
-        }
-
-        return result;
-    }
-
-    /// <summary>Уровни, которые сервис по адресу API публикует для модели: [] — нельзя задать, null — неизвестно.</summary>
-    public static List<string>? PublishedEfforts(JsonObject table, string? apiBase, string model)
-    {
-        if (!Uri.TryCreate(apiBase ?? string.Empty, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(model))
-        {
-            return null;
-        }
-
-        var host = uri.Host.ToLowerInvariant();
-        var services = new List<string>();
-        foreach (var (suffix, service) in HostProviders)
-        {
-            if (host == suffix || host.EndsWith("." + suffix, StringComparison.Ordinal))
-            {
-                services.Add(service);
-            }
-        }
-
-        services.Add(host);
-        var plain = model.Split('@', 2)[0];
-        var names = new[] { model, plain, plain.Split('/')[^1], plain + "@default" }.Distinct().ToArray();
-        foreach (var serviceName in services)
-        {
-            if (table[serviceName] is not JsonObject models)
-            {
-                continue;
-            }
-
-            foreach (var name in names)
-            {
-                if (models.TryGetPropertyValue(name, out var levels) && levels is JsonValue lv
-                    && lv.TryGetValue<string>(out var text))
-                {
-                    return text.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>Уровни рассуждений для модели в этом конфиге: опубликованные или уровни по умолчанию.</summary>
-    public static List<string> Efforts(JsonObject config, string? model, string? metadataPath, string? home)
+    /// <summary>Уровни рассуждений для модели в этом конфиге: кэш models.json, встроенный каталог, затем уровни по умолчанию.</summary>
+    public static List<string> Efforts(JsonObject config, string? model, string? home)
     {
         var name = model ?? WebJson.GetString(config, "model");
-        var table = EffortsTable(metadataPath, home);
-        var found = PublishedEfforts(table, WebJson.GetString(config, "api_base"), name);
+        var cache = string.IsNullOrEmpty(home) ? null : WebJson.ReadObject(Path.Combine(home, "models.json"));
+        List<Dictionary<string, Dictionary<string, string>>> tables =
+        [
+            ModelMetadata.CleanEfforts(cache?["efforts"]),
+            ModelMetadata.BundledEfforts(),
+        ];
+        var found = ModelMetadata.Efforts(tables, WebJson.GetString(config, "api_base"), name);
         if (found is null)
         {
             return [.. DefaultEfforts];
@@ -219,8 +90,8 @@ public static partial class ModelData
             .ThenByDescending(e => Array.IndexOf(Levels, e)).First();
     }
 
-    /// <summary>Окно контекста модели: кэш models.json, затем встроенный каталог, затем таблица известных окон.</summary>
-    public static int? ContextWindow(string? model, string? metadataPath = null, string? home = null)
+    /// <summary>Окно контекста модели: кэш models.json, известные окна, затем встроенный каталог.</summary>
+    public static int? ContextWindow(string? model, string? home = null)
     {
         if (string.IsNullOrEmpty(model))
         {
@@ -232,75 +103,61 @@ public static partial class ModelData
             var cache = WebJson.ReadObject(Path.Combine(home, "models.json"));
             if (cache?["models"] is JsonObject cached && cached[model] is JsonObject entry)
             {
-                var cleaned = Clean(entry);
-                if (cleaned["context_window"] is JsonValue cw && cw.TryGetValue<int>(out var fromCache))
+                var fromCache = ModelMetadata.Clean(entry).ContextWindow;
+                if (fromCache is not null)
                 {
                     return fromCache;
                 }
             }
         }
 
-        var known = Bundled(metadataPath)?["models"] as JsonObject;
-        var bare = BaseModel(model);
-        foreach (var name in new[] { model, bare })
+        var bm = BaseModel(model);
+        if (ContextWindows.TryGetValue(model, out var known))
         {
-            if (known?[name] is JsonObject entry)
-            {
-                var cleaned = Clean(entry);
-                if (cleaned["context_window"] is JsonValue cw && cw.TryGetValue<int>(out var fromCatalog))
-                {
-                    return fromCatalog;
-                }
-            }
-
-            if (ContextWindows.TryGetValue(name, out var table))
-            {
-                return table;
-            }
-
-            if (ContextWindows.TryGetValue(name.ToLowerInvariant(), out var lower))
-            {
-                return lower;
-            }
+            return known;
         }
 
-        return null;
+        if (ContextWindows.TryGetValue(bm, out known))
+        {
+            return known;
+        }
+
+        if (ContextWindows.TryGetValue(bm.ToLowerInvariant(), out known))
+        {
+            return known;
+        }
+
+        return ModelMetadata.Lookup(model).ContextWindow ?? ModelMetadata.Lookup(bm).ContextWindow;
     }
 
     /// <summary>Возможности модели для панели соединения: встроенный каталог плюс кэш models.json.</summary>
-    public static JsonObject Metadata(string model, string? metadataPath, string? home)
+    public static JsonObject Metadata(string model, string? home)
     {
-        var result = new JsonObject();
-        var known = Bundled(metadataPath)?["models"] as JsonObject;
-        foreach (var name in new[] { model, BaseModel(model) })
+        var lookup = ModelMetadata.Lookup(model);
+        if (lookup.IsEmpty)
         {
-            if (known?[name] is JsonObject entry)
-            {
-                foreach (var (key, value) in Clean(entry))
-                {
-                    result[key] = value?.DeepClone();
-                }
-            }
+            lookup = ModelMetadata.Lookup(BaseModel(model));
         }
 
+        var result = lookup.ToJsonObject();
         if (!string.IsNullOrEmpty(home))
         {
             var cache = WebJson.ReadObject(Path.Combine(home, "models.json"));
             if (cache?["models"] is JsonObject cached && cached[model] is JsonObject entry)
             {
-                foreach (var (key, value) in Clean(entry))
+                foreach (var (key, value) in ModelMetadata.Clean(entry).ToJsonObject())
                 {
                     result[key] = value?.DeepClone();
                 }
             }
         }
 
-        if (ContextWindow(model, metadataPath, home) is { } window)
+        if (ContextWindow(model, home) is { } window)
         {
             result["context_window"] = window;
         }
 
-        return result;
+        return ModelMetadata.Clean(result).ToJsonObject();
     }
 
     /// <summary>Уровень рассуждений ядра по строке настроек; неизвестная строка — high.</summary>
@@ -324,208 +181,4 @@ public static partial class ModelData
         ReasoningEffort.ExtraHigh => "xhigh",
         _ => "high",
     };
-}
-
-/// <summary>Значки марок моделей из model-icons.json (аналог modelicons.py); без файла значка нет.</summary>
-public static partial class ModelIcons
-{
-    private static readonly ConcurrentDictionary<string, (DateTime Written, JsonObject Data)> IconsCache = new();
-
-    private static readonly Regex SlugPattern = new("^[a-z0-9][a-z0-9-]{0,60}$", RegexOptions.Compiled);
-
-    private static readonly Regex Dated = new(@"-(\d{8}|\d{4}-\d{2}-\d{2}|\d{4}|latest|preview|free|thinking|exp)$", RegexOptions.Compiled);
-
-    /// <summary>Нормализация имени: нижний регистр, слова через дефис.</summary>
-    public static string Norm(string name) =>
-        string.Join('-', Regex.Split(name.ToLowerInvariant(), "[^a-z0-9]+").Where(w => w.Length > 0));
-
-    /// <summary>Собственное имя модели без даты, latest и :free.</summary>
-    public static string Base(string name)
-    {
-        var head = name.Split('/')[^1].Split(':')[0].TrimStart('~');
-        var result = Norm(head);
-        while (Dated.IsMatch(result))
-        {
-            result = Dated.Replace(result, string.Empty);
-        }
-
-        return result;
-    }
-
-    /// <summary>Индекс значков из файла; при отсутствии файла — пустой объект.</summary>
-    public static JsonObject Load(string? iconsPath)
-    {
-        if (string.IsNullOrEmpty(iconsPath) || !File.Exists(iconsPath))
-        {
-            return new JsonObject();
-        }
-
-        var written = File.GetLastWriteTimeUtc(iconsPath);
-        return IconsCache.GetOrAdd(iconsPath, path => (written, WebJson.ReadObject(path) ?? new JsonObject())).Data;
-    }
-
-    private static string Brand(string word, HashSet<string> icons, bool loose)
-    {
-        var normalized = Norm(word);
-        var tries = new List<string> { normalized };
-        tries.Add(Regex.Replace(normalized, @"\d+$", string.Empty));
-        tries.Add(normalized.Replace("-", string.Empty));
-        tries.Add(normalized.Split('-')[0]);
-        tries.AddRange(tries.Where(t => t.EndsWith("ai", StringComparison.Ordinal) && t.Length > 4)
-            .Select(t => t[..^2]).ToList());
-        foreach (var candidate in tries.Where(t => t.Length > 0).Distinct())
-        {
-            if (icons.Contains(candidate + "-color"))
-            {
-                return candidate + "-color";
-            }
-
-            if (icons.Contains(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        if (loose && normalized.Length >= 4)
-        {
-            var flat = normalized.Replace("-", string.Empty);
-            var sorted = icons.OrderBy(i => i, StringComparer.Ordinal).ToList();
-            return sorted.FirstOrDefault(i => i.StartsWith(flat, StringComparison.Ordinal) && i.EndsWith("-color", StringComparison.Ordinal))
-                ?? sorted.FirstOrDefault(i => i.StartsWith(flat, StringComparison.Ordinal)) ?? string.Empty;
-        }
-
-        return string.Empty;
-    }
-
-    /// <summary>Имя значка для названия модели или пустая строка, если источники её не знают.</summary>
-    public static string IconFor(string model, JsonObject data)
-    {
-        if (model.Length == 0 || data["icons"] is not JsonArray iconNodes)
-        {
-            return string.Empty;
-        }
-
-        var icons = iconNodes.Select(n => n?.GetValue<string>() ?? string.Empty).Where(s => s.Length > 0).ToHashSet();
-        if (icons.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var models = data["models"] as JsonObject ?? new JsonObject();
-        var families = data["families"] as JsonObject ?? new JsonObject();
-        var familyOf = data["family_of"] as JsonObject ?? new JsonObject();
-        var parts = model.Split('/');
-        var hints = parts[..^1].Select(Norm).ToList();
-        var words = Base(model).Split('-');
-        var foundAt = -1;
-        var maker = string.Empty;
-        var family = string.Empty;
-        for (var i = 0; i < words.Length; i++)
-        {
-            var name = string.Join('-', words[i..]);
-            if (models.ContainsKey(name))
-            {
-                foundAt = i;
-                maker = WebJson.GetString(models, name);
-                family = WebJson.GetString(familyOf, name);
-                break;
-            }
-
-            for (var j = Math.Min(words.Length, i + 3); j > i; j--)
-            {
-                var candidate = string.Join('-', words[i..j]);
-                if (families.ContainsKey(candidate))
-                {
-                    foundAt = i;
-                    family = candidate;
-                    maker = WebJson.GetString(families, candidate);
-                    break;
-                }
-            }
-
-            if (foundAt >= 0)
-            {
-                break;
-            }
-        }
-
-        var heads = (data["heads"] as JsonArray)?.Select(h => h?.GetValue<string>() ?? string.Empty)
-            .Where(h => h.Length > 0).ToHashSet() ?? [];
-        var named = words.Where(w => heads.Contains(Regex.Replace(w, @"\d+$", string.Empty))).ToList();
-        if (foundAt < 0)
-        {
-            foreach (var word in named.Concat(words))
-            {
-                if (!Regex.IsMatch(word, "[a-z]{3}"))
-                {
-                    continue;
-                }
-
-                var got = Brand(word, icons, loose: false);
-                if (got.Length > 0)
-                {
-                    return got;
-                }
-            }
-
-            foreach (var hint in hints)
-            {
-                var got = Brand(hint, icons, loose: false);
-                if (got.Length > 0)
-                {
-                    return got;
-                }
-            }
-
-            return string.Empty;
-        }
-
-        var tries = new List<(string Word, bool Loose)> { (words[foundAt], false) };
-        tries.AddRange(named.Select(w => (w, false)));
-        tries.Add((family.Split('-')[0], false));
-        tries.Add((WebJson.GetString(families, family), true));
-        tries.Add((maker, true));
-        tries.AddRange(hints.Select(h => (h, true)));
-        foreach (var (word, loose) in tries)
-        {
-            if (word.Length == 0 || !Regex.IsMatch(word, "[a-z]{2}"))
-            {
-                continue;
-            }
-
-            var got = Brand(word, icons, loose);
-            if (got.Length > 0)
-            {
-                return got;
-            }
-        }
-
-        return string.Empty;
-    }
-
-    /// <summary>Значки для списка имён одним объектом имя — значок.</summary>
-    public static JsonObject IconsFor(IEnumerable<string> names, JsonObject data)
-    {
-        var result = new JsonObject();
-        foreach (var name in names)
-        {
-            result[name] = IconFor(name, data);
-        }
-
-        return result;
-    }
-
-    /// <summary>SVG значка из встроенного набора или <see langword="null"/>.</summary>
-    public static byte[]? Svg(string slug, JsonObject data)
-    {
-        if (!SlugPattern.IsMatch(slug) || data["svg"] is not JsonObject svg)
-        {
-            return null;
-        }
-
-        return svg.TryGetPropertyValue(slug, out var node) && node is JsonValue value
-            && value.TryGetValue<string>(out var body)
-            ? System.Text.Encoding.UTF8.GetBytes(body)
-            : null;
-    }
 }

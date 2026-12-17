@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Freehand.Core;
+using SnapshotError = Freehand.Workbench.SnapshotException;
 
 namespace Freehand.Web;
 
@@ -92,15 +93,11 @@ public sealed partial class SessionController
                 ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn),
                 ("kind", "user"), ("text", journalText), ("queued", false), ("images", images.Count)));
 
-            var records = SessionStore.ReadMessages(this.Dir);
-            records.Add(WebJson.Obj(
-                ("items", this.agent.Messages.Count), ("commit", null),
-                ("text", original.Length > 4000 ? original[..4000] : original), ("time", WebJson.Now())));
-            SessionStore.SaveMessages(this.Dir, records);
         }
 
+        this.InvalidateSuggestion();
         this.Emit(WebJson.Obj(("type", "user"), ("text", original), ("images", images.Count), ("n", askedCount)));
-        var started = Task.Run(() => this.WorkAsync(modelMessage, images, token));
+        var started = Task.Run(() => this.WorkAsync(modelMessage, original, images, token));
         lock (this.gate)
         {
             this.worker = started;
@@ -109,15 +106,51 @@ public sealed partial class SessionController
         return "started";
     }
 
-    private async Task WorkAsync(string message, List<(string Name, byte[] Data)> images, CancellationToken token)
+    private async Task WorkAsync(
+        string message, string askedText, List<(string Name, byte[] Data)> images, CancellationToken token)
     {
         try
         {
             var text = message;
+            var original = askedText;
             var currentImages = images;
             while (text.Length > 0)
             {
-                if (!await this.TurnAsync(text, currentImages, token))
+                string? commit = null;
+                var label = original.Trim();
+                var newline = label.IndexOf('\n');
+                if (newline >= 0)
+                {
+                    label = label[..newline];
+                }
+
+                if (label.Length > 80)
+                {
+                    label = label[..80];
+                }
+
+                if (this.snapshots.Disabled is null)
+                {
+                    try
+                    {
+                        commit = this.snapshots.Checkpoint(label);
+                    }
+                    catch (SnapshotError)
+                    {
+                        commit = null;
+                    }
+                }
+
+                lock (this.gate)
+                {
+                    var records = SessionStore.ReadMessages(this.Dir);
+                    records.Add(WebJson.Obj(
+                        ("items", this.TranscriptCount()), ("commit", commit),
+                        ("text", original.Length > 4000 ? original[..4000] : original), ("time", WebJson.Now())));
+                    SessionStore.SaveMessages(this.Dir, records);
+                }
+
+                if (!await this.TurnAsync(text, currentImages, token, commit))
                 {
                     break;
                 }
@@ -157,16 +190,12 @@ public sealed partial class SessionController
                 SessionJournal.Append(this.Dir, WebJson.Obj(
                     ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn), ("kind", "user"),
                     ("text", next.Text), ("queued", false), ("images", next.Images.Count)));
-                var records = SessionStore.ReadMessages(this.Dir);
-                records.Add(WebJson.Obj(
-                    ("items", this.agent.Messages.Count), ("commit", null),
-                    ("text", next.Text.Length > 4000 ? next.Text[..4000] : next.Text), ("time", WebJson.Now())));
-                SessionStore.SaveMessages(this.Dir, records);
                 this.Emit(WebJson.Obj(
                     ("type", "user"), ("text", next.Text), ("images", next.Images.Count),
                     ("queue_id", next.Id), ("pictures", next.Images.Select(i => i.Picture).ToList()),
                     ("pics", new List<string>()), ("n", this.AskedCount())));
                 text = next.Text;
+                original = next.Text;
                 currentImages = loaded;
             }
         }
@@ -214,7 +243,7 @@ public sealed partial class SessionController
         }
     }
 
-    private async Task<bool> TurnAsync(string text, List<(string Name, byte[] Data)> images, CancellationToken token)
+    private async Task<bool> TurnAsync(string text, List<(string Name, byte[] Data)> images, CancellationToken token, string? commit)
     {
         var started = WebJson.Now();
         this.turnTools = 0;
@@ -227,6 +256,7 @@ public sealed partial class SessionController
         try
         {
             await this.agent.RunAsync(text, token);
+            this.ReportChanges(commit);
             SessionJournal.Append(this.Dir, WebJson.Obj(
                 ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn),
                 ("kind", "turn_end"), ("status", "replied"), ("summary", "")));
@@ -238,6 +268,7 @@ public sealed partial class SessionController
         }
         catch (OperationCanceledException)
         {
+            this.ReportChanges(commit);
             SessionJournal.Append(this.Dir, WebJson.Obj(
                 ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn), ("kind", "interrupt")));
             SessionJournal.Append(this.Dir, WebJson.Obj(
@@ -276,12 +307,48 @@ public sealed partial class SessionController
         }
         catch (Exception ex)
         {
+            this.ReportChanges(commit);
             SessionJournal.Append(this.Dir, WebJson.Obj(
                 ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn),
                 ("kind", "turn_end"), ("status", "error"), ("summary", ex.Message)));
             this.SaveUsage("idle");
             this.Emit(WebJson.Obj(("type", "turn_end"), ("status", "error"), ("summary", ex.Message)));
             return false;
+        }
+    }
+
+    private void ReportChanges(string? commit)
+    {
+        if (commit is null || this.snapshots.Disabled is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            var found = this.snapshots.Diff(commit, maxChars: 0);
+            this.snapshots.Finish(commit, found.To);
+            if (found.Files.Count == 0)
+            {
+                return;
+            }
+
+            var files = new JsonArray();
+            foreach (var file in found.Files.Take(200))
+            {
+                files.Add(WebJson.Obj(
+                    ("path", file.Path), ("status", file.Status), ("binary", file.Binary),
+                    ("added", file.Added), ("deleted", file.Deleted)));
+            }
+
+            SessionJournal.Append(this.Dir, WebJson.Obj(
+                ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn), ("kind", "changes"),
+                ("files", files), ("commit", commit), ("to", found.To)));
+            this.Emit(WebJson.Obj(
+                ("type", "changes"), ("files", (JsonArray)files.DeepClone()), ("commit", commit), ("to", found.To)));
+        }
+        catch (SnapshotError)
+        {
         }
     }
 

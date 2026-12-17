@@ -70,7 +70,7 @@ public sealed partial class WebServer
         {
             await ReplyJson(ctx, WebJson.Obj(
                 ("build", hub.Build), ("version", hub.Version),
-                ("busy", hub.Controllers.Any(c => c.Busy)), ("pid", Environment.ProcessId)));
+                ("busy", hub.Controllers.Any(c => c.Busy) || hub.Workbench.TerminalsRunning()), ("pid", Environment.ProcessId)));
         }
         else if (parts is ["api", "state"])
         {
@@ -85,24 +85,10 @@ public sealed partial class WebServer
         {
             var location = hub.Location(query);
             var cid = query.GetValueOrDefault("connection", string.Empty);
-            JsonObject cfg;
-            if (cid.Length > 0)
-            {
-                var settings = SessionStore.LoadSettings(hub.Home);
-                cfg = settings["connections"] is JsonObject profiles && profiles[cid] is JsonObject profile
-                    ? (profile["config"] is JsonObject pc ? (JsonObject)pc.DeepClone() : WebHub.ConfigFromSettings(settings))
-                    : WebHub.ConfigFromSettings(settings);
-                if (cfg["models"] is null && settings["connections"] is JsonObject ps && ps[cid] is JsonObject pp)
-                {
-                    cfg["models"] = pp["models"]?.DeepClone();
-                }
-            }
-            else
-            {
-                cfg = SessionStore.NewConfig(hub.Home, location ?? hub.Cwd, project: true, hub.MetadataPath);
-            }
-
-            await ReplyJson(ctx, hub.ModelsReply(cfg));
+            var cfg = cid.Length > 0
+                ? Connections.PickerConfig(hub.Home, location ?? hub.Cwd, cid)
+                : SessionStore.NewConfig(hub.Home, location ?? hub.Cwd, project: true);
+            await ReplyJson(ctx, await hub.ModelsReplyAsync(cfg, ctx.RequestAborted));
         }
         else if (parts is ["api", "archived"])
         {
@@ -155,12 +141,13 @@ public sealed partial class WebServer
         else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "mcp" && parts[3] == "tools")
         {
             var servers = SessionStore.LoadSettings(hub.Home)["mcp_servers"] as JsonObject;
-            if (servers is null || !servers.ContainsKey(parts[2]))
+            if (servers is null || servers[parts[2]] is not JsonObject spec
+                || (WebJson.GetString(spec, "command").Length == 0 && WebJson.GetString(spec, "url").Length == 0))
             {
                 throw new WebException(404, "No such MCP server.");
             }
 
-            throw new WebException(502, $"{parts[2]}: MCP tool discovery is not available in Freehand.NET's web service.");
+            await ReplyJson(ctx, await McpTools.ListAsync(hub, parts[2], spec, ctx.RequestAborted));
         }
         else if (parts.Count == 3 && parts[0] == "api" && parts[1] == "sessions")
         {
@@ -215,7 +202,7 @@ public sealed partial class WebServer
                 }
             }
 
-            await ReplyJson(ctx, controller.Changes());
+            await ReplyJson(ctx, controller.Changes(query.GetValueOrDefault("commit"), query.GetValueOrDefault("to")));
         }
         else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "rewind-preview")
         {
@@ -274,7 +261,8 @@ public sealed partial class WebServer
         else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "models")
         {
             var controller = hub.Controller(parts[2]);
-            await ReplyJson(ctx, hub.ModelsReply(controller.Config));
+            var cfg = (JsonObject)controller.Config.DeepClone();
+            await ReplyJson(ctx, await hub.ModelsReplyAsync(cfg, ctx.RequestAborted));
         }
         else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "events")
         {
@@ -305,7 +293,13 @@ public sealed partial class WebServer
 
         if (action == "file-preview")
         {
-            await ReplyJson(ctx, FilePreview(file));
+            var preview = FilePreview(file);
+            if (WebJson.GetString(preview, "kind") == "html")
+            {
+                preview["preview_url"] = this.hub.Previews.Url(file);
+            }
+
+            await ReplyJson(ctx, preview);
             return;
         }
 

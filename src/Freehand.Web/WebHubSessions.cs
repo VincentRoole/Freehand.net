@@ -19,7 +19,19 @@ public sealed partial class WebHub
             throw new ControlException("This waits until the model is done.");
         }
 
+        var owned = this.Workbench.TerminalsOwnedBy(sid).ToList();
+        if (owned.Any(t => t.Running))
+        {
+            throw new WebException(409, "Close this conversation's integrated terminals before deleting it.");
+        }
+
+        foreach (var terminal in owned)
+        {
+            this.Workbench.RemoveTerminal(terminal.Id);
+        }
+
         controller.Emit(WebJson.Obj(("type", "deleted")));
+        controller.CancelSuggestion();
         this.ForgetController(sid);
         SessionStore.MoveToTrash(this.Home, controller.Dir);
     }
@@ -49,11 +61,11 @@ public sealed partial class WebHub
             var baseBranch = WebJson.GetString(worktree, "base");
             var target = GitFlow.NewWorktree(this.Home, cwd, branch, baseBranch);
             dir = SessionStore.Create(this.Home, target, interactive: true, web: true,
-                worktree: WebJson.Obj(("project", cwd), ("branch", branch), ("base", baseBranch)), this.MetadataPath);
+                worktree: WebJson.Obj(("project", cwd), ("branch", branch), ("base", baseBranch)));
         }
         else
         {
-            dir = SessionStore.Create(this.Home, cwd, interactive: true, web: true, metadataPath: this.MetadataPath);
+            dir = SessionStore.Create(this.Home, cwd, interactive: true, web: true);
         }
 
         var hidden = (SessionStore.LoadSettings(this.Home)["web_projects"] as JsonObject)?["hidden"] as JsonArray;

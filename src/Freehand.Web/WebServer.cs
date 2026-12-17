@@ -106,12 +106,15 @@ public sealed partial class WebServer
     /// <summary>Останавливает сервер и закрывает рабочую панель.</summary>
     public async Task StopAsync()
     {
+        await this.hub.ShutdownAsync();
         if (this.app is not null)
         {
             await this.app.StopAsync();
             await this.app.DisposeAsync();
             this.app = null;
         }
+
+        this.hub.CloseResources();
     }
 
     /// <summary>Закрывает сервер синхронно (для finally в Program и тестах).</summary>
@@ -341,6 +344,7 @@ public sealed partial class WebServer
 
     private async Task HandleAsync(HttpContext ctx)
     {
+        this.hub.Touch();
         var path = ctx.Request.Path.Value ?? "/";
         var query = QueryOf(ctx);
         if (!this.OwnHost(ctx))
@@ -353,7 +357,7 @@ public sealed partial class WebServer
                                          && path.EndsWith(".svg", StringComparison.Ordinal))
         {
             var slug = path["/api/model-icons/".Length..^".svg".Length];
-            var body = ModelIcons.Svg(slug, ModelIcons.Load(this.hub.IconsPath));
+            var body = Freehand.Catalog.ModelIcons.Svg(slug);
             if (body is null)
             {
                 await ReplyText(ctx, 404, "No such icon.\n");

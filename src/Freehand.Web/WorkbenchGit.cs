@@ -115,7 +115,7 @@ public sealed partial class Workbench
                         "Use an HTTPS or user@host:repository Git URL.");
                     if (url.StartsWith("https://", StringComparison.Ordinal))
                     {
-                        ValidateEndpoint(url);
+                        Connections.ValidateEndpoint(url);
                     }
 
                     output = GitTools.Git(root, ["remote", "add", name, url]);

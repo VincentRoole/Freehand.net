@@ -166,7 +166,7 @@ public static class WebJson
     }
 
     /// <summary>Атомарная запись JSON: временный файл рядом и переименование поверх старого.</summary>
-    public static void WriteAtomic(string path, JsonNode? node)
+    public static void WriteAtomic(string path, JsonNode? node, UnixFileMode? mode = null)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(directory))
@@ -177,8 +177,27 @@ public static class WebJson
         var text = (node?.ToJsonString(Indented) ?? "null") + "\n";
         var temp = Path.Combine(
             directory ?? ".", $".{Path.GetFileName(path)}.{Environment.ProcessId}.{Guid.NewGuid().ToString("N")[..6]}.tmp");
-        File.WriteAllText(temp, text, new UTF8Encoding(false));
+        if (mode is not null && !OperatingSystem.IsWindows())
+        {
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = mode.Value,
+            };
+            using (var stream = new FileStream(temp, options))
+            {
+                stream.Write(new UTF8Encoding(false).GetBytes(text));
+            }
+        }
+        else
+        {
+            File.WriteAllText(temp, text, new UTF8Encoding(false));
+        }
+
         File.Move(temp, path, overwrite: true);
+        if (mode is not null && !OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode.Value);
+        }
     }
 
     /// <summary>Время в формате unix-секунд с долями, как в журнале оригинала (round(time.time(), 3)).</summary>

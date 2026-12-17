@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Freehand.Core;
 using Microsoft.Extensions.AI;
+using SnapshotError = Freehand.Workbench.SnapshotException;
+using SnapshotStore = Freehand.Workbench.Snapshots;
 
 namespace Freehand.Web;
 
@@ -11,8 +13,9 @@ public sealed partial class SessionController
 {
     private readonly WebHub hub;
     private readonly Lock gate = new();
-    private readonly Agent agent;
-    private readonly LazyChatClient lazyClient;
+    private readonly SnapshotStore snapshots;
+    private readonly SuggestionBox suggestions;
+    private Agent agent;
     private readonly JsonObject config;
     private readonly JsonObject meta;
     private readonly List<Channel<JsonObject>> listeners = [];
@@ -77,25 +80,33 @@ public sealed partial class SessionController
         }
 
         this.fresh = !File.Exists(Path.Combine(dir, "context.json"));
+        var workdir = WebJson.GetString(this.config, "workdir");
+        this.snapshots = new SnapshotStore(dir, workdir.Length > 0 ? workdir : this.Cwd, hub.Home);
+        this.suggestions = new SuggestionBox(Path.Combine(dir, ".state", "suggestion.json"));
+        this.agent = this.BuildAgent();
+    }
+
+    private Agent BuildAgent()
+    {
         var contextWindow = this.config["context_window"] is JsonValue cw && cw.TryGetValue<int>(out var window) ? window : (int?)null;
         var timeout = WebJson.GetInt(this.config, "bash_timeout_s", 120);
         var reasoning = ModelData.Reasoning(WebJson.GetString(this.config, "reasoning_effort", "high"));
-        this.lazyClient = new LazyChatClient(() => hub.ResolveChatClient(this.Cwd, this.config));
         var options = new AgentOptions
         {
-            SessionDirectory = dir,
+            SessionDirectory = this.Dir,
             WorkingDirectory = this.Cwd,
             DefaultTimeoutSeconds = timeout is > 0 and <= 86_400 ? timeout : 120,
             ContextWindow = contextWindow,
             ChatOptions = new ChatOptions { Reasoning = reasoning },
-            GlobalMemoryPath = FreehandPaths.GlobalMemory(hub.Home),
+            GlobalMemoryPath = FreehandPaths.GlobalMemory(this.hub.Home),
             ProjectMemoryPath = !WebJson.IsFalse(this.config, "project_instructions")
                 ? FreehandPaths.ProjectMemory(this.Cwd)
                 : null,
             ToolOutputMaxChars = 40_000,
         };
-        this.agent = new Agent(this.lazyClient, options);
-        this.agent.Event += this.OnAgentEvent;
+        var created = new Agent(new LazyChatClient(() => this.hub.ResolveChatClient(this.Cwd, this.config)), options);
+        created.Event += this.OnAgentEvent;
+        return created;
     }
 
     private sealed record QueueImage(string Name, string Picture);
@@ -159,6 +170,18 @@ public sealed partial class SessionController
             lock (this.gate)
             {
                 return this.busy;
+            }
+        }
+    }
+
+    /// <summary>Открыт ли у сессии поток событий (страница в браузере).</summary>
+    public bool HasListeners
+    {
+        get
+        {
+            lock (this.gate)
+            {
+                return this.listeners.Count > 0;
             }
         }
     }
@@ -296,6 +319,64 @@ public sealed partial class SessionController
         }
     }
 
+    /// <summary>Сколько элементов в транскрипте: из памяти агента, а после перезагрузки — из context.json.</summary>
+    public int TranscriptCount()
+    {
+        var count = this.agent.Messages.Count;
+        if (count > 0)
+        {
+            return count;
+        }
+
+        var root = WebJson.ReadObject(this.agent.ContextPath);
+        return root?["items"] is JsonArray items ? items.Count : 0;
+    }
+
+    /// <summary>Отменяет текущее предсказание и забывает ключ хода (control.invalidate_suggestion).</summary>
+    public void InvalidateSuggestion(bool persist = true)
+    {
+        this.suggestions.Cancel();
+        lock (this.gate)
+        {
+            this.suggestionTurn = string.Empty;
+        }
+
+        if (!persist)
+        {
+            return;
+        }
+
+        var path = Path.Combine(this.Dir, ".state", "workbench.json");
+        var marker = WebJson.ReadObject(path);
+        if (marker is not null && marker.Remove("turn_id"))
+        {
+            try
+            {
+                WebJson.WriteAtomic(path, marker);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    /// <summary>Отменяет предсказание без изменения ключа хода (при удалении разговора).</summary>
+    public void CancelSuggestion() => this.suggestions.Cancel();
+
+    /// <summary>Публикует готовое предсказание в поток событий, если ход всё ещё актуален.</summary>
+    public void PublishSuggestion(SuggestionState result)
+    {
+        lock (this.gate)
+        {
+            if (this.busy || this.suggestionTurn != result.Turn || !WebJson.IsTrue(this.config, "next_question"))
+            {
+                return;
+            }
+        }
+
+        this.Emit(WebJson.Obj(("type", "suggestion"), ("turn", result.Turn), ("status", result.Status), ("text", result.Text)));
+    }
+
     /// <summary>Состояние сессии для интерфейса (аналог Controller.state).</summary>
     public JsonObject State()
     {
@@ -359,7 +440,7 @@ public sealed partial class SessionController
             ("retry", null), ("transport_notice", null), ("elsewhere", false),
             ("pinned", WebJson.IsTrue(info, "pinned")), ("archived", WebJson.IsTrue(info, "archived")),
             ("image_max_bytes", imageMax), ("model", model), ("reasoning_effort", effort),
-            ("efforts", ModelData.Efforts(this.config, pendingModel.Length > 0 ? pendingModel : model, this.hub.MetadataPath, this.hub.Home)),
+            ("efforts", ModelData.Efforts(this.config, pendingModel.Length > 0 ? pendingModel : model, this.hub.Home)),
             ("compaction", this.config["compaction"]?.DeepClone()),
             ("progress_updates", WebJson.IsTrue(this.config, "progress_updates")),
             ("next_question", WebJson.IsTrue(this.config, "next_question")),
@@ -372,8 +453,8 @@ public sealed partial class SessionController
             ("cost", costKnown && input > 0 ? "$" + cost.ToString("0.00", CultureInfo.InvariantCulture) : string.Empty),
             ("model_calls", calls), ("since", isBusy ? sinceAsked : null),
             ("steer", true), ("commands", commands),
-            ("items", this.agent.Messages.Count),
-            ("undo_off", "File checkpoints are not available in Freehand.NET."),
+            ("items", this.TranscriptCount()),
+            ("undo_off", this.snapshots.Disabled),
             ("queued", queued), ("queued_messages", snapshot), ("pending", pendingCopy));
     }
 }

@@ -31,6 +31,7 @@ public sealed partial class Workbench
 
     private static readonly object StateGate = new();
 
+    private readonly ConcurrentDictionary<string, TerminalSession> terminals = new(StringComparer.Ordinal);
     private readonly WebHub hub;
     private readonly Lock gate = new();
     private readonly double started = WebJson.Now();
@@ -40,6 +41,33 @@ public sealed partial class Workbench
     {
         this.hub = hub;
         Directory.CreateDirectory(hub.Home);
+    }
+
+    /// <summary>Открытые встроенные терминалы (в том числе завершившиеся до закрытия).</summary>
+    public IReadOnlyDictionary<string, TerminalSession> Terminals => this.terminals;
+
+    /// <summary>Идёт ли хотя бы в одном терминале процесс.</summary>
+    public bool TerminalsRunning() => this.terminals.Values.Any(t => t.Running);
+
+    /// <summary>Терминалы, принадлежащие разговору.</summary>
+    public List<TerminalSession> TerminalsOwnedBy(string sid) =>
+        this.terminals.Values.Where(t => t.Owner == sid).ToList();
+
+    /// <summary>Добавляет новый терминал в список открытых.</summary>
+    public void AddTerminal(TerminalSession terminal) => this.terminals[terminal.Id] = terminal;
+
+    /// <summary>Забывает терминал (после закрытия или удаления разговора).</summary>
+    public void RemoveTerminal(string id) => this.terminals.TryRemove(id, out _);
+
+    /// <summary>Закрывает все терминалы при остановке сервера.</summary>
+    public void CloseAllTerminals()
+    {
+        foreach (var terminal in this.terminals.Values.ToList())
+        {
+            terminal.Close();
+        }
+
+        this.terminals.Clear();
     }
 
     /// <summary>Проверка условия с ошибкой панели (аналог workbench.require).</summary>
@@ -111,7 +139,9 @@ public sealed partial class Workbench
         var full = Path.GetFullPath(cwd);
         if (terminals)
         {
-            Require(true, "Close terminals in this working folder before moving or removing it.", 409);
+            Require(!this.terminals.Values.Any(t => t.Running
+                    && string.Equals(Path.GetFullPath(t.Cwd), full, StringComparison.OrdinalIgnoreCase)),
+                "Close terminals in this working folder before moving or removing it.", 409);
         }
 
         foreach (var controller in this.hub.Controllers)
