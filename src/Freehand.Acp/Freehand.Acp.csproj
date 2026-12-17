@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Freehand.Acp</AssemblyName>
+    <RootNamespace>Freehand.Acp</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Preview/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Freehand.Catalog\Freehand.Catalog.csproj" />
+    <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
+    <ProjectReference Include="..\Freehand.OpenAI\Freehand.OpenAI.csproj" />
+  </ItemGroup>
+</Project>

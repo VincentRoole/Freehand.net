@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Freehand.Catalog</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data\model-metadata.json" LogicalName="Freehand.Catalog.model-metadata.json" />
+    <EmbeddedResource Include="Data\model-icons.json" LogicalName="Freehand.Catalog.model-icons.json" />
+    <EmbeddedResource Include="Data\model-icons.LICENSE" LogicalName="Freehand.Catalog.model-icons.LICENSE" />
+    <None Include="Data\model-icons.LICENSE" CopyToOutputDirectory="PreserveNewest" Link="model-icons.LICENSE" />
+  </ItemGroup>
+</Project>
