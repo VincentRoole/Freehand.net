@@ -27,7 +27,7 @@ public sealed partial class WebServer
                 }
             }
 
-            return WebJson.Obj(("icons", ModelIcons.IconsFor(names, ModelIcons.Load(hub.IconsPath))));
+            return WebJson.Obj(("icons", Freehand.Catalog.ModelIcons.IconsFor(names)));
         }
 
         if (parts.Count == 3 && parts[0] == "api" && parts[1] == "workbench")
@@ -114,11 +114,14 @@ public sealed partial class WebServer
         if (parts is ["api", "login"])
         {
             var service = WebJson.GetString(data, "service");
-            if (service is "chatgpt" or "copilot")
+            if (service == "chatgpt")
             {
-                return WebJson.Obj(("signin", WebJson.Obj(
-                    ("service", service), ("url", null), ("code", null), ("done", false),
-                    ("error", $"{service} sign-in is not available in Freehand.NET; save an API key instead."))));
+                return WebJson.Obj(("signin", hub.SignIn()));
+            }
+
+            if (service == "copilot")
+            {
+                hub.SignInCopilot();
             }
 
             hub.SaveKey(service, WebJson.GetString(data, "key"), WebJson.IsTrue(data, "default"));
@@ -232,7 +235,10 @@ public sealed partial class WebServer
             case "file-action":
                 var path = this.LinkedFile(controller, WebJson.GetString(data, "path"));
                 var fileAction = WebJson.GetString(data, "action");
-                LinkedFileAction(path, fileAction, string.Empty, WebJson.GetString(data, "editor", "code"));
+                var browserUrl = fileAction == "browser" && HtmlFiles.Contains(Path.GetExtension(path))
+                    ? hub.Previews.Url(path)
+                    : string.Empty;
+                LinkedFileAction(path, fileAction, browserUrl, WebJson.GetString(data, "editor", "code"));
                 return WebJson.Obj(("ok", true));
             case "message":
                 var images = new List<(string Name, byte[] Data)>();
@@ -281,16 +287,21 @@ public sealed partial class WebServer
                     throw new WebException(400, "Choose the files to put back.");
                 }
 
-                throw new ControlException("File checkpoints are not available in Freehand.NET.");
+                return controller.RevertFiles(paths.Select(p => p!.GetValue<string>()).ToList());
             case "put-back":
                 hub.Workbench.IdleFolder(this.WorkdirOf(controller));
-                throw new ControlException("File checkpoints are not available in Freehand.NET.");
+                return WebJson.Obj(
+                    ("files", controller.PutBack()["files"]!.DeepClone()), ("state", controller.State()));
             case "undo":
                 hub.Workbench.IdleFolder(this.WorkdirOf(controller));
-                throw new ControlException("File checkpoints are not available in Freehand.NET.");
+                var undone = controller.Undo();
+                return WebJson.Obj(
+                    ("label", undone["label"]!.DeepClone()), ("files", undone["files"]!.DeepClone()),
+                    ("state", controller.State()));
             case "rewind":
                 controller.Idle();
-                if (WebJson.GetString(data, "what") is "code" or "both")
+                var what = WebJson.GetString(data, "what");
+                if (what is "code" or "both")
                 {
                     try
                     {
@@ -304,7 +315,21 @@ public sealed partial class WebServer
                     }
                 }
 
-                throw new ControlException("Rewinding the conversation is not available in Freehand.NET.");
+                var rewindN = data["n"] is JsonValue rewindValue && rewindValue.TryGetValue<int>(out var rewindNumber)
+                    ? rewindNumber
+                    : WebJson.GetInt(data, "n", -1);
+                var asked = SessionJournal.History(controller.Dir).OfType<JsonObject>()
+                    .FirstOrDefault(e => WebJson.GetString(e, "type") == "user" && WebJson.GetInt(e, "n", -1) == rewindN
+                                         && !WebJson.IsTrue(e, "queued"));
+                var done = controller.Rewind(rewindN, what, WebJson.IsTrue(data, "force"));
+                var pictures = asked is not null && WebJson.IsTrue(done, "conversation")
+                    ? (asked["pictures"]?.DeepClone() ?? new JsonArray())
+                    : new JsonArray();
+                return WebJson.Obj(
+                    ("text", done["text"]!.DeepClone()), ("files", done["files"]!.DeepClone()),
+                    ("conversation", done["conversation"]!.DeepClone()), ("overwritten", done["overwritten"]!.DeepClone()),
+                    ("pictures", pictures), ("state", controller.State()),
+                    ("history", SessionJournal.History(controller.Dir)));
             case "flag":
                 var flagName = WebJson.GetString(data, "name");
                 if (flagName is not ("pinned" or "archived"))

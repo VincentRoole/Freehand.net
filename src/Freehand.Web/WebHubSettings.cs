@@ -47,7 +47,7 @@ public sealed partial class WebHub
         }
 
         var settings = SessionStore.LoadSettings(this.Home);
-        var fresh = SessionStore.NewConfig(this.Home, cwd ?? this.Cwd, project: true, this.MetadataPath);
+        var fresh = SessionStore.NewConfig(this.Home, cwd ?? this.Cwd, project: true);
         var connections = new JsonObject();
         if (settings["connections"] is JsonObject profiles)
         {
@@ -84,7 +84,7 @@ public sealed partial class WebHub
             ("pinned", pinned.Select(r => r.DeepClone()).ToList()),
             ("trust", cwd is not null ? SessionStore.Trust(this.Home, cwd) : null),
             ("project", cwd is not null ? SessionStore.ProjectKey(cwd) : null),
-            ("efforts", ModelData.Efforts(fresh, WebJson.GetString(fresh, "model"), this.MetadataPath, this.Home)),
+            ("efforts", ModelData.Efforts(fresh, WebJson.GetString(fresh, "model"), this.Home)),
             ("default_efforts", ModelData.DefaultEfforts),
             ("theme", WebJson.GetString(settings, "web_theme") is { Length: > 0 } theme ? theme : "dark"),
             ("show_thinking", WebJson.GetString(settings, "show_thinking") is { Length: > 0 } thinking ? thinking : "full"),
@@ -95,11 +95,21 @@ public sealed partial class WebHub
     /// <summary>Идентификатор списка моделей соединения (хеш, не раскрывающий адрес и ключ).</summary>
     public static string ModelsScope(JsonObject cfg)
     {
-        var identity = new JsonArray(
-            WebJson.Node(WebJson.GetString(cfg, "connection_id", "current")),
-            WebJson.Node(WebJson.GetString(cfg, "provider", "openai-responses")),
-            WebJson.Node(WebJson.GetString(cfg, "api_base")),
-            WebJson.Node(WebJson.GetString(cfg, "api_key_env")));
+        JsonArray key;
+        if (cfg["gateway"] is JsonObject gw && gw.Count > 0)
+        {
+            key = new JsonArray(
+                "gateway", WebJson.GetString(gw, "api_base"), WebJson.GetString(gw, "api_key_env"),
+                gw.ToJsonString(WebJson.Compact));
+        }
+        else
+        {
+            key = new JsonArray(
+                WebJson.GetString(cfg, "provider", "openai-responses"), WebJson.GetString(cfg, "api_base"),
+                WebJson.GetString(cfg, "api_key_env"), WebJson.GetString(cfg, "auth", "auto"));
+        }
+
+        var identity = new JsonArray(WebJson.GetString(cfg, "connection_id", "current"), key);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity.ToJsonString(WebJson.Compact))))
             .ToLowerInvariant();
     }
@@ -107,9 +117,9 @@ public sealed partial class WebHub
     /// <summary>Как сервис сессии называется для боковой панели (аналог ui.service_text).</summary>
     public static string ServiceText(JsonObject cfg, string kind = "")
     {
-        var provider = WebJson.GetString(cfg, "provider", "openai-responses");
+        var provider = Connections.NormalizeProvider(WebJson.GetString(cfg, "provider"));
         var baseUrl = WebJson.GetString(cfg, "api_base").TrimEnd('/');
-        if (provider == "github-copilot")
+        if (provider == "copilot")
         {
             return "GitHub Copilot";
         }
@@ -178,43 +188,7 @@ public sealed partial class WebHub
     }
 
     /// <summary>Чем подписан запрос конфига (source, variable, ready, saved).</summary>
-    public JsonObject Credential(JsonObject config)
-    {
-        var provider = WebJson.GetString(config, "provider", "openai-responses");
-        var mode = WebJson.GetString(config, "auth", "auto");
-        var env = WebJson.GetString(config["gateway"] as JsonObject, "api_key_env");
-        if (env.Length == 0)
-        {
-            env = WebJson.GetString(config, "api_key_env");
-        }
-
-        if (env.Length == 0)
-        {
-            env = provider == "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
-        }
-
-        var source = string.Empty;
-        if (mode == "none")
-        {
-            source = "none";
-        }
-        else if (provider == "openai-responses" && mode is "auto" or "chatgpt" && SessionStore.HasLogin(this.Home))
-        {
-            source = "sign-in";
-        }
-        else if (Environment.GetEnvironmentVariable(env) is { Length: > 0 })
-        {
-            source = "environment";
-        }
-        else if (WebJson.GetString(SessionStore.ApiKeys(this.Home), env).Length > 0)
-        {
-            source = "saved";
-        }
-
-        return WebJson.Obj(
-            ("source", source), ("variable", env), ("ready", source.Length > 0),
-            ("saved", WebJson.GetString(SessionStore.ApiKeys(this.Home), env).Length > 0));
-    }
+    public JsonObject Credential(JsonObject config) => Connections.Credential(config, this.Home);
 
     /// <summary>Готов ли хотя бы один источник ключа для конфига.</summary>
     public bool CredentialReady(JsonObject config) => WebJson.IsTrue(this.Credential(config), "ready");
@@ -222,15 +196,10 @@ public sealed partial class WebHub
     /// <summary>Почему конфиг ничего не может подписать; null — всё в порядке (аналог session.credentials_problem).</summary>
     public string? CredentialsProblem(JsonObject cfg)
     {
-        var provider = WebJson.GetString(cfg, "provider", "openai-responses");
+        var provider = Connections.NormalizeProvider(WebJson.GetString(cfg, "provider"));
         var mode = WebJson.GetString(cfg, "auth", "auto");
-        var env = WebJson.GetString(cfg, "api_key_env");
-        if (env.Length == 0)
-        {
-            env = provider == "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
-        }
-
-        if (provider == "github-copilot")
+        var env = Connections.KeyEnv(cfg);
+        if (provider == "copilot")
         {
             return "Not signed in with GitHub Copilot. Run `freehand login copilot`.";
         }
@@ -240,14 +209,14 @@ public sealed partial class WebHub
             return null;
         }
 
-        var own = provider == "anthropic" ? "https://api.anthropic.com" : "https://api.openai.com/v1";
+        var own = Connections.ProviderBase(provider);
         var baseUrl = WebJson.GetString(cfg, "api_base", own);
         if (baseUrl.Length == 0)
         {
             baseUrl = own;
         }
 
-        if (baseUrl.TrimEnd('/') != own)
+        if (baseUrl.TrimEnd('/') != own.TrimEnd('/'))
         {
             return null;
         }
@@ -257,7 +226,7 @@ public sealed partial class WebHub
             return null;
         }
 
-        if (mode is "auto" or "api_key" && SessionStore.ApiKey(this.Home, env).Length > 0)
+        if (mode is "auto" or "api_key" && env.Length > 0 && SessionStore.ApiKey(this.Home, env).Length > 0)
         {
             return null;
         }
@@ -279,6 +248,42 @@ public sealed partial class WebHub
                + "  freehand login anthropic   save an Anthropic API key and use Claude models";
     }
 
+    /// <summary>Подписывает ли запрос вход ChatGPT (аналог agent.plan_signs).</summary>
+    public static bool PlanSigns(JsonObject cfg, string home)
+    {
+        if (Connections.NormalizeProvider(WebJson.GetString(cfg, "provider")) != "openai-responses")
+        {
+            return false;
+        }
+
+        var mode = WebJson.GetString(cfg, "auth", "auto");
+        if (mode != "auto")
+        {
+            return mode == "chatgpt";
+        }
+
+        var own = Connections.ProviderBase("openai-responses");
+        var baseUrl = WebJson.GetString(cfg, "api_base", own);
+        if (baseUrl.Length == 0)
+        {
+            baseUrl = own;
+        }
+
+        if (baseUrl.TrimEnd('/') != own.TrimEnd('/'))
+        {
+            return false;
+        }
+
+        var env = WebJson.GetString(cfg, "api_key_env");
+        if (env.Length > 0 && env != Connections.ProviderEnv("openai-responses")
+            && SessionStore.ApiKey(home, env).Length > 0)
+        {
+            return false;
+        }
+
+        return SessionStore.HasLogin(home);
+    }
+
     /// <summary>Строки учётных данных для панели настроек: никогда сами ключи.</summary>
     public JsonArray Credentials()
     {
@@ -287,10 +292,11 @@ public sealed partial class WebHub
         {
             WebJson.Obj(
                 ("id", "chatgpt"), ("label", "ChatGPT"), ("name", "ChatGPT"), ("present", signedIn),
-                ("source", signedIn ? "sign-in" : ""), ("detail", signedIn ? "ChatGPT sign-in" : ""), ("primary", true)),
+                ("source", signedIn ? "sign-in" : ""),
+                ("detail", signedIn ? SessionStore.LoginDetail(this.Home) : ""), ("primary", true)),
             WebJson.Obj(
                 ("id", "copilot"), ("name", "GitHub Copilot"), ("label", "GitHub Copilot"), ("present", false),
-                ("source", ""), ("detail", ""), ("provider", "github-copilot"), ("primary", true)),
+                ("source", ""), ("detail", ""), ("provider", "copilot"), ("primary", true)),
         };
         var saved = SessionStore.ApiKeys(this.Home);
         foreach (var (id, label, provider, env) in KeyServices)
@@ -315,27 +321,25 @@ public sealed partial class WebHub
             return null;
         }
 
-        var provider = WebJson.GetString(s, "provider", "openai-responses");
-        if (provider == "github-copilot")
+        var provider = Connections.NormalizeProvider(WebJson.GetString(s, "provider"));
+        if (provider == "copilot")
         {
             return "copilot";
         }
 
-        var baseUrl = WebJson.GetString(s, "api_base").TrimEnd('/');
-        if (provider == "openai-responses" && (baseUrl.Length == 0 || baseUrl == "https://api.openai.com/v1"))
+        var own = Connections.ProviderBase(provider);
+        if (own.Length == 0)
         {
-            return WebJson.GetString(s, "auth") == "chatgpt" || SessionStore.HasLogin(this.Home) ? "chatgpt" : "openai";
+            return null;
         }
 
-        foreach (var service in KeyServices)
+        var baseUrl = WebJson.GetString(s, "api_base", own).TrimEnd('/');
+        if (provider == "openai-responses" && baseUrl == own)
         {
-            if (service.Provider == provider && baseUrl.Length > 0 && baseUrl == PresetBase(service.Id))
-            {
-                return service.Id;
-            }
+            return PlanSigns(s, this.Home) ? "chatgpt" : "openai";
         }
 
-        return null;
+        return Connections.ServiceOf(provider, baseUrl);
     }
 
     /// <summary>Адрес службы по умолчанию из встроенных пресетов (для сравнения api_base).</summary>
@@ -372,7 +376,7 @@ public sealed partial class WebHub
             throw new WebException(409, "Fix the invalid configuration in Service health before starting a conversation.");
         }
 
-        var fresh = SessionStore.NewConfig(this.Home, cwd ?? this.Cwd, project: true, this.MetadataPath);
+        var fresh = SessionStore.NewConfig(this.Home, cwd ?? this.Cwd, project: true);
         var values = new JsonObject();
         foreach (var key in SettingsChoices.Keys)
         {
@@ -411,8 +415,8 @@ public sealed partial class WebHub
         var userFile = Path.Combine(this.Home, "AGENTS.md");
         return WebJson.Obj(
             ("credentials", this.Credentials()),
-            ("signin", WebJson.Obj(("url", null), ("error", null), ("done", false), ("code", null), ("service", null))),
-            ("provider", WebJson.GetString(s, "provider", "openai-responses")),
+            ("signin", this.SigninSnapshot()),
+            ("provider", Connections.NormalizeProvider(WebJson.GetString(s, "provider"))),
             ("model", fresh["model"]?.DeepClone()),
             ("current", this.CurrentService(s)),
             ("gateway", s["gateway"] is JsonObject),
@@ -472,7 +476,7 @@ public sealed partial class WebHub
     {
         if (service == "copilot")
         {
-            this.SetDefaultProvider("github-copilot", null);
+            this.SetDefaultProvider("copilot", null);
             return;
         }
 
@@ -485,35 +489,38 @@ public sealed partial class WebHub
         var spec = KeyServices.FirstOrDefault(k => k.Id == service);
         if (spec.Id is null)
         {
-            throw new WebException(400, $"Unknown service {service}.");
+            throw new WebException(400, $"Unknown service '{service}'.");
         }
 
         this.SetDefaultProvider(spec.Provider, service);
     }
 
-    /// <summary>Записывает провайдера и пресет службы в настройки.</summary>
+    /// <summary>Записывает провайдера и пресет службы в настройки (session.set_default_provider).</summary>
     public void SetDefaultProvider(string provider, string? service)
     {
-        var data = SessionStore.ReadSettings(this.Home);
-        data["provider"] = provider;
+        var extra = new JsonObject();
         if (service == "chatgpt")
         {
-            data["auth"] = "auto";
+            extra["auth"] = "auto";
         }
         else if (service == "openai")
         {
-            data["auth"] = "api_key";
+            extra["auth"] = "api_key";
         }
-
-        if (service is not null and not "chatgpt" and not "copilot")
+        else if (service is not null and not "copilot")
         {
             var spec = KeyServices.First(k => k.Id == service);
-            data["api_base"] = PresetBase(service);
-            data["api_key_env"] = spec.Env;
-            data["auth"] = "api_key";
+            extra["api_base"] = PresetBase(service);
+            extra["api_key_env"] = spec.Env;
+            extra["auth"] = "api_key";
+            var model = Connections.ServiceDefaultModel(service);
+            if (model.Length > 0)
+            {
+                extra["model"] = model;
+            }
         }
 
-        SessionStore.WriteSettings(this.Home, data);
+        Connections.SwitchProvider(this.Home, provider, extra);
     }
 
     /// <summary>Выход из службы: удаляет сохранённый ключ или вход ChatGPT.</summary>
@@ -528,15 +535,13 @@ public sealed partial class WebHub
 
         if (service == "chatgpt")
         {
-            var path = Path.Combine(this.Home, "auth.json");
-            var auth = WebJson.ReadObject(path);
-            if (auth is not null)
-            {
-                auth.Remove("refresh_token");
-                WebJson.WriteAtomic(path, auth);
-            }
-
+            SessionStore.ClearLogin(this.Home);
             return;
+        }
+
+        if (service == "copilot")
+        {
+            throw new WebException(400, "GitHub Copilot sign-in is not available in Freehand.NET.");
         }
 
         throw new WebException(400, "There is no such credential.");

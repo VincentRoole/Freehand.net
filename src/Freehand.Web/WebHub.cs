@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Freehand.Anthropic;
 using Freehand.Core;
 using Freehand.OpenAI;
+using Freehand.Preview;
 using Microsoft.Extensions.AI;
 
 namespace Freehand.Web;
@@ -58,6 +59,7 @@ public sealed partial class WebHub
     private readonly ConcurrentDictionary<string, SessionController> controllers = new(StringComparer.Ordinal);
     private readonly object gate = new();
     private readonly WebServerOptions options;
+    private double active = WebJson.Now();
 
     /// <summary>Создаёт центр сервера поверх настроек запуска.</summary>
     public WebHub(WebServerOptions options)
@@ -65,12 +67,7 @@ public sealed partial class WebHub
         this.options = options;
         this.Home = Path.GetFullPath(options.Home ?? FreehandPaths.Home());
         this.Cwd = Path.GetFullPath(options.Cwd);
-        this.MetadataPath = options.ModelMetadataPath
-                            ?? Environment.GetEnvironmentVariable("FREEHAND_MODEL_METADATA")
-                            ?? Path.Combine(this.Home, "model-metadata.json");
-        this.IconsPath = options.ModelIconsPath
-                         ?? Environment.GetEnvironmentVariable("FREEHAND_MODEL_ICONS")
-                         ?? Path.Combine(this.Home, "model-icons.json");
+        SessionStore.SecureHome(this.Home);
         this.Workbench = new Workbench(this);
     }
 
@@ -80,14 +77,58 @@ public sealed partial class WebHub
     /// <summary>Рабочий каталог, из которого запущен сервер.</summary>
     public string Cwd { get; }
 
-    /// <summary>Путь к каталогу возможностей моделей (может отсутствовать).</summary>
-    public string MetadataPath { get; }
-
-    /// <summary>Путь к индексу значков моделей (может отсутствовать).</summary>
-    public string IconsPath { get; }
-
     /// <summary>Рабочая панель: файлы, Git, терминалы, состояние интерфейса.</summary>
     public Workbench Workbench { get; }
+
+    /// <summary>HTML-предпросмотр на отдельном loopback-портале (html_preview.py).</summary>
+    public HtmlPreviews Previews { get; } = new();
+
+    /// <summary>Отмечает запрос: фоновый сервер не завершается, пока страница открыта.</summary>
+    public void Touch()
+    {
+        lock (this.gate)
+        {
+            this.active = WebJson.Now();
+        }
+    }
+
+    /// <summary>Сколько секунд ничего не шло и страниц не было открыто; 0, пока идёт ход или открыта страница.</summary>
+    public double IdleFor()
+    {
+        var watched = this.controllers.Values.Any(c => c.HasListeners);
+        if (this.controllers.Values.Any(c => c.Busy) || watched || this.Workbench.TerminalsRunning())
+        {
+            this.Touch();
+            return 0;
+        }
+
+        lock (this.gate)
+        {
+            return WebJson.Now() - this.active;
+        }
+    }
+
+    /// <summary>Останавливает текущие ходы и ждёт их завершения до 15 секунд (daemon.py).</summary>
+    public async Task ShutdownAsync()
+    {
+        foreach (var controller in this.Controllers)
+        {
+            controller.Interrupt();
+        }
+
+        var deadline = Environment.TickCount64 + 15_000;
+        while (Environment.TickCount64 < deadline && this.Controllers.Any(c => c.Busy))
+        {
+            await Task.Delay(50);
+        }
+    }
+
+    /// <summary>Закрывает терминалы и HTML-предпросмотр при остановке сервера.</summary>
+    public void CloseResources()
+    {
+        this.Workbench.CloseAllTerminals();
+        this.Previews.Close();
+    }
 
     /// <summary>Версия в ответах API.</summary>
     public string Version => this.options.Version;

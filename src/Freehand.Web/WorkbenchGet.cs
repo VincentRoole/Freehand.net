@@ -30,7 +30,8 @@ public sealed partial class Workbench
                     ("version", this.hub.Version), ("pid", Environment.ProcessId), ("started", this.started),
                     ("busy", this.hub.Controllers.Any(c => c.Busy)), ("build", this.hub.Build),
                     ("home", this.hub.Home), ("git", GitFlow.Tool("git")), ("disk_free", diskFree),
-                    ("ui_bytes", File.Exists(uiFile) ? new FileInfo(uiFile).Length : 0), ("terminals", 0),
+                    ("ui_bytes", File.Exists(uiFile) ? new FileInfo(uiFile).Length : 0),
+                    ("terminals", this.Terminals.Count),
                     ("config_ok", problem is null), ("config_error", problem));
             case "trash":
                 return WebJson.Obj(("items", this.TrashItems()));
@@ -40,12 +41,32 @@ public sealed partial class Workbench
             case "tasks":
                 return this.Usage();
             case "limits":
-                return WebJson.Obj(("items", new JsonArray()));
+                var fresh = query.GetValueOrDefault("fresh") == "1";
+                var limits = new JsonArray();
+                foreach (var node in this.hub.Credentials())
+                {
+                    if (node is not JsonObject cred || !WebJson.IsTrue(cred, "present"))
+                    {
+                        continue;
+                    }
+
+                    var id = WebJson.GetString(cred, "id");
+                    var found = id == "chatgpt" ? Limits.Read(id, this.hub.Home, fresh) : null;
+                    if (found is not null)
+                    {
+                        var row = (JsonObject)found.DeepClone();
+                        row["id"] = id;
+                        row["name"] = WebJson.GetString(cred, "name");
+                        limits.Add(row);
+                    }
+                }
+
+                return WebJson.Obj(("items", limits));
             case "model-metadata":
                 var model = query.GetValueOrDefault("model", string.Empty);
                 Require(model.Length <= 500, "Invalid model ID.");
                 return WebJson.Obj(
-                    ("model", model), ("metadata", ModelData.Metadata(model, this.hub.MetadataPath, this.hub.Home)));
+                    ("model", model), ("metadata", ModelData.Metadata(model, this.hub.Home)));
             case "advanced":
                 var settings = SessionStore.LoadSettings(this.hub.Home);
                 var values = new JsonObject();
@@ -62,9 +83,9 @@ public sealed partial class Workbench
                     ("defaults", WebJson.Obj(
                         ("models", WebJson.Obj(
                             ("openai-responses", "gpt-6.1-sol"), ("anthropic", "claude-opus-5-5"),
-                            ("openai-chat", null), ("github-copilot", "auto"))),
+                            ("openai-chat", null), ("copilot", "auto"))),
                         ("reasoning_effort", "high"))),
-                    ("providers", new[] { "openai-responses", "openai-chat", "anthropic", "github-copilot" }));
+                    ("providers", new[] { "openai-responses", "openai-chat", "anthropic", "copilot" }));
             case "skills":
                 var rows = new JsonArray();
                 var root = Path.Combine(this.hub.Home, "skills");
@@ -88,7 +109,7 @@ public sealed partial class Workbench
 
                 return WebJson.Obj(("items", rows));
             case "connections":
-                return this.ConnectionsOverview();
+                return Connections.Overview(this.hub.Home);
             case "git-summary":
             case "scripts":
                 var (_, placeCwd, placeProject) = this.Place(new JsonObject
@@ -163,7 +184,18 @@ public sealed partial class Workbench
             case "git-diff":
                 return this.GitDiff(cwd, data);
             case "terminals":
-                return WebJson.Obj(("items", new JsonArray()));
+                var after = int.TryParse(WebJson.GetString(data, "after"), out var parsedAfter) ? parsedAfter : 0;
+                var filter = WebJson.GetString(data, "id");
+                var foundTerminals = new JsonArray();
+                foreach (var terminal in this.Terminals.Values)
+                {
+                    if (terminal.Owner == controller.Id && (filter.Length == 0 || filter == terminal.Id))
+                    {
+                        foundTerminals.Add(terminal.Read(after));
+                    }
+                }
+
+                return WebJson.Obj(("items", foundTerminals));
             case "csv":
                 return this.Csv(cwd, data);
             default:
@@ -318,67 +350,7 @@ public sealed partial class Workbench
     }
 
     /// <summary>Обзор сохранённых соединений и пресетов (аналог connections.overview).</summary>
-    public JsonObject ConnectionsOverview()
-    {
-        var settings = SessionStore.LoadSettings(this.hub.Home);
-        var profiles = settings["connections"] is JsonObject existing ? (JsonObject)existing.DeepClone() : new JsonObject();
-        var active = WebJson.GetString(settings, "active_connection");
-        if (active.Length == 0)
-        {
-            active = "current";
-            if (!profiles.ContainsKey("current"))
-            {
-                profiles["current"] = WebJson.Obj(
-                    ("name", WebHub.ServiceText(WebHub.ConfigFromSettings(settings))), ("config", WebHub.ConfigFromSettings(settings)));
-            }
-        }
-
-        var items = new JsonArray();
-        foreach (var (cid, node) in profiles)
-        {
-            if (node is not JsonObject profile)
-            {
-                continue;
-            }
-
-            var config = profile["config"] is JsonObject cfg ? cfg : profile;
-            var provider = WebJson.GetString(config, "provider", "openai-responses");
-            items.Add(WebJson.Obj(
-                ("id", cid), ("name", WebJson.GetString(profile, "name", cid)), ("config", config),
-                ("credential", this.hub.Credential(config)), ("default_model", provider switch
-                {
-                    "anthropic" => "claude-opus-5-5",
-                    "github-copilot" => "auto",
-                    "openai-chat" => null,
-                    _ => "gpt-6.1-sol",
-                }),
-                ("models", profile["models"]?.DeepClone())));
-        }
-
-        var presets = new JsonArray
-        {
-            WebJson.Obj(("id", "custom"), ("name", "Custom compatible service"),
-                ("config", WebJson.Obj(("provider", "openai-chat"), ("auth", "api_key")))),
-            WebJson.Obj(("id", "copilot"), ("name", "GitHub Copilot"),
-                ("config", WebJson.Obj(("provider", "github-copilot"), ("auth", "auto")))),
-            WebJson.Obj(("id", "chatgpt"), ("name", "ChatGPT sign-in"),
-                ("config", WebJson.Obj(("provider", "openai-responses"), ("auth", "chatgpt")))),
-            WebJson.Obj(("id", "ollama"), ("name", "Ollama (local)"),
-                ("config", WebJson.Obj(("provider", "openai-chat"), ("api_base", "http://localhost:11434/v1"), ("auth", "none")))),
-            WebJson.Obj(("id", "lmstudio"), ("name", "LM Studio (local)"),
-                ("config", WebJson.Obj(("provider", "openai-chat"), ("api_base", "http://localhost:1234/v1"), ("auth", "none")))),
-        };
-        foreach (var (id, label, provider, _) in WebHub.KeyServices)
-        {
-            presets.Add(WebJson.Obj(
-                ("id", id), ("name", label),
-                ("config", WebJson.Obj(
-                    ("provider", provider), ("api_base", WebHub.PresetBase(id)),
-                    ("api_key_env", WebHub.KeyServices.First(k => k.Id == id).Env), ("auth", "api_key")))));
-        }
-
-        return WebJson.Obj(("active", active), ("items", items), ("presets", presets));
-    }
+    public JsonObject ConnectionsOverview() => Connections.Overview(this.hub.Home);
 
     /// <summary>Diff одного файла или неотслеживаемого файла (аналог git-diff панели).</summary>
     public JsonObject GitDiff(string cwd, JsonObject data)

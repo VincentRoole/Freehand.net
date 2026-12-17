@@ -18,12 +18,6 @@ public sealed class WebServerOptions
     /// <summary>Каталог статических файлов страницы; по умолчанию ищется wwwroot рядом с программой и проектом.</summary>
     public string? StaticRoot { get; init; }
 
-    /// <summary>Путь к model-icons.json оригинала; по умолчанию переменная FREEHAND_MODEL_ICONS.</summary>
-    public string? ModelIconsPath { get; init; }
-
-    /// <summary>Путь к model-metadata.json оригинала; по умолчанию переменная FREEHAND_MODEL_METADATA.</summary>
-    public string? ModelMetadataPath { get; init; }
-
     /// <summary>Версия в ответах API (поле version).</summary>
     public string Version { get; init; } = "0.1.0";
 

@@ -12,6 +12,7 @@
     <Project Path="src/Freehand.OpenAI/Freehand.OpenAI.csproj" />
     <Project Path="src/Freehand.Valkey/Freehand.Valkey.csproj" />
     <Project Path="src/Freehand.Voice/Freehand.Voice.csproj" />
+    <Project Path="src/Freehand.Workbench/Freehand.Workbench.csproj" />
     <Project Path="src/Freehand.Web/Freehand.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -10,21 +10,40 @@ public sealed partial class Workbench
     /// <summary>Выполняет действие изменения панели (аналог Workbench.post).</summary>
     public JsonObject Post(string action, JsonObject data)
     {
+        // Действия без общей блокировки панели: проверка связи может идти секунды, а состояние и настройки
+        // обязаны отвечать, пока она идёт (workbench.py: Workbench.post).
+        if (action == "connection-models")
+        {
+            return this.ConnectionModels(data);
+        }
+
+        if (action == "connection")
+        {
+            return Connections.Mutate(data, this.hub.Home);
+        }
+
+        if (action == "limits-install")
+        {
+            Require(WebJson.IsTrue(data, "confirm"), "Confirm the installation first.");
+            return Limits.Install(WebJson.GetString(data, "service"), this.hub.Home);
+        }
+
+        if (action == "state")
+        {
+            var changes = data["changes"] as JsonObject ?? throw new WorkbenchException("Invalid UI state patch.");
+            this.StatePatch(changes, WebJson.GetString(data, "client"), WebJson.GetInt(data, "seq"));
+            return WebJson.Obj(("ok", true));
+        }
+
+        if (action == "advanced")
+        {
+            return this.Advanced(data);
+        }
+
         lock (this.gate)
         {
             switch (action)
             {
-                case "connection-models":
-                    return this.ConnectionModels(data);
-                case "connection":
-                    return this.ConnectionMutate(data);
-                case "limits-install":
-                    Require(WebJson.IsTrue(data, "confirm"), "Confirm the installation first.");
-                    throw new WorkbenchException("Installing usage limit tools is not available in Freehand.NET.", 409);
-                case "state":
-                    var changes = data["changes"] as JsonObject ?? throw new WorkbenchException("Invalid UI state patch.");
-                    this.StatePatch(changes, WebJson.GetString(data, "client"), WebJson.GetInt(data, "seq"));
-                    return WebJson.Obj(("ok", true));
                 case "restore":
                     var name = WebJson.GetString(data, "id");
                     Require(EntryPattern.IsMatch(name), "Invalid trash entry.");
@@ -61,8 +80,6 @@ public sealed partial class Workbench
 
                     SessionStore.SetApiKey(this.hub.Home, envName, keyValue);
                     return WebJson.Obj(("ok", true));
-                case "advanced":
-                    return this.Advanced(data);
                 case "skill":
                     return this.Skill(data);
                 case "repair-config":
@@ -86,7 +103,8 @@ public sealed partial class Workbench
                     var operation = WebJson.GetString(data, "action");
                     if (operation == "start")
                     {
-                        Require(0 < 12, "Close a terminal before opening another (maximum 12).", 409);
+                        Require(this.Terminals.Count < 12,
+                            "Close a terminal before opening another (maximum 12).", 409);
                         var commandNode = data["command"];
                         Require(commandNode is null || commandNode is JsonValue cv && cv.TryGetValue<string>(out _),
                             "A script is one command line of up to 4000 characters.");
@@ -95,13 +113,48 @@ public sealed partial class Workbench
                             Require(cmdText.Length <= 4000, "A script is one command line of up to 4000 characters.");
                         }
 
-                        throw new WorkbenchException(
-                            OperatingSystem.IsWindows()
-                                ? "Integrated terminals currently require macOS or Linux."
-                                : "Integrated terminals are not available in Freehand.NET builds without a PTY package.");
+                        var nameNode = data["name"];
+                        var name = nameNode is JsonValue nv && nv.TryGetValue<string>(out var nameText)
+                            ? nameText[..Math.Min(60, nameText.Length)]
+                            : string.Empty;
+                        var terminal = new TerminalSession(cwd, controller.Id, name);
+                        this.AddTerminal(terminal);
+                        if (commandNode is JsonValue startCommand && startCommand.TryGetValue<string>(out var startText)
+                            && startText.Trim().Length > 0)
+                        {
+                            terminal.Write(startText.Trim() + "\r");
+                        }
+
+                        return terminal.Read(0);
                     }
 
-                    throw new WorkbenchException("No such terminal in this session.", 404);
+                    var terminalId = WebJson.GetString(data, "id");
+                    if (!this.Terminals.TryGetValue(terminalId, out var found) || found.Owner != controller.Id)
+                    {
+                        throw new WorkbenchException("No such terminal in this session.", 404);
+                    }
+
+                    if (operation == "input")
+                    {
+                        Require(data["text"] is JsonValue textValue && textValue.GetValueKind() == System.Text.Json.JsonValueKind.String,
+                            "Terminal input must be text.");
+                        found.Write(data["text"]!.GetValue<string>());
+                    }
+                    else if (operation == "resize")
+                    {
+                        found.Resize(WebJson.GetInt(data, "rows", 30), WebJson.GetInt(data, "cols", 100));
+                    }
+                    else if (operation == "close")
+                    {
+                        found.Close();
+                        this.RemoveTerminal(found.Id);
+                    }
+                    else
+                    {
+                        throw new WorkbenchException("Unknown terminal operation.");
+                    }
+
+                    return WebJson.Obj(("ok", true));
                 case "open-folder":
                     var openArgs = OperatingSystem.IsMacOS()
                         ? new[] { "/usr/bin/open", cwd }
@@ -139,89 +192,36 @@ public sealed partial class Workbench
 
     private JsonObject ConnectionModels(JsonObject data)
     {
-        var settings = SessionStore.LoadSettings(this.hub.Home);
-        var id = WebJson.GetString(data, "id");
-        var profiles = settings["connections"] as JsonObject;
-        var profile = profiles is not null && profiles[id] is JsonObject p ? p : null;
-        var config = profile?["config"] is JsonObject cfg ? (JsonObject)cfg.DeepClone() : WebHub.ConfigFromSettings(settings);
-        if (profile?["models"] is JsonArray models)
+        var cid = WebJson.GetString(data, "id");
+        JsonObject cfg;
+        try
         {
-            config["models"] = models.DeepClone();
+            cfg = Connections.PickerConfig(this.hub.Home, this.hub.Cwd, cid);
+        }
+        catch (WorkbenchException ex) when (ex.Code == "workbench" && ex.Status == 404)
+        {
+            throw new WorkbenchException("Connection not found.", 404);
         }
 
-        return this.hub.ModelsReply(config);
-    }
-
-    private JsonObject ConnectionMutate(JsonObject data)
-    {
-        var settings = SessionStore.LoadSettings(this.hub.Home);
-        var profiles = settings["connections"] is JsonObject existing ? (JsonObject)existing.DeepClone() : new JsonObject();
-        var id = WebJson.GetString(data, "id");
-        var operation = WebJson.GetString(data, "operation");
-        if (operation == "activate")
+        List<string> models;
+        try
         {
-            Require(id.Length > 0 && profiles[id] is JsonObject, "No such connection.");
-            settings["active_connection"] = id;
-            var config = profiles[id]!["config"] as JsonObject ?? new JsonObject();
-            foreach (var (configKey, configValue) in config)
-            {
-                settings[configKey] = configValue?.DeepClone();
-            }
-
-            settings["connections"] = profiles;
-            SessionStore.WriteSettings(this.hub.Home, settings);
-            return WebJson.Obj(("id", id), ("ok", true), ("check_required", false));
+            models = ModelDiscovery.FetchAsync(cfg, this.hub.Home).GetAwaiter().GetResult();
+        }
+        catch (WebException ex)
+        {
+            throw new WorkbenchException(ex.Message, 502, ex.Code);
         }
 
-        if (operation == "delete")
+        var metadata = new JsonObject();
+        foreach (var name in models)
         {
-            Require(WebJson.IsTrue(data, "confirm"), "Confirm deleting the connection.");
-            profiles.Remove(id);
-            settings["connections"] = profiles;
-            if (WebJson.GetString(settings, "active_connection") == id)
-            {
-                settings.Remove("active_connection");
-            }
-
-            SessionStore.WriteSettings(this.hub.Home, settings);
-            return WebJson.Obj(("ok", true));
+            metadata[name] = ModelData.Metadata(name, this.hub.Home);
         }
 
-        if (operation == "models")
-        {
-            Require(id.Length > 0 && profiles[id] is JsonObject, "No such connection.");
-            profiles[id]!["models"] = data["models"]?.DeepClone() ?? new JsonArray();
-            settings["connections"] = profiles;
-            SessionStore.WriteSettings(this.hub.Home, settings);
-            return WebJson.Obj(("ok", true));
-        }
-
-        if (id.Length == 0)
-        {
-            id = "c" + Guid.NewGuid().ToString("N")[..8];
-        }
-
-        var newConfig = data["config"] is JsonObject given ? (JsonObject)given.DeepClone() : new JsonObject();
-        var name = WebJson.GetString(data, "name", id);
-        var existingProfile = profiles[id] as JsonObject;
-        var stored = existingProfile is not null ? (JsonObject)existingProfile.DeepClone() : new JsonObject();
-        stored["name"] = name;
-        stored["config"] = newConfig;
-        if (data.ContainsKey("models"))
-        {
-            stored["models"] = data["models"]?.DeepClone();
-        }
-
-        profiles[id] = stored;
-        settings["connections"] = profiles;
-        if (data["key"] is JsonValue keyNode && keyNode.TryGetValue<string>(out var key) && key.Trim().Length > 0)
-        {
-            var env = WebJson.GetString(newConfig, "api_key_env", "OPENAI_API_KEY");
-            SessionStore.SetApiKey(this.hub.Home, env, key.Trim());
-        }
-
-        SessionStore.WriteSettings(this.hub.Home, settings);
-        return WebJson.Obj(("id", id), ("ok", true), ("check_required", false));
+        return WebJson.Obj(
+            ("models", models), ("current", WebJson.GetString(cfg, "model").Length > 0 ? cfg["model"]?.DeepClone() : null),
+            ("metadata", metadata));
     }
 
     private JsonObject Cleanup(JsonObject data)
@@ -249,53 +249,7 @@ public sealed partial class Workbench
         var values = (JsonObject)data["values"]!;
         Require(values.All(kv => AdvancedKeys.Contains(kv.Key)), "Unknown advanced setting.");
         Require(values.ToJsonString(WebJson.Compact).Length <= 100_000, "Settings are too large.");
-        foreach (var (key, value) in values)
-        {
-            if (value is null)
-            {
-                continue;
-            }
-
-            switch (key)
-            {
-                case "api_base":
-                    ValidateEndpoint(WebJson.GetString(WebJson.Obj(("v", value)), "v"));
-                    break;
-                case "provider":
-                    var provider = WebJson.GetString(WebJson.Obj(("v", value)), "v");
-                    Require(provider is "openai-responses" or "openai-chat" or "anthropic" or "github-copilot", "Unknown provider.");
-                    break;
-                case "auth":
-                    var mode = WebJson.GetString(WebJson.Obj(("v", value)), "v");
-                    Require(mode is "auto" or "chatgpt" or "api_key" or "google" or "none", "Unknown authentication method.");
-                    break;
-                case "api_key_env":
-                    var envName = WebJson.GetString(WebJson.Obj(("v", value)), "v");
-                    Require(Regex.IsMatch(envName, "^[A-Za-z_][A-Za-z0-9_]*$"), "Choose the environment variable containing the API key.");
-                    break;
-                case "context_window":
-                case "max_output_tokens":
-                    Require(value is JsonValue tv && tv.TryGetValue<int>(out var number) && number is >= 1 and <= 100_000_000,
-                        $"Invalid {key} token limit.");
-                    break;
-                case "bash_timeout_s":
-                case "retry_budget_s":
-                    Require(value is JsonValue sv && sv.TryGetValue<double>(out var seconds) && seconds is >= 1 and <= 86400,
-                        $"{key} must be 1–86400 seconds.");
-                    break;
-                case "request_extra":
-                case "shell_environment_policy":
-                case "gateway":
-                case "compaction":
-                case "model_options":
-                    Require(value is JsonObject, $"{key} must be a JSON object.");
-                    break;
-                default:
-                    Require(value is JsonValue, $"Invalid {key}.");
-                    break;
-            }
-        }
-
+        Connections.ValidateAdvanced(values);
         var settings = SessionStore.ReadSettings(this.hub.Home);
         foreach (var (key, value) in values)
         {
@@ -311,21 +265,6 @@ public sealed partial class Workbench
 
         SessionStore.WriteSettings(this.hub.Home, settings);
         return WebJson.Obj(("ok", true));
-    }
-
-    private static void ValidateEndpoint(string value)
-    {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
-            || uri.Host.Length == 0 || !string.IsNullOrEmpty(uri.UserInfo)
-            || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
-        {
-            throw new WorkbenchException("Use an http(s) endpoint without credentials, query parameters or fragments.");
-        }
-
-        if (uri.Scheme != "https" && uri.Host is not ("127.0.0.1" or "localhost" or "::1"))
-        {
-            throw new WorkbenchException("Remote endpoints must use HTTPS. HTTP is allowed only on loopback.");
-        }
     }
 
     private JsonObject Skill(JsonObject data)

@@ -23,6 +23,26 @@ public static partial class SessionStore
 
     private static readonly ConcurrentDictionary<string, object> SettingsGates = new();
 
+    /// <summary>Замок настроек домашнего каталога: один для чтения-изменения-записи config.json.</summary>
+    public static object SettingsGateFor(string home) => SettingsGates.GetOrAdd(Path.GetFullPath(home), _ => new object());
+
+    /// <summary>Домашний каталог Freehand только владельцу на Unix (0700).</summary>
+    public static void SecureHome(string home)
+    {
+        Directory.CreateDirectory(home);
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(home,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+            }
+        }
+    }
+
     /// <summary>Каталог сессий: <c>&lt;home&gt;/sessions</c>.</summary>
     public static string SessionsDir(string home) => Path.Combine(home, "sessions");
 
@@ -161,6 +181,7 @@ public static partial class SessionStore
     /// <summary>Записывает настройки атомарно через временный файл.</summary>
     public static void WriteSettings(string home, JsonObject data)
     {
+        SecureHome(home);
         SyncConnection(data);
         WebJson.WriteAtomic(Path.Combine(home, "config.json"), data);
     }
@@ -193,10 +214,39 @@ public static partial class SessionStore
     /// <summary>Меняет один ключ настроек; битый файл не перезаписывается.</summary>
     public static void SaveSetting(string home, string key, JsonNode? value)
     {
-        var gate = SettingsGates.GetOrAdd(Path.GetFullPath(home), _ => new object());
-        lock (gate)
+        lock (SettingsGateFor(home))
         {
             var data = ReadSettings(home);
+            data[key] = value?.DeepClone();
+            WriteSettings(home, data);
+        }
+    }
+
+    /// <summary>Сохраняет настройку сессии в config.json, только если сессия на активном подключении (session.save_session_setting).</summary>
+    public static void SaveSessionSetting(string home, JsonObject config, string key, JsonNode? value)
+    {
+        lock (SettingsGateFor(home))
+        {
+            var data = ReadSettings(home);
+            var active = WebJson.GetString(data, "active_connection");
+            if (active.Length > 0 && WebJson.GetString(config, "connection_id") != active)
+            {
+                return;
+            }
+
+            if (!JsonNode.DeepEquals(config["gateway"], data["gateway"]))
+            {
+                return;
+            }
+
+            if (config["gateway"] is not JsonObject gw || gw.Count == 0)
+            {
+                if (Connections.Identity(config) != Connections.Identity(Connections.ConfigOf(data)))
+                {
+                    return;
+                }
+            }
+
             data[key] = value?.DeepClone();
             WriteSettings(home, data);
         }
@@ -205,8 +255,7 @@ public static partial class SessionStore
     /// <summary>Удаляет ключ настроек.</summary>
     public static void RemoveSetting(string home, string key)
     {
-        var gate = SettingsGates.GetOrAdd(Path.GetFullPath(home), _ => new object());
-        lock (gate)
+        lock (SettingsGateFor(home))
         {
             var data = ReadSettings(home);
             data.Remove(key);
@@ -224,25 +273,113 @@ public static partial class SessionStore
     /// <summary>Сохраняет или удаляет ключ API в <c>auth.json</c>.</summary>
     public static void SetApiKey(string home, string env, string? key)
     {
-        var path = Path.Combine(home, "auth.json");
-        var auth = WebJson.ReadObject(path) ?? new JsonObject();
-        var keys = auth["api_keys"] as JsonObject ?? new JsonObject();
-        if (string.IsNullOrEmpty(key))
+        SecureHome(home);
+        lock (SettingsGateFor(home))
         {
-            keys.Remove(env);
-        }
-        else
-        {
-            keys[env] = key;
-        }
+            var path = Path.Combine(home, "auth.json");
+            var auth = WebJson.ReadObject(path) ?? new JsonObject();
+            var keys = auth["api_keys"] as JsonObject ?? new JsonObject();
+            if (string.IsNullOrEmpty(key))
+            {
+                keys.Remove(env);
+            }
+            else
+            {
+                keys[env] = key;
+            }
 
-        auth["api_keys"] = keys;
-        WebJson.WriteAtomic(path, auth);
+            auth["api_keys"] = keys;
+            PrivateWrite(path, auth);
+        }
     }
 
-    /// <summary>Есть ли вход ChatGPT (refresh_token в auth.json); в порте вход не реализован.</summary>
-    public static bool HasLogin(string home) => WebJson.ReadObject(Path.Combine(home, "auth.json")) is { } auth
-        && WebJson.GetString(auth, "refresh_token").Length > 0;
+    /// <summary>Атомарная запись закрытого файла (auth.json) с правами 0600 на Unix.</summary>
+    public static void PrivateWrite(string path, JsonNode? node) =>
+        WebJson.WriteAtomic(path, node, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+    /// <summary>Есть ли вход ChatGPT (refresh_token в auth.json, плоский или в active-аккаунте).</summary>
+    public static bool HasLogin(string home)
+    {
+        var auth = WebJson.ReadObject(Path.Combine(home, "auth.json"));
+        if (auth is null)
+        {
+            return false;
+        }
+
+        if (WebJson.GetString(auth, "refresh_token").Length > 0)
+        {
+            return true;
+        }
+
+        var active = WebJson.GetString(auth, "active");
+        return active.Length > 0 && auth["accounts"] is JsonObject accounts && accounts[active] is JsonObject account
+               && WebJson.GetString(account, "refresh_token").Length > 0;
+    }
+
+    /// <summary>Токен доступа входа ChatGPT из auth.json, если он сохранён.</summary>
+    public static string AccessToken(string home)
+    {
+        var auth = WebJson.ReadObject(Path.Combine(home, "auth.json"));
+        if (auth is null)
+        {
+            return string.Empty;
+        }
+
+        var direct = WebJson.GetString(auth, "access_token");
+        if (direct.Length > 0)
+        {
+            return direct;
+        }
+
+        var active = WebJson.GetString(auth, "active");
+        return active.Length > 0 && auth["accounts"] is JsonObject accounts && accounts[active] is JsonObject account
+            ? WebJson.GetString(account, "access_token")
+            : string.Empty;
+    }
+
+    /// <summary>Почта или тариф активного входа ChatGPT для строки учётных данных.</summary>
+    public static string LoginDetail(string home)
+    {
+        var auth = WebJson.ReadObject(Path.Combine(home, "auth.json"));
+        if (auth is null)
+        {
+            return string.Empty;
+        }
+
+        var active = WebJson.GetString(auth, "active");
+        var account = active.Length > 0 && auth["accounts"] is JsonObject accounts && accounts[active] is JsonObject found
+            ? found
+            : auth;
+        var email = WebJson.GetString(account, "email");
+        return email.Length > 0 ? email : WebJson.GetString(account, "plan");
+    }
+
+    /// <summary>Выход из ChatGPT: забыть токены, сохранив выданный client_id и остальные ключи.</summary>
+    public static void ClearLogin(string home)
+    {
+        var path = Path.Combine(home, "auth.json");
+        var auth = WebJson.ReadObject(path);
+        if (auth is null)
+        {
+            return;
+        }
+
+        foreach (var key in new[] { "access_token", "refresh_token", "id_token", "expires_at" })
+        {
+            auth.Remove(key);
+        }
+
+        var active = WebJson.GetString(auth, "active");
+        if (active.Length > 0 && auth["accounts"] is JsonObject accounts && accounts[active] is JsonObject account)
+        {
+            foreach (var key in new[] { "access_token", "refresh_token", "id_token", "expires_at" })
+            {
+                account.Remove(key);
+            }
+        }
+
+        PrivateWrite(path, auth);
+    }
 
     /// <summary>Ключ для переменной окружения: сначала окружение процесса, затем auth.json.</summary>
     public static string ApiKey(string home, string env)
@@ -284,8 +421,7 @@ public static partial class SessionStore
     /// <summary>Записывает решение о доверии к папке в настройки.</summary>
     public static void SetTrust(string home, string cwd, bool trusted)
     {
-        var gate = SettingsGates.GetOrAdd(Path.GetFullPath(home), _ => new object());
-        lock (gate)
+        lock (SettingsGateFor(home))
         {
             var data = ReadSettings(home);
             var projects = data["projects"] as JsonObject ?? new JsonObject();
@@ -298,7 +434,7 @@ public static partial class SessionStore
     public static partial class SessionStore
     {
         /// <summary>Конфигурация, которую получила бы новая сессия в этой папке (аналог session.new_config).</summary>
-        public static JsonObject NewConfig(string home, string cwd, bool project, string? metadataPath = null)
+        public static JsonObject NewConfig(string home, string cwd, bool project)
         {
             var settings = LoadSettings(home);
             var gateway = settings["gateway"] as JsonObject;
@@ -307,7 +443,7 @@ public static partial class SessionStore
                 gateway = null;
             }
 
-            var provider = WebJson.GetString(settings, "provider", "openai-responses");
+            var provider = Connections.NormalizeProvider(WebJson.GetString(settings, "provider"));
             var model = WebJson.GetString(settings, "model");
             if (gateway is not null && model.Length == 0)
             {
@@ -319,7 +455,7 @@ public static partial class SessionStore
                 model = provider switch
                 {
                     "anthropic" => "claude-opus-5-5",
-                    "github-copilot" => "auto",
+                    "copilot" => "auto",
                     "openai-chat" => string.Empty,
                     _ => "gpt-6.1-sol",
                 };
@@ -350,12 +486,9 @@ public static partial class SessionStore
             {
                 "anthropic" => "https://api.anthropic.com",
                 "openai-chat" => "https://api.openai.com/v1",
-                "github-copilot" => "https://api.githubcopilot.com",
+                "copilot" => "https://api.githubcopilot.com",
                 _ => "https://api.openai.com/v1",
             };
-            var env = provider == "anthropic"
-                ? WebJson.GetString(settings, "api_key_env", "ANTHROPIC_API_KEY")
-                : WebJson.GetString(settings, "api_key_env", "OPENAI_API_KEY");
             var config = WebJson.Obj(
                 ("provider", provider),
                 ("model", model),
@@ -363,7 +496,6 @@ public static partial class SessionStore
                 ("workdir", cwd),
                 ("auth", "auto"),
                 ("api_base", gateway is not null ? WebJson.GetString(gateway, "api_base") : apiBase),
-                ("api_key_env", env),
                 ("progress_updates", true),
                 ("next_question", false),
                 ("project_instructions", project && Trust(home, cwd) == true),
@@ -389,24 +521,41 @@ public static partial class SessionStore
             }
 
             var chosen = WebJson.GetString(config, "model");
+            if (config["model_options"] is JsonObject modelOptions && modelOptions[chosen] is JsonObject options)
+            {
+                foreach (var key in new[]
+                         {
+                             "context_window", "max_output_tokens", "image_max_bytes", "reasoning_effort",
+                             "request_extra", "service_tier",
+                         })
+                {
+                    if (options[key] is not null)
+                    {
+                        config[key] = options[key]!.DeepClone();
+                    }
+                }
+            }
+
             if (config["context_window"] is null)
             {
-                config["context_window"] = ModelData.ContextWindow(chosen, metadataPath, home);
+                config["context_window"] = ModelData.ContextWindow(chosen, home);
             }
 
             config["reasoning_effort"] = ModelData.FitEffort(WebJson.GetString(config, "reasoning_effort", "high"),
-                ModelData.Efforts(config, chosen, metadataPath, home));
+                ModelData.Efforts(config, chosen, home));
+            var keyEnv = Connections.KeyEnv(config);
+            config["api_key_env"] = keyEnv.Length > 0 ? keyEnv : null;
             return config;
         }
 
         /// <summary>Создаёт каталог новой сессии со всеми файлами; возвращает полный путь каталога.</summary>
         public static string Create(string home, string? cwd, bool interactive, bool web, JsonObject? worktree = null,
-            string? metadataPath = null)
+            bool? project = null)
         {
             var id = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N")[..6];
             var dir = SessionPath(home, id);
             Directory.CreateDirectory(dir);
-            var project = cwd is not null;
+            var isProject = project ?? cwd is not null;
             if (cwd is null)
             {
                 cwd = Path.GetFullPath(Path.Combine(home, "workspaces", id));
@@ -416,22 +565,22 @@ public static partial class SessionStore
             var sessionInfo = WebJson.Obj(
                 ("id", id),
                 ("cwd", cwd),
-                ("project", project ? cwd : null),
+                ("project", isProject ? cwd : null),
                 ("created", DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture)),
                 ("interactive", interactive));
             var trustedIn = worktree is not null && WebJson.GetString(worktree, "project").Length > 0
                 ? WebJson.GetString(worktree, "project")
                 : cwd;
-            if (worktree is not null && project)
+            if (worktree is not null && isProject)
             {
                 sessionInfo["project"] = WebJson.GetString(worktree, "project");
                 sessionInfo["worktree"] = WebJson.Obj(
                     ("branch", WebJson.GetString(worktree, "branch")), ("base", WebJson.GetString(worktree, "base")));
             }
 
-            var config = NewConfig(home, cwd, project, metadataPath);
+            var config = NewConfig(home, cwd, isProject);
             config["workdir"] = cwd;
-            if (!project)
+            if (!isProject)
             {
                 config["project_instructions"] = false;
             }

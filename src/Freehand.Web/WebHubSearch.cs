@@ -170,7 +170,7 @@ public sealed partial class WebHub
             return this.options.CreateChatClient(cwd, (JsonObject)config.DeepClone());
         }
 
-        var provider = WebJson.GetString(config, "provider", "openai-responses");
+        var provider = Connections.NormalizeProvider(WebJson.GetString(config, "provider"));
         var model = WebJson.GetString(config, "model");
         var env = WebJson.GetString(config, "api_key_env");
         if (env.Length == 0)
@@ -201,25 +201,44 @@ public sealed partial class WebHub
         return new OpenAIChatClientProvider().CreateChatClient(settings);
     }
 
-    /// <summary>Список моделей для выбора без сетевого обнаружения: сохранённые или текущая модель.</summary>
-    public JsonObject ModelsReply(JsonObject cfg)
+    /// <summary>Список моделей для выбора: сохранённый список подключения или сетевое обнаружение (ui.models_reply).</summary>
+    public async Task<JsonObject> ModelsReplyAsync(JsonObject cfg, CancellationToken cancellationToken = default)
     {
         var current = WebJson.GetString(cfg, "model");
-        var models = new List<string>();
-        if (cfg["models"] is JsonArray saved)
+        var models = Connections.SavedModels(cfg, this.Home);
+        if (models is null)
         {
-            models.AddRange(saved.Select(n => n?.GetValue<string>() ?? string.Empty).Where(m => m.Length > 0));
-        }
+            var provider = Connections.NormalizeProvider(WebJson.GetString(cfg, "provider"));
+            var own = Connections.ProviderBase(provider);
+            var baseUrl = WebJson.GetString(cfg, "api_base", own).TrimEnd('/');
+            var defaultEndpoint = own.Length > 0 && baseUrl == own.TrimEnd('/')
+                                  && (cfg["gateway"] is not JsonObject);
+            var settings = SessionStore.LoadSettings(this.Home);
+            if (this.options.CreateChatClient is not null && defaultEndpoint
+                && settings["connections"] is not JsonObject)
+            {
+                // Подставная модель в тестах и встраивании без настроенных подключений: сеть не трогаем.
+                models = new List<string>();
+                if (cfg["models"] is JsonArray saved)
+                {
+                    models.AddRange(saved.Select(n => n?.GetValue<string>() ?? string.Empty).Where(m => m.Length > 0));
+                }
 
-        if (models.Count == 0 && current.Length > 0)
-        {
-            models.Add(current);
+                if (models.Count == 0 && current.Length > 0)
+                {
+                    models.Add(current);
+                }
+            }
+            else
+            {
+                models = await ModelDiscovery.FetchAsync(cfg, this.Home, cancellationToken);
+            }
         }
 
         var efforts = new JsonObject();
         foreach (var name in models)
         {
-            efforts[name] = WebJson.Node(ModelData.Efforts(cfg, name, this.MetadataPath, this.Home));
+            efforts[name] = WebJson.Node(ModelData.Efforts(cfg, name, this.Home));
         }
 
         return WebJson.Obj(
