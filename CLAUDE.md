@@ -43,8 +43,9 @@ context size, tokens, cost, time) after every turn.
 - `src/Freehand.Harbor/` + `integrations/harbor/` — Harbor benchmark runtime (`freehand-harbor`) and the Python
   shim/adapter.
 - `desktop/` — Electron shell around `freehand-web`.
-- `docs/` — English documentation (parity report, config, web UI, ACP, security, Copilot, Google Vertex,
-  benchmarks); `docs/zh/` holds Chinese translations. Component READMEs are English with `README.zh.md` next to them.
+- `README.md` — the default Chinese README; `README.en.md` is the English one. `docs/` — English documentation
+  (parity report, config, web UI, ACP, security, Copilot, Google Vertex, benchmarks); `docs/zh/` holds Chinese
+  translations. Component READMEs are English with `README.zh.md` next to them.
 - `tests/Freehand.Tests/` — xUnit v3 tests on `Microsoft.Testing.Platform` (714 tests; 711 pass and 3 skip on a
   Windows machine without `pwsh`). Tests use fake `IChatClient`/HTTP handlers, no network or keys.
 - `Freehand.slnx` — the solution. Package versions are in `Directory.Packages.props` (central package management).
@@ -66,8 +67,9 @@ context size, tokens, cost, time) after every turn.
   the user's consent.
 - Check facts about external packages against documentation or NuGet XML documentation
   (`~/.nuget/packages/<pkg>/<ver>/lib/*/*.xml`), not from memory.
-- Documentation is kept in English (`README.md`, `docs/*.md`, component READMEs) with Chinese translations
-  (`README.zh.md`, `docs/zh/*.md`); Russian documentation files are not kept. Update both languages together.
+- The root `README.md` is Chinese by default and English is secondary (`README.en.md`); `docs/*.md` and component
+  READMEs are English with Chinese translations (`docs/zh/*.md`, component `README.zh.md`); Russian documentation
+  files are not kept. Update both languages together.
 
 ## Child session
 

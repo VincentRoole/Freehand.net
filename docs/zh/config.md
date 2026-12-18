@@ -151,7 +151,7 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
 }
 ```
 
-键：`freehand:global:memory`、`freehand:project:<id>:memory`、`freehand:{global|project:<id>}:skill:<name>`、`freehand:{global|project:<id>}:kv:<key>`、`freehand:history:<conversation>`。`<id>` 是 `ProjectId` 或项目路径的哈希。同步在会话开始前与每个任务结束后执行；冲突时保留本地副本（`MEMORY.local-<time>.md`、`skills-conflicts/<name>-<time>`）。服务器不可用时只在文件上工作并给出一条警告；密码只来自 `FREEHAND_VALKEY_PASSWORD` 或 `appsettings.Local.json`；无密码/TLS 的远程地址会给出警告。模型自己的键通过 `kv` 子命令访问：
+键：`freehand:global:memory`、`freehand:project:<id>:memory`、`freehand:{global|project:<id>}:skill:<name>`、`freehand:{global|project:<id>}:kv:<key>`、`freehand:history:<conversation>`。`<id>` 是 `ProjectId` 或项目路径的哈希。同步在会话开始前与每个任务结束后执行；冲突时保留本地副本（`MEMORY.local-<time>.md`、`skills-conflicts/<name>-<time>`）。服务器不可用时只在文件上工作并给出一条警告；密码只来自 `FREEHAND_VALKEY_PASSWORD` 或 `appsettings.Local.json`；无密码或无 TLS 的远程地址会给出警告。模型自己的键通过 `kv` 子命令访问：
 
 ```powershell
 freehand-agents kv set notes/plan "step 1" --ttl 12h
