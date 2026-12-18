@@ -15,6 +15,9 @@ public sealed partial class WebServer
 
     private static readonly Regex Checkpoint = new("^[0-9a-f]{7,64}$", RegexOptions.Compiled);
 
+    /// <summary>历史分页游标 "<end>:<offset>"：页返回的 older 原样带回（\z 而不是 $：末尾的换行符不算）。</summary>
+    private static readonly Regex HistoryCursor = new(@"\A[0-9]{1,12}:[0-9]{1,20}\z", RegexOptions.Compiled);
+
     private async Task HandleGetAsync(HttpContext ctx, string path, Dictionary<string, string> query)
     {
         var hub = this.hub;
@@ -152,10 +155,44 @@ public sealed partial class WebServer
         else if (parts.Count == 3 && parts[0] == "api" && parts[1] == "sessions")
         {
             var controller = hub.Controller(parts[2]);
-            await ReplyJson(ctx, WebJson.Obj(
-                ("state", controller.State()), ("history", SessionJournal.History(controller.Dir)),
-                ("asset_ticket", this.IssueTicket($"/api/sessions/{parts[2]}/", string.Empty)),
-                ("asset_ticket_expires_in", this.options.TicketTtlSeconds)));
+            JsonObject page;
+            var mode = query.GetValueOrDefault("history", string.Empty);
+            if (mode is "recent" or "sent")
+            {
+                // history=recent：最近的一页，更早的按 before 游标一页页往前取；history=sent：输入框 ↑ 回忆更早的输入
+                var before = query.GetValueOrDefault("before", string.Empty);
+                var sentOnly = mode == "sent";
+                if ((before.Length > 0 || sentOnly) && !HistoryCursor.IsMatch(before))
+                {
+                    throw new WebException(400, "Invalid history cursor.");
+                }
+
+                page = controller.HistoryIndex.Page(controller.Dir, before, sentOnly)
+                    ?? throw new WebException(409, "Conversation changed. Reopen it to see earlier messages.",
+                        "history_changed");
+                if (before.Length > 0)
+                {
+                    await ReplyJson(ctx, page);            // 更早的一页：状态和票据由打开会话时的首页给出
+                    return;
+                }
+            }
+            else
+            {
+                page = WebJson.Obj(("history", SessionJournal.History(controller.Dir)));
+            }
+
+            // {"state": ..., **page, "asset_ticket": ..., "asset_ticket_expires_in": ...}：页里的节点挪进回复（一个节点只能有一个父节点）
+            var reply = WebJson.Obj(("state", controller.State()));
+            foreach (var key in page.Select(item => item.Key).ToList())
+            {
+                var value = page[key];
+                page.Remove(key);
+                reply[key] = value;
+            }
+
+            reply["asset_ticket"] = this.IssueTicket($"/api/sessions/{parts[2]}/", string.Empty);
+            reply["asset_ticket_expires_in"] = this.options.TicketTtlSeconds;
+            await ReplyJson(ctx, reply);
         }
         else if (parts.Count == 5 && parts[0] == "api" && parts[1] == "sessions"
                  && parts[3] is "images" or "queued-images")

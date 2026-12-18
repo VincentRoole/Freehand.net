@@ -47,6 +47,9 @@ public sealed partial class SessionController
     private CancellationTokenSource? shellCancel;
     private bool shellRunning;
 
+    /// <summary>这个会话日志的轮次索引：GET 会话时按需分页（相当于 Controller.history_index）。</summary>
+    public HistoryIndex HistoryIndex { get; } = new();
+
     /// <summary>打开磁盘上已有会话的控制器。</summary>
     public SessionController(WebHub hub, string dir, string id)
     {

@@ -2,7 +2,7 @@
 
 [English](parity-report.md) | [中文](zh/parity-report.md)
 
-State of the port as of 2026-12-18 (`master`). The original is only read as a reference (`microsoft/FreeHand`,
+State of the port as of 2026-12-19 (`master`). The original is only read as a reference (`microsoft/FreeHand`,
 Python); paths below are relative to the roots of the two repositories. Ratings:
 
 - **aligned** — the port behaves like the original (or only differs in things nobody observes);
@@ -39,8 +39,9 @@ providers and interfaces now cover those areas.
 - **Web (`Freehand.Web`)** now has the integrated terminal (ConPTY on Windows, `pty` on Unix, up to 12 sessions),
   file snapshots and rewind, next-question suggestions (`next_question`), MCP tool discovery,
   `/api/workbench/limits` and `limits-install`, ChatGPT/Copilot/Google sign-in, loopback HTML previews
-  (`preview_url` from `Freehand.Preview`) and a background mode (`freehand-web --daemon`, `web.json`, idle exit,
-  `stale` in the `web --background`/ensure result; `freehand-agents web --background` reuses or starts it).
+  (`preview_url` from `Freehand.Preview`), a background mode (`freehand-web --daemon`, `web.json`, idle exit,
+  `stale` in the `web --background`/ensure result; `freehand-agents web --background` reuses or starts it) and the
+  session history index with on-demand paging (official #780: `GET /api/sessions/{id}?history=recent|sent&before=`).
 - **ACP (`Freehand.Acp`)** implements the protocol surface (sessions, prompts, cancel, load, images, session-scoped
   MCP over stdio/HTTP, `mcp` bridge). The ACP host creates the core with `stream=false`, so a reply is one
   `agent_message_chunk`; retry/transport events and the `stopped_refusal`/`context_full` statuses are not emitted as
@@ -64,7 +65,7 @@ providers and interfaces now cover those areas.
 | Google Cloud / Vertex AI | aligned / still behind | ADC `authorized_user`/`service_account`, OAuth loopback, Gemini/Claude clients; `external_account`/`impersonated` unsupported |
 | `freehand` CLI | deliberately different subset | many subcommands; sign-ins and `limits` not wired to `Freehand.Auth`; model client is Chat Completions only |
 | `freehand-agents` TUI | aligned / deliberately different | theme/brand, `/theme`, snapshots, export, stats, Git flow, voice, suggestions; theme detect uses `COLORFGBG` only (no OSC 11/2031 query) |
-| Web server and page | aligned / deliberately different | original `wwwroot`, terminal, snapshots, suggestions, MCP discovery, limits, sign-in, daemon; `workbench-ui.json` has no revision ordering |
+| Web server and page | aligned / deliberately different | original `wwwroot`, terminal, snapshots, suggestions, MCP discovery, limits, sign-in, daemon, session history index and paging (#780); `workbench-ui.json` has no revision ordering |
 | HTML previews (`Freehand.Preview`) | aligned in Web; not applicable to ACP | loopback grants and CSP; web `preview_url` works; ACP does not expose previews |
 | ACP | aligned / still behind | full v1 surface and session MCP; non-streaming configuration, no retry/transport events |
 | Desktop shell | deliberately different | Electron shell launches `freehand-web --port 0` in the foreground and supervises it; does not use `--daemon`; packaging not exercised |
@@ -126,6 +127,16 @@ providers and interfaces now cover those areas.
 
 - ASP.NET Core/Kestrel on `127.0.0.1` with the original `wwwroot` page (25 files), token/ticket checks, CSP,
   `Host`/`Origin` checks, SSE events with `Last-Event-ID`.
+- Session history (official #780): `HistoryIndex` (`HistoryIndex.cs`) keeps the turn boundaries of `log/journal.jsonl`,
+  a parsed tail and the file state per session (`SessionController.HistoryIndex`); appends are parsed incrementally,
+  a rewritten or replaced journal is indexed again, a half-written last line is never cached. `GET /api/sessions/{id}
+  ?history=recent` returns the newest page (`history`, `previews`, `older`), `&before=<cursor>` the page before it
+  (page only), `?history=sent&before=` the inputs of that block for the composer; a stale cursor is `409
+  history_changed`, a malformed one `400`; without `history` the whole history is still returned. The page renders
+  a page in one `DocumentFragment` (`replay`/`olderFragment`), loads earlier pages on click, on scrolling to the
+  top, for the timeline rail and for in-page search (`loadThrough`), and pages ↑ through `history=sent`.
+  C# has no `os.path.samestat`: the index recognises "the same file, grown" by length, write time and the last
+  1 KB of the previously indexed prefix instead of the inode.
 - Workbench: files, Git panel, scripts, skills, CSV preview, per-turn snapshots/rewind, integrated terminal
   (ConPTY on Windows, `pty` on Unix; up to 12), MCP tool discovery (`/api/mcp/{name}/tools`), settings, trash,
   workspaces, usage, tasks, model metadata/icons, connections, advanced settings, state (`workbench-ui.json`).
@@ -187,9 +198,13 @@ providers and interfaces now cover those areas.
 
 ### 10. Tests, CI and verification
 
-- 716 tests on xUnit v3 + `Microsoft.Testing.Platform`: 713 pass, 3 skip on this Windows machine (symlink
-  privilege, two `pwsh` tests because PowerShell 7 is absent). On GitHub runners `pwsh` is present, so those two
-  run; the symlink test may still skip without privileges.
+- 720 tests on xUnit v3 + `Microsoft.Testing.Platform`: 719 pass, 1 skip on this Windows machine (symlink
+  privilege; PowerShell 7 is installed, so the two `pwsh` tests run). On GitHub runners `pwsh` is present too; the
+  symlink test may still skip without privileges.
+- Added `SessionHistoryTests` (official `tests/test_session_history.py`): paged windows joined equal the whole
+  history (queued messages, images, a rewind), `previews` counts, `history=sent` without a cursor is `400`, a bad
+  cursor `400`, a stale cursor after a rewind `409`, an append parses only the new lines (`ParsedLines`), a
+  rewritten/replaced journal is rebuilt, an oversized turn stays whole and a half-written last line is retried.
 - Fixed flaky test: `LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` used a `codex.cmd` fake server that read
   stdin with `cmd.exe` `set /p`; back-to-back piped lines are sometimes lost, timing out the RPC. The Windows
   fixture now runs a PowerShell fake server (`[Console]::In.ReadLine()`), verified with 20 consecutive runs and
@@ -212,6 +227,9 @@ providers and interfaces now cover those areas.
 7. Google `external_account` and `impersonated_service_account` credentials are unsupported.
 8. On Unix the Freehand home is kept at 0700 and `auth.json`/`web.json` are written 0600; other files such as `config.json` follow the process umask (see [security.md](security.md)).
 9. Harbor Docker flow and `linux-x64` publish are unverified; `Freehand.Voice` ONNX inference is unverified.
+10. `SessionJournal.Timeline` does not restore replies and tool arguments that the original before 0.1 clipped in
+    the journal from `transcript.json` (`_known_calls`, which #780 made lazy): sessions written by this port are
+    never clipped that way; only journals of such old original sessions would show the clipped text.
 
 ## Not verified here
 

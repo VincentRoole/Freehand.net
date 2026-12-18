@@ -2,7 +2,7 @@
 
 [English](parity-report.md) | 中文
 
-移植状态截至 2026-12-18（`master`）。原版仅作为只读参考（`microsoft/FreeHand`，Python）；下文路径分别相对于两个仓库的根目录。评级：
+移植状态截至 2026-12-19（`master`）。原版仅作为只读参考（`microsoft/FreeHand`，Python）；下文路径分别相对于两个仓库的根目录。评级：
 
 - **一致** — 行为与原版相同（或差异无人可观察）；
 - **有意不同** — Windows / .NET / `IChatClient` / C# 服务端的实现选择；
@@ -17,7 +17,7 @@
 - **会话配置** 由 `Agent` 直接从 `config.json` 读取：`shell_environment_policy`（`inherit`/`exclude`/`include_only`/`set`，且始终向 shell 传入 `FREEHAND_SESSION`）、`retry_budget_s`、`request_max_retries`、`stream_max_retries`、`unbounded_connection_retries`、`stream_idle_timeout_ms`、`stream`（流式默认关闭）、`keep_reasoning_items`、`parallel_tool_calls`、`prompt_cache_key: false`、`image_max_bytes`、`progress_updates`、`compaction`、`pricing_per_token`、`service_tier`、`send_reasoning`、`max_output_tokens`、`request_extra`、`accounts`、`reasoning_effort`、`reasoning_summary`、`workdir`、`bash_timeout_s`、`tool_output_max_chars`、`context_window`、`status_line`、`trace_dir`。
 - **Provider（`Freehand.OpenAI`、`Freehand.Anthropic`、`Freehand.Auth`）** 发送提示缓存键与会话头（Responses 中的 `prompt_cache_key`，Chat Completions 的 `x-session-id`；现在 `prompt_cache_key: false` 会同时关闭两者）、缓存断点、默认 `high` 的推理强度（含 `off`/`xhigh`/`max`）、推理回传与保存（加密推理项、带签名的 thinking 块、`reasoning_content`/`reasoning_details`）、`service_tier`、`max_output_tokens`、`request_extra`、`accounts` 部署映射。
 - **使用登录的界面**：Web UI（`/api/login`）与 Host TUI/CLI（`freehand-agents login`）支持 ChatGPT 套餐、GitHub Copilot、Google Cloud/Vertex AI；独立 `freehand` CLI 对上述登录和 `limits` 仍输出未接入提示。
-- **Web（`Freehand.Web`）** 现已集成终端（Windows 为 ConPTY，Unix 为 `pty`，最多 12 个）、文件快照与回滚、下一问题建议（`next_question`）、MCP 工具发现、`/api/workbench/limits` 与 `limits-install`、ChatGPT/Copilot/Google 登录、回环 HTML 预览（`Freehand.Preview` 提供 `preview_url`）以及后台模式（`freehand-web --daemon`、`web.json`、空闲退出、`web --background`/ensure 结果中的 `stale`；`freehand-agents web --background` 复用或启动它）。
+- **Web（`Freehand.Web`）** 现已集成终端（Windows 为 ConPTY，Unix 为 `pty`，最多 12 个）、文件快照与回滚、下一问题建议（`next_question`）、MCP 工具发现、`/api/workbench/limits` 与 `limits-install`、ChatGPT/Copilot/Google 登录、回环 HTML 预览（`Freehand.Preview` 提供 `preview_url`）、后台模式（`freehand-web --daemon`、`web.json`、空闲退出、`web --background`/ensure 结果中的 `stale`；`freehand-agents web --background` 复用或启动它），以及按需分页的会话历史索引（官方 #780：`GET /api/sessions/{id}?history=recent|sent&before=`）。
 - **ACP（`Freehand.Acp`）** 实现了协议面（会话、提示、取消、加载、图片、stdio/HTTP 的会话级 MCP、`mcp` 桥）。ACP 宿主创建核心时 `stream=false`，因此回复是单个 `agent_message_chunk`；重试/传输事件以及 `stopped_refusal`/`context_full` 状态不会作为 ACP 通知发出。`Freehand.Preview` 已接入 Web API，尚未接入 ACP。
 - **测试与 CI**：716 个 xUnit v3 测试（Windows 本机 713 通过、3 跳过：符号链接权限与缺少 `pwsh`）。此前偶发失败的 `LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` 不再依赖 `cmd.exe` 的 `set /p` 管道行为（假 Codex 服务器改为 PowerShell 脚本）。`.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上构建、运行全部测试与两个 Node 静态检查。
 
@@ -35,7 +35,7 @@
 | Google Cloud / Vertex AI | 一致 / 仍落后 | ADC `authorized_user`/`service_account`、OAuth loopback、Gemini/Claude 客户端；不支持 `external_account`/`impersonated` |
 | `freehand` CLI | 有意不同的子集 | 子命令丰富；登录与 `limits` 未接入 `Freehand.Auth`；模型客户端仅 Chat Completions |
 | `freehand-agents` TUI | 一致 / 有意不同 | 主题/品牌、`/theme`、快照、导出、统计、Git 流程、语音、建议；主题检测仅用 `COLORFGBG`（无 OSC 11/2031 查询） |
-| Web 服务与页面 | 一致 / 有意不同 | 原版 `wwwroot`、终端、快照、建议、MCP 发现、限额、登录、后台模式；`workbench-ui.json` 无修订排序 |
+| Web 服务与页面 | 一致 / 有意不同 | 原版 `wwwroot`、终端、快照、建议、MCP 发现、限额、登录、后台模式、会话历史索引与分页（#780）；`workbench-ui.json` 无修订排序 |
 | HTML 预览（`Freehand.Preview`） | Web 一致；ACP 不适用 | 回环授权与 CSP；Web `preview_url` 可用；ACP 未暴露 |
 | ACP | 一致 / 仍落后 | 完整 v1 协议面与会话 MCP；非流式配置，无重试/传输事件 |
 | 桌面壳 | 有意不同 | Electron 前台启动并监管 `freehand-web --port 0`；未使用 `--daemon`；打包未验证 |
@@ -79,6 +79,7 @@
 ### 5. Web 服务与界面（`src/Freehand.Web`）
 
 - ASP.NET Core/Kestrel 仅监听 `127.0.0.1`，使用原版 `wwwroot` 页面（25 个文件），具备令牌/票据校验、CSP、`Host`/`Origin` 校验、带 `Last-Event-ID` 的 SSE。
+- 会话历史（官方 #780）：`HistoryIndex`（`HistoryIndex.cs`）为每个会话保存 `log/journal.jsonl` 的轮次边界、已解析的尾部和文件状态（`SessionController.HistoryIndex`）；追加只解析新写的部分，被重写或替换的日志从头重建索引，写了一半的最后一行不缓存。`GET /api/sessions/{id}?history=recent` 返回最近的一页（`history`、`previews`、`older`），`&before=<游标>` 返回更早的一页（只有这一页），`?history=sent&before=` 返回该段中此人的输入供输入框使用；过期的游标返回 `409 history_changed`，格式不对返回 `400`；不带 `history` 时仍返回完整历史。页面用一个 `DocumentFragment` 一次渲染一页（`replay`/`olderFragment`），点击按钮、滚到顶部、时间线轨道和页内查找都会按需加载更早的页（`loadThrough`），↑ 通过 `history=sent` 分页。C# 没有 `os.path.samestat`：索引用长度、写入时间和已解析前缀末尾 1 KB 的字节（而非 inode）判断"同一个文件变长了"。
 - 工作台：文件、Git 面板、脚本、技能、CSV 预览、按回合快照/回滚、集成终端（Windows 为 ConPTY，Unix 为 `pty`，最多 12 个）、MCP 工具发现（`/api/mcp/{name}/tools`）、设置、回收站、工作区、用量、任务、模型元数据/图标、连接、高级设置、状态（`workbench-ui.json`）。
 - 会话：`SessionStore` 把高级设置复制到每个新会话的 `config.json`，核心按此应用（`request_extra`、`service_tier`、`max_output_tokens`、`compaction`、重试键、`stream_idle_timeout_ms`、`unbounded_connection_retries`，`shell_environment_policy` 通过 home 配置读取等）。聊天进行中可实时修改 `model`、`reasoning_effort`、`progress_updates`、`next_question`。
 - 登录与 Provider：`/api/login` 支持 `chatgpt`、`copilot`（需先同意明文存储）、`google`/`vertex`/`vertex-claude`（回环 OAuth）与 API 密钥。`ResolveChatClient` 根据会话配置创建 Anthropic、Copilot、Vertex Gemini/Claude、Responses 或 Chat Completions 客户端。
@@ -116,7 +117,8 @@
 
 ### 10. 测试、CI 与验证
 
-- xUnit v3 + `Microsoft.Testing.Platform` 共 716 个测试：本机 Windows 上 713 通过、3 跳过（符号链接权限；因未安装 PowerShell 7 而跳过的两个 `pwsh` 测试）。GitHub runner 带 `pwsh`，因此这两个测试会执行；符号链接测试在无权限时仍可能跳过。
+- xUnit v3 + `Microsoft.Testing.Platform` 共 720 个测试：本机 Windows 上 719 通过、1 跳过（符号链接权限；本机已安装 PowerShell 7，两个 `pwsh` 测试会执行）。GitHub runner 同样带 `pwsh`；符号链接测试在无权限时仍可能跳过。
+- 新增 `SessionHistoryTests`（对应官方 `tests/test_session_history.py`）：分页窗口拼起来等于完整历史（排队消息、图片、回退）、`previews` 数量、`history=sent` 不带游标为 `400`、非法游标 `400`、回退后旧游标 `409`、追加只解析新增的行（`ParsedLines`）、被重写/替换的日志重建、超大一轮保持完整、写了一半的最后一行可重试。
 - 修复的偶发测试：`LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` 原先用 `codex.cmd` 模拟服务器，通过 `cmd.exe` 的 `set /p` 读取 stdin；连续到达的管道行有时会丢失，导致 RPC 超时。Windows 测试夹具现改用 PowerShell 假服务器（`[Console]::In.ReadLine()`），已连续运行 20 次并做 5 次完整测试验证（添加新缓存键测试前后分别为 3 次与 2 次）。
 - 新增 `ProviderCacheTests.PromptCacheKeyFalse_OmitsCacheKeyAndSessionHeaders`：`prompt_cache_key = false` 时 Responses 与 Chat Completions 都不发送缓存键和会话头。
 - `.github/workflows/ci.yml`：在 `ubuntu-latest` 与 `windows-latest` 上执行 Release 构建 `Freehand.slnx`、`dotnet test --project … -c Release --no-build`、`node scripts/check-web.mjs`、`node desktop/scripts/check.js`；.NET SDK 来自 `global.json`（`11.0.100`，`rollForward: latestFeature`），Node 22。
@@ -132,6 +134,7 @@
 7. 不支持 Google `external_account` 与 `impersonated_service_account` 凭据。
 8. Unix 上 `~/.freehand` 与 `auth.json` 已按 0700/0600 处理，其他文件（如 `config.json`）沿用进程 umask（见 [security.md](security.md)）。
 9. Harbor Docker 流程与 `linux-x64` 发布未验证；`Freehand.Voice` ONNX 推理未验证。
+10. `SessionJournal.Timeline` 不会像原版那样从 `transcript.json` 还原 0.1 之前被截断在日志里的回复和工具参数（`_known_calls`，#780 将其改为按需读取）：本移植写出的日志从不像那样截断，只有这类旧原版会话的日志会显示截断后的文本。
 
 ## 本次未验证
 

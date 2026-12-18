@@ -17,4 +17,8 @@
     <ProjectReference Include="..\Freehand.Acp\Preview\Freehand.Preview.csproj" />
     <ProjectReference Include="..\Freehand.Workbench\Freehand.Workbench.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 测试读取 HistoryIndex.ParsedLines，确认追加后索引只解析新写的部分 -->
+    <InternalsVisibleTo Include="Freehand.Tests" />
+  </ItemGroup>
 </Project>

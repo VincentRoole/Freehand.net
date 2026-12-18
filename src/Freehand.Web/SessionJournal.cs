@@ -94,11 +94,17 @@ public static class SessionJournal
     }
 
     /// <summary>从日志中获取会话时间线记录（相当于 export.timeline）。</summary>
-    public static List<JsonObject> Timeline(string dir)
+    public static List<JsonObject> Timeline(string dir) => Timeline(dir, null, 0);
+
+    /// <summary>
+    /// 时间线记录，可来自给定的日志事件（分页时是其中的一页）。first 是这页之前已有的提问数：回退的
+    /// users 按整个会话计数，减去它才是这一页里的位置。
+    /// </summary>
+    public static List<JsonObject> Timeline(string dir, List<JsonObject>? records, int first)
     {
         var raw = new List<JsonObject>();
         JsonObject? pending = null;
-        foreach (var ev in Journal(dir))
+        foreach (var ev in records ?? Journal(dir))
         {
             var kind = WebJson.GetString(ev, "kind");
             if (kind is "user" or "interrupt" or "assistant" or "rewind" && pending is not null)
@@ -250,7 +256,7 @@ public static class SessionJournal
                 }
             }
 
-            var n = WebJson.GetInt(entry, "users");
+            var n = Math.Max(0, WebJson.GetInt(entry, "users") - first);
             var from = n < starts.Count ? starts[n] : result.Count;
             if (from < result.Count)
             {
@@ -262,14 +268,22 @@ public static class SessionJournal
     }
 
     /// <summary>作为界面事件的会话历史（相当于 control.history）。</summary>
-    public static JsonArray History(string dir)
+    public static JsonArray History(string dir) => History(dir, null, 0, 0);
+
+    /// <summary>
+    /// 作为界面事件的历史，可只由给定的日志事件（分页时是其中的一页）构成。first 是这页之前已有的提问数
+    /// （n 从它数起）；imageOffset 是 StoredImages 中这页第一条消息之前已占用的图片数：图片按发送顺序存放，
+    /// 回退后的消息仍留着它的图片，所以数显示的消息会错。
+    /// </summary>
+    public static JsonArray History(string dir, List<JsonObject>? records, int first, int imageOffset)
     {
         var output = new JsonArray();
-        var asked = 0;
+        var asked = first;
+        records ??= Journal(dir);
         var stored = SessionStore.StoredImages(dir);
-        var storedIndex = 0;
+        var storedIndex = imageOffset;
         var pictures = new Dictionary<double, List<string>>();
-        foreach (var ev in Journal(dir))
+        foreach (var ev in records)
         {
             if (WebJson.GetString(ev, "kind") == "user" && WebJson.GetInt(ev, "images") > 0)
             {
@@ -284,7 +298,7 @@ public static class SessionJournal
             }
         }
 
-        foreach (var e in Timeline(dir))
+        foreach (var e in Timeline(dir, records, first))
         {
             var kind = WebJson.GetString(e, "kind");
             JsonObject entry;

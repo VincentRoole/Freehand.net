@@ -719,6 +719,7 @@ const syncLatest = () => {
 };
 let lastScrollTop = 0;                                // where the page last put it, or the person did
 const toBottom = () => {
+  if (view.replaying) return;                       // 测量每个追加的步骤都会强制布局不断变长的日志
   view.stuck = true;
   view.unseenContent = false;
   log.scrollTop = log.scrollHeight;
@@ -726,6 +727,7 @@ const toBottom = () => {
   syncLatest();
 };
 function followScroll() {
+  if (log.scrollTop < lastScrollTop && log.scrollTop < 100) log.querySelector(".earlier")?.loadPage();
   if (log.scrollTop < lastScrollTop - 1) view.stuck = fromBottom() < 8;      // up: let go, unless at the bottom
   else if (fromBottom() < 24) { view.stuck = true; view.unseenContent = false; }
   lastScrollTop = log.scrollTop;
@@ -735,12 +737,14 @@ function followScroll() {
 function add(node, where) {
   if (!node.dataset.seq) node.dataset.seq = String(view.seq = (view.seq || 0) + 1);   // the order things came in
   const stick = nearBottom();
-  const parent = where || log;
+  const parent = where || view.replayRoot || log;
   // while the model works its line stays last, at the foot of the turn: what comes in goes in above it
   const line = parent === log ? view.working || (log.lastElementChild?.matches(".turn.live") ? log.lastElementChild
     : null) : null;
   if (line && line !== node) log.insertBefore(node, line); else parent.appendChild(node);
-  if (stick) toBottom(); else syncLatest();
+  if (!view.replaying) {
+    if (stick) toBottom(); else syncLatest();
+  }
   return node;
 }
 
@@ -1104,14 +1108,15 @@ function settle(change) {
 
 // *end*：回合最后一个事件发生的时间。
 function foldTurn(end = view.clock) {
+  const root = view.replayRoot || log;
   const stick = nearBottom();
-  const anchor = view.replaying ? null : log.lastElementChild;
+  const anchor = view.replaying ? null : root.lastElementChild;
   const top = anchor ? anchor.getBoundingClientRect().top : 0;
   const finished = end;
   let nodes = [];
   let last = null;                                    // 回合中该用户最后一条消息之后的节点
   let start = null;                                   // 开启该回合的那条消息
-  for (let n = log.lastElementChild; n && !n.matches(".turn:not(.live)"); n = n.previousElementSibling) {
+  for (let n = root.lastElementChild; n && !n.matches(".turn:not(.live)"); n = n.previousElementSibling) {
     if (n === view.working) continue;
     if (!n.matches(".you")) { nodes.unshift(n); continue; }
     last = last || nodes;
@@ -1121,7 +1126,8 @@ function foldTurn(end = view.clock) {
     nodes = [];
   }
   // 回合的回答是它最后说的话，前提是其后没有别的内容（未随工作一起被折叠掉）
-  const answer = start && last && [...last].reverse().find((x) => x.parentNode === log && x.matches(".say:not(.think)"));
+  const answer = start && last && [...last].reverse()
+    .find((x) => x.parentNode === root && x.matches(".say:not(.think)"));
   if (answer && !answer.querySelector(".foot")) {
     answerFoot(answer, Number(start.dataset.n), finished);
     // 回合所改变的内容是其回答的一部分：位于回答的文本和时间之上，而不是之下
@@ -1742,7 +1748,7 @@ function showEvent(ev) {
       if (ev.problem) notice(ev.problem);           // 在轮次中途选择却未能设置的模型
       break;
     case "user":
-      log.querySelector(".welcome")?.remove();
+      if (!view.replaying) log.querySelector(".welcome")?.remove();
       closeBlocks();
       endGroup();
       if (!view.replaying) removeWaiting(ev);
@@ -1757,7 +1763,7 @@ function showEvent(ev) {
       }
       if (!ev.queued) {                               // 即点击"重试"所发送的那条，且只有最新的失败才有它
         view.asked = { n: ev.n, text: ev.text };
-        log.querySelectorAll(".again").forEach((b) => b.remove());
+        (view.replayRoot || log).querySelectorAll(".again").forEach((b) => b.remove());
         if (!view.replaying) setChanges(null);        // 一条新消息：到目前为止还没有任何变化
       }
       view.sent.push(ev.text);
@@ -1986,14 +1992,14 @@ function showEvent(ev) {
       if (view.tool) { endTool(view.tool, { ok: false, status: "stopped", output: view.tool.live }); view.tool = null; }
       endGroup();
       const good = ev.status === "replied" || ev.status === "done";
-      if (!Array.isArray(view.state?.queued_messages)) {
+      if (!view.replaying && !Array.isArray(view.state?.queued_messages)) {
         view.waiting = view.waiting.filter((note) => {
           if (good && note.dataset.mode === "queue") return true;
           note.remove();
           return false;
         });
       }
-      syncOutbox();
+      if (!view.replaying) syncOutbox();
       settle(foldTurn);
       view.workDescription = "";
       const text = good ? "" : ev.summary || ENDINGS[ev.status] || "The turn failed.";
@@ -2070,30 +2076,101 @@ function withLinks(node, text) {
   return node;
 }
 
-function drawHistory(history, busy = false) {
+// 把一段历史回放到 root（日志本身，或屏幕外的一个片段）里；回放期间的 view 状态是临时的。
+function replay(history, busy, root) {
+  Object.assign(view, { replayRoot: root, replaying: true, retry: null, callNodes: new Set(), text: null,
+    tool: null, group: null, editing: null, workDescription: "", paced: new Set(), userMessages: new Set(),
+    sent: [], asked: null, clock: 0 });
+  const last = history.at(-1);
+  const running = busy && last?.type === "tool" && !last.done;   // 中途打开：这条命令还在运行
+  try {
+    for (const ev of running ? history.slice(0, -1) : history) show(ev);
+    closeBlocks();
+    if (running) view.tool = addTool(last.name, last.args);
+    if (!busy) { endGroup(); foldTurn(); }
+  } finally {
+    view.replaying = false;
+    view.replayRoot = null;
+  }
+}
+
+function earlierButton(cursor, previews) {
+  const button = el("button", "earlier", "Load earlier messages");
+  button.type = "button";
+  button.previews = previews;
+  button.cursor = cursor;
+  button.addEventListener("click", () => button.loadPage());
+  let pending;
+  const load = sessionLoad;
+  const current = () => load === sessionLoad && button.isConnected;
+  button.loadPage = () => current() && (pending ||= fetchPage());
+  async function fetchPage() {
+    button.disabled = true;
+    button.textContent = "Loading…";
+    try {
+      const page = await api(`/api/sessions/${view.session}?history=recent&before=${encodeURIComponent(cursor)}`);
+      if (!current()) return false;
+      const fragment = olderFragment(page.history);
+      if (page.older) fragment.prepend(earlierButton(page.older, previews.slice(0, page.history[0].n)));
+      const anchor = button.nextElementSibling, top = anchor.getBoundingClientRect().top;
+      button.replaceWith(fragment);
+      const shift = anchor.getBoundingClientRect().top - top;
+      log.scrollTop += shift;
+      lastScrollTop = log.scrollTop;
+      view.stuck = fromBottom() < 8;
+      syncLatest();
+      return true;
+    } catch (err) {
+      if (current()) {
+        pending = null;
+        button.disabled = false;
+        button.textContent = "Load earlier messages";
+        toast(err.message);
+      }
+      return false;
+    }
+  }
+  return button;
+}
+
+// 数据流可能还在往最后一轮里写。较早的轮次只在屏幕外回放，不替换活动节点、它们的选择、图片、
+// 展开的详情，也不动正在进行的回复的状态。
+function olderFragment(history) {
+  const fragment = document.createDocumentFragment(), live = { ...view };
+  try {
+    view.state = view.sentPics = null;
+    replay(history, false, fragment);
+    fragment.querySelectorAll(".again").forEach((b) => b.remove());
+    live.sent = view.sent.concat(live.sent);
+    for (const key of view.userMessages) live.userMessages.add(key);
+  } finally {
+    Object.assign(view, live);
+  }
+  return fragment;
+}
+
+// 查找和轨道跳转可能需要不止一页。重复点击也共用一个进行中的滚动请求。
+async function loadThrough(n, wanted = () => true) {
+  const load = sessionLoad;
+  while (load === sessionLoad && wanted()) {
+    const earlier = log.querySelector(".earlier");
+    if (!earlier || earlier.previews.length <= n) return true;
+    if (!await earlier.loadPage()) break;
+  }
+  return false;
+}
+
+function drawHistory(history, busy = false, older = null, previews = []) {
+  backlog.at = -1;
   clearTimeout(view.retryTimer);
-  view.retry = null;
-  view.callNodes = new Set();
-  view.text = view.tool = view.group = view.editing = null;
-  view.workDescription = "";
-  view.paced = new Set();
   view.waiting = [];
   syncOutbox();
-  view.userMessages = new Set();
-  view.sent = [];
-  view.asked = null;
-  view.clock = 0;
   setWorking(false);
-  log.replaceChildren();
+  const fragment = document.createDocumentFragment();
+  replay(history, busy, fragment);
+  if (older) fragment.prepend(earlierButton(older, previews));
+  log.replaceChildren(fragment);
   if (!history.length) { log.append(welcome()); toBottom(); return; }
-  const last = history[history.length - 1];
-  const running = busy && last.type === "tool" && !last.done;     // opened mid-turn: this command is still going
-  view.replaying = true;
-  for (const ev of running ? history.slice(0, -1) : history) show(ev);
-  closeBlocks();
-  if (running) view.tool = addTool(last.name, last.args);
-  if (!busy) { endGroup(); foldTurn(); }
-  view.replaying = false;
   if (busy) { ensureLive(); foldLive(); }             // opened while the model works
   if (busy) view.clock = Date.now();
   toBottom();
@@ -3037,7 +3114,13 @@ function sessionRow(s, meta) {
   }
   // 圆点已经表明会话正在运行：该行保留其时间，而不是用文字重复它
   row.append(name, el("span", "meta", s.archived ? `archived · ${meta}` : meta), more);
-  const open = () => { $("app").classList.remove("nav"); drawSideButtons(); guard(openSession)(s.id); };
+  const open = async () => {
+    $("app").classList.remove("nav");
+    drawSideButtons();
+    row.setAttribute("aria-busy", "true");
+    try { await guard(openSession)(s.id); }
+    finally { row.removeAttribute("aria-busy"); }
+  };
   row.addEventListener("click", open);
   // 右键点击（或键盘的菜单键）会打开该行自己的菜单，就像桌面应用中的位置一样
   row.addEventListener("contextmenu", (event) => {
@@ -3658,7 +3741,7 @@ async function openSession(id, carry = false) {
   const current = () => load === sessionLoad;
   let data;
   try {
-    data = await api(`/api/sessions/${id}`);
+    data = await api(`/api/sessions/${id}?history=recent`);
   } catch (err) {
     if (!current()) return false;
     window.freehandSuggestions?.resume();
@@ -3688,7 +3771,7 @@ async function openSession(id, carry = false) {
   keep("freehand.lastSession", id);
   if (location.hash !== `#${id}`) history.pushState(null, "", `#${id}`);    // Back goes to the one before
   setState(null);
-  drawHistory(data.history, atWork(data.state));
+  drawHistory(data.history, atWork(data.state), data.older, data.previews);
   setState(data.state);
   window.freehandSuggestions?.resume();
   // Focus the loaded conversation now, not after the stream handshake: the person may navigate while it connects.
@@ -3818,7 +3901,7 @@ const input = $("input");
 // the session, so in any browser), then what this browser sent in other sessions. Past the newest, ↓ brings back
 // what you were typing.
 const SENT_KEY = "freehand.sent";
-const backlog = { at: -1, list: [], draft: "" };
+let backlog = { at: -1 };
 function sentElsewhere() {
   try {
     const all = JSON.parse(localStorage.getItem(SENT_KEY) || "[]");
@@ -3840,16 +3923,44 @@ function backlogStep(older) {
   if (older && backlog.at < 0 && before) return false;
   if (older ? before.includes("\n") : backlog.at < 0 || after.includes("\n")) return false;
   if (backlog.at < 0) {
-    backlog.list = [...new Set([...view.sent.slice().reverse(), ...sentElsewhere().reverse()])];
-    backlog.draft = input.value;
+    backlog = { at: -1, draft: input.value, cursor: log.querySelector(".earlier")?.cursor, list: [] };
+    appendSent(backlog, view.sent);
   }
   const next = backlog.at + (older ? 1 : -1);
-  if (next >= backlog.list.length) return false;
+  if (next >= backlog.list.length && !backlog.cursor) return false;
   backlog.at = next;
-  setInput(next < 0 ? backlog.draft : backlog.list[next]);
-  grow();
-  backlog.at = next;
+  if (next < backlog.list.length) showBacklog();
+  else if (!backlog.loading) void olderInputs(backlog);
   return true;
+}
+function appendSent(browse, sent) {
+  const fallback = browse.cursor ? [] : sentElsewhere().reverse();
+  browse.list = [...new Set([...browse.list, ...sent.slice().reverse(), ...fallback])];
+}
+function showBacklog() {
+  setInput(backlog.at < 0 ? backlog.draft : backlog.list[backlog.at]);
+  grow();
+}
+// 重复按方向键时，请求还在进行中也会移动要找的位置；新的草稿或会话优先。
+async function olderInputs(browse) {
+  const load = sessionLoad;
+  const current = () => load === sessionLoad && backlog === browse && browse.at >= browse.list.length;
+  browse.loading = true;
+  try {
+    while (browse.cursor && current()) {
+      const page = await api(`/api/sessions/${view.session}?history=sent&before=${encodeURIComponent(browse.cursor)}`);
+      if (!current()) return;
+      if (document.activeElement !== input) { browse.at = -1; return; }
+      browse.cursor = page.older;
+      appendSent(browse, page.sent);
+    }
+    browse.at = Math.min(backlog.at, browse.list.length - 1);
+    showBacklog();
+  } catch (err) {
+    if (current()) { browse.at = browse.list.length - 1; toast(err.message); }
+  } finally {
+    browse.loading = false;
+  }
 }
 // What the page puts in the input, through the editing commands, so Cmd+Z takes it back.
 function setInput(text, caret = text.length) {
@@ -6289,7 +6400,7 @@ for (const node of [log, $("drawer-body")]) {
 }
 log.addEventListener("scroll", followScroll);
 initPanelResize();
-conversationTimeline(log, () => { view.stuck = false; syncLatest(); });
+conversationTimeline(log, () => { view.stuck = false; syncLatest(); }, loadThrough);
 for (const node of [log, $("drawer-body")]) node.addEventListener("click", (event) => {
   const button = event.target.closest("[data-copy], [data-wrap]");
   if (!button) return;
@@ -6451,9 +6562,17 @@ document.addEventListener("keydown", (event) => {
 // The desktop app has no find of its own; the browser's does not open folded work. Matches are marked with the CSS
 // highlight API, so the page itself is not changed, and a match in folded work opens its fold.
 const finder = { ranges: [], at: -1 };
-function findMatches() {
+async function findMatches() {
   const q = $("findtext").value.toLowerCase();
   finder.ranges = [];
+  if (q && log.querySelector(".earlier")) {
+    $("findcount").textContent = "Loading…";
+    const wanted = () => !$("findbar").hidden && $("findtext").value.toLowerCase() === q;
+    if (!await loadThrough(0, wanted)) {
+      if (wanted()) $("findcount").textContent = "";
+      return;
+    }
+  }
   if (q) {
     const walk = document.createTreeWalker(log, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
@@ -6529,7 +6648,10 @@ document.addEventListener("keydown", (event) => {
   const mod = event.metaKey || event.ctrlKey;
   if (!mod || event.altKey) return;
   const key = event.key.toLowerCase();
-  if (key === "f" && !event.shiftKey && desktop) { event.preventDefault(); openFind(); }   // a browser has its own
+  if (key === "f" && !event.shiftKey && (desktop || !$("findbar").hidden || log.querySelector(".earlier"))) {
+    event.preventDefault();
+    openFind();  // 浏览器自带的查找看不到尚未加载的轮次
+  }
   else if (key === "g" && !$("findbar").hidden) { event.preventDefault(); stepMatch(event.shiftKey ? -1 : 1); }
 });
 

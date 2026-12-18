@@ -84,7 +84,7 @@ API (all routes require the token; summary):
 | GET | `/api/ping` | `build`, `version`, `busy`, `pid` |
 | GET | `/api/state` | overview: projects, sessions, pinned, new-session settings, theme |
 | GET | `/api/models`, `/api/settings`, `/api/commands`, `/api/archived`, `/api/search`, `/api/files` | lists, settings, commands, archive, search, files |
-| GET | `/api/sessions/{id}` | state, history, asset ticket |
+| GET | `/api/sessions/{id}` | state, history (the whole conversation), asset ticket; `?history=recent` / `?history=sent&before=` page it (see below) |
 | GET | `/api/sessions/{id}/events` | SSE stream (`hello`, missed events via `Last-Event-ID`/`after`, ping) |
 | GET | `/api/sessions/{id}/context`, `/changes`, `/rewind-preview`, `/export`, `/models`, `/file-info`, `/file-preview`, `/download`, `/file`, `/pdf`, `/images/{name}`, `/queued-images/{name}` | context, diff/snapshots, export, files, PDF, images |
 | POST | `/api/sessions`, `/api/sessions/{id}/{message,shell,config,title,flag,branch,delete,interrupt,unqueue,suggestion,file-action}` | create session, turn/queue, shell command, settings, branching, suggestion, etc. |
@@ -93,6 +93,27 @@ API (all routes require the token; summary):
 | POST | `/api/workbench/{connection-models,connection,state,restore,cleanup,purge,endpoint-key,advanced,skill,repair-config,scripts,terminal,open-folder,editor,save-as,promote,git,limits-install}` | workbench actions |
 | GET/POST | `/api/model-icons/<slug>.svg`, `/api/model-icons` | model icons from `Freehand.Catalog` |
 | GET | `/api/mcp/{name}/tools` | tools of a configured MCP server (discovery) |
+
+### Session history paging
+
+A long conversation is no longer sent whole when it is opened (official #780). The server keeps a per-session
+`HistoryIndex` (`src/Freehand.Web/HistoryIndex.cs`) of `log/journal.jsonl`: the turn boundaries, a small parsed tail
+and the file state. Appends extend it without reading the old prefix again; a rewritten or replaced journal is indexed
+from the start; a last line that is still being written is never cached as a boundary.
+
+- `GET /api/sessions/{id}?history=recent` → `{state, history, previews, older, asset_ticket, asset_ticket_expires_in}`.
+  `history` is the most recent page: at most 32 turns, 420 journal lines or 512 KB, ending at the file's end and
+  starting at a visible question, so a queued message stays with its work (one oversized turn is sent whole).
+  `previews` is `[{text, at}]` for every turn before the page; `older` is the cursor `"<turn>:<offset>"` of the page's
+  first turn, or `null` when the conversation is already whole.
+- `GET /api/sessions/{id}?history=recent&before=<older>` → only the page `{history, previews: [], older}`: the
+  next block of earlier turns. The page inserts it above what is shown with a "Load earlier messages" button,
+  keeps the reader's position, and the timeline rail and in-page search load whatever pages they need.
+- `GET /api/sessions/{id}?history=sent&before=<older>` → `{sent, older}`: the person's messages of that block
+  (including queued ones), for ↑ in the composer. `history=sent` without a cursor is `400`.
+- A cursor that does not match the index — the conversation was rewound, or the journal rewritten — is `409`
+  with code `history_changed` ("Conversation changed. Reopen it to see earlier messages."); a malformed cursor is
+  `400` ("Invalid history cursor."). Without `history` the route still returns the whole history.
 
 ## Features and limitations
 
@@ -138,6 +159,8 @@ dotnet test Freehand.slnx           # all tests, including WebServerTests
 
 `WebServerTests` start a real server on `127.0.0.1` with a free port, a fake `IChatClient` and a temporary
 `FREEHAND_HOME`: static files and token, tickets, `ping`, trust and a session with SSE, queue/interrupt, workbench
-(files, Git, scripts, skills, state), images/files/PDF, settings/models/trash. Browser end-to-end tests of the
-original (Chrome) are not part of this port; `desktop/` checks the same protocol via `/api/ping`, `/api/shutdown`,
-`/api/workbench/state`.
+(files, Git, scripts, skills, state), images/files/PDF, settings/models/trash. `SessionHistoryTests` check the
+history paging against the whole journal (queued messages, images, a rewind, `400`/`409`, the incremental index,
+an oversized turn and a half-written last line) — the scenarios of the original `tests/test_session_history.py`.
+Browser end-to-end tests of the original (Chrome) are not part of this port; `desktop/` checks the same protocol
+via `/api/ping`, `/api/shutdown`, `/api/workbench/state`.

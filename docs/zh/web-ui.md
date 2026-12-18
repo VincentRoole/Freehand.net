@@ -53,7 +53,7 @@ API（所有路由均需令牌；摘要）：
 | GET | `/api/ping` | `build`、`version`、`busy`、`pid` |
 | GET | `/api/state` | 概览：项目、会话、置顶、新会话设置、主题 |
 | GET | `/api/models`、`/api/settings`、`/api/commands`、`/api/archived`、`/api/search`、`/api/files` | 列表、设置、命令、归档、搜索、文件 |
-| GET | `/api/sessions/{id}` | 状态、历史、资源票据 |
+| GET | `/api/sessions/{id}` | 状态、完整历史、资源票据；`?history=recent` / `?history=sent&before=` 按页取（见下文） |
 | GET | `/api/sessions/{id}/events` | SSE 流（`hello`、按 `Last-Event-ID`/`after` 补发遗漏事件、心跳） |
 | GET | `/api/sessions/{id}/context`、`/changes`、`/rewind-preview`、`/export`、`/models`、`/file-info`、`/file-preview`、`/download`、`/file`、`/pdf`、`/images/{name}`、`/queued-images/{name}` | 上下文、差异/快照、导出、文件、PDF、图片 |
 | POST | `/api/sessions`、`/api/sessions/{id}/{message,shell,config,title,flag,branch,delete,interrupt,unqueue,suggestion,file-action}` | 创建会话、回合/排队、Shell 命令、设置、分支、建议等 |
@@ -62,6 +62,23 @@ API（所有路由均需令牌；摘要）：
 | POST | `/api/workbench/{connection-models,connection,state,restore,cleanup,purge,endpoint-key,advanced,skill,repair-config,scripts,terminal,open-folder,editor,save-as,promote,git,limits-install}` | 工作台操作 |
 | GET/POST | `/api/model-icons/<slug>.svg`、`/api/model-icons` | 来自 `Freehand.Catalog` 的模型图标 |
 | GET | `/api/mcp/{name}/tools` | 已配置 MCP 服务器的工具列表（发现） |
+
+### 会话历史分页
+
+打开长对话时不再一次发送整个历史（对应官方 #780）。服务器为每个会话保存一份 `HistoryIndex`（`src/Freehand.Web/HistoryIndex.cs`），
+记录 `log/journal.jsonl` 的轮次边界、少量已解析的尾部和文件状态。日志追加时只解析新写的部分，不重读旧前缀；被重写或替换的日志
+从头重建索引；最后一行还在写入时不缓存那个边界。
+
+- `GET /api/sessions/{id}?history=recent` → `{state, history, previews, older, asset_ticket, asset_ticket_expires_in}`。
+  `history` 是最近的一页：最多 32 轮、420 行日志或 512 KB，结尾是文件末尾，开头是一条可见的提问，因此排队消息和它的工作在一起
+  （单独一轮超限时整轮发送）。`previews` 是这一页之前每一轮的 `[{text, at}]`；`older` 是这一页第一轮的游标 `"<轮次>:<偏移>"`，
+  整个对话都在时为 `null`。
+- `GET /api/sessions/{id}?history=recent&before=<older>` → 只返回这一页 `{history, previews: [], older}`：更早的一段。
+  页面把它连同"加载更早的消息"按钮插到已显示内容之上，保持阅读位置；时间线轨道和页内查找会按需取完所需的页。
+- `GET /api/sessions/{id}?history=sent&before=<older>` → `{sent, older}`：这一段中此人发送的消息（包括排队中的），
+  供输入框 ↑ 回忆。`history=sent` 不带游标返回 `400`。
+- 游标与索引不一致——对话被回退，或日志被重写——返回 `409`、code 为 `history_changed`（"Conversation changed. Reopen it to
+  see earlier messages."）；游标格式不对返回 `400`（"Invalid history cursor."）。不带 `history` 参数时该路由仍返回完整历史。
 
 ## 功能与限制
 
@@ -82,4 +99,5 @@ node scripts/check-web.mjs          # wwwroot 静态检查与所有页面 .js �
 dotnet test Freehand.slnx           # 全部测试，包括 WebServerTests
 ```
 
-`WebServerTests` 在 `127.0.0.1` 的随机端口上启动真实服务，使用假 `IChatClient` 与临时 `FREEHAND_HOME`：静态文件与令牌、票据、`ping`、信任与会话 SSE、队列/中断、工作台（文件、Git、脚本、技能、状态）、图片/文件/PDF、设置/模型/回收站。原版的浏览器端到端测试（Chrome）未迁入本仓库；`desktop/` 通过 `/api/ping`、`/api/shutdown`、`/api/workbench/state` 检查同一协议。
+`WebServerTests` 在 `127.0.0.1` 的随机端口上启动真实服务，使用假 `IChatClient` 与临时 `FREEHAND_HOME`：静态文件与令牌、票据、`ping`、信任与会话 SSE、队列/中断、工作台（文件、Git、脚本、技能、状态）、图片/文件/PDF、设置/模型/回收站。`SessionHistoryTests` 对照整份日志检查历史分页（排队消息、图片、回退、`400`/`409`、索引增量扩展、超大一轮和写了一半的最后一行），
+即原版 `tests/test_session_history.py` 的场景。原版的浏览器端到端测试（Chrome）未迁入本仓库；`desktop/` 通过 `/api/ping`、`/api/shutdown`、`/api/workbench/state` 检查同一协议。
