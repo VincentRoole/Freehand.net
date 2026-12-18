@@ -140,6 +140,36 @@ public sealed class ShellTests : IDisposable
     }
 
     [Fact]
+    public async Task Bash_Cancellation_KillsImmediateLoop()
+    {
+        // Регрессия: дочерний процесс, запущенный Git Bash в первые мгновения после старта, мог не попасть
+        // в job object и пережить отмену, продолжая писать в файл.
+        var bash = Bash();
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            var heartbeat = Path.Combine(this.work, $"heartbeat-{attempt}.txt");
+            using var cts = new CancellationTokenSource();
+            var run = bash.RunAsync(
+                $"while true; do date +%s%N > heartbeat-{attempt}.txt; sleep 0.02; done",
+                60, this.work, cts.Token);
+            var wait = Stopwatch.StartNew();
+            while (!File.Exists(heartbeat) && wait.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            }
+
+            Assert.True(File.Exists(heartbeat), "команда не успела начать запись");
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+            var before = (File.GetLastWriteTimeUtc(heartbeat), new FileInfo(heartbeat).Length);
+            await Task.Delay(300, TestContext.Current.CancellationToken);
+            var after = (File.GetLastWriteTimeUtc(heartbeat), new FileInfo(heartbeat).Length);
+
+            Assert.Equal(before, after);
+        }
+    }
+
+    [Fact]
     public async Task Pwsh_CyrillicOutputAndExitCode()
     {
         var result = await Pwsh().RunAsync(

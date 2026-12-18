@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -177,79 +178,258 @@ public sealed partial class Shell
 
         var output = new StringBuilder();
         var watch = Stopwatch.StartNew();
-        using var process = Process.Start(info)
-            ?? throw new InvalidOperationException($"Не удалось запустить {this.ExecutablePath}.");
-
         // На Windows дерево по родительским PID ненадёжно: Git Bash (msys) эмулирует fork/exec, и потомки команды
-        // теряют связь с оболочкой — Kill(entireProcessTree) их не находит. Поэтому оболочка сразу помещается в
-        // job object: все её потомки попадают туда же, и таймаут убивает job целиком. Без флага KILL_ON_JOB_CLOSE
-        // отсоединённые задачи (nohup … &) переживают обычное завершение команды.
-        // ponytail: потомок, запущенный в первые микросекунды до AssignProcessToJobObject, в job не попадёт;
-        // точное решение — запуск с CREATE_SUSPENDED через CreateProcess, если это когда-нибудь проявится.
+        // теряют связь с оболочкой — Kill(entireProcessTree) их не находит. Поэтому оболочка помещается в job
+        // object, и таймаут или отмена убивает job целиком. Без KILL_ON_JOB_CLOSE отсоединённые задачи
+        // (nohup … &) переживают обычное завершение команды.
         using var job = OperatingSystem.IsWindows() ? NativeMethods.CreateJobObjectW(IntPtr.Zero, null) : null;
-        if (job is { IsInvalid: false })
-        {
-            NativeMethods.AssignProcessToJobObject(job, process.Handle);
-        }
+        Process? process = null;
+        StreamReader? stdoutReader = null;
+        StreamReader? stderrReader = null;
 
-        process.StandardInput.Close();   // stdin команды пуст, как /dev/null в оригинале
-
-        async Task Pump(StreamReader reader)
+        static string QuoteArgument(string argument)
         {
-            var buffer = new char[4096];
-            int n;
-            while ((n = await reader.ReadAsync(buffer)) > 0)
+            if (argument.Length > 0 && argument.IndexOfAny([' ', '\t', '"']) < 0)
             {
-                lock (output)
+                return argument;
+            }
+
+            var quoted = new StringBuilder("\"");
+            var slashes = 0;
+            foreach (var ch in argument)
+            {
+                if (ch == '\\')
                 {
-                    output.Append(buffer, 0, n);
+                    slashes++;
+                }
+                else if (ch == '"')
+                {
+                    quoted.Append('\\', slashes * 2 + 1).Append('"');
+                    slashes = 0;
+                }
+                else
+                {
+                    if (slashes > 0)
+                    {
+                        quoted.Append('\\', slashes);
+                        slashes = 0;
+                    }
+
+                    quoted.Append(ch);
                 }
             }
+
+            quoted.Append('\\', slashes * 2).Append('"');
+            return quoted.ToString();
         }
 
-        var reading = Task.WhenAll(Pump(process.StandardOutput), Pump(process.StandardError));
-        var timedOut = false;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
-        try
+        Task Pump(TextReader reader) => Task.Factory.StartNew(() =>
         {
-            await process.WaitForExitAsync(linked.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            timedOut = !cancellationToken.IsCancellationRequested;
-            if (job is { IsInvalid: false })
-            {
-                NativeMethods.TerminateJobObject(job, 1);
-            }
-
+            var buffer = new char[4096];
             try
             {
-                process.Kill(entireProcessTree: true);
+                int n;
+                while ((n = reader.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    lock (output)
+                    {
+                        output.Append(buffer, 0, n);
+                    }
+                }
             }
-            catch (InvalidOperationException)
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
-                // процесс успел завершиться сам
+                // канал закрыт после возврата команды; оставшийся вывод уже не нужен
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                // На Windows процесс стартует приостановленным, сразу попадает в job object и только потом
+                // возобновляется: иначе Git Bash успевает породить дочерний процесс до AssignProcessToJobObject,
+                // и отмена команды оставляет этот процесс живым.
+                IntPtr stdinRead = IntPtr.Zero, stdinWrite = IntPtr.Zero;
+                IntPtr stdoutRead = IntPtr.Zero, stdoutWrite = IntPtr.Zero;
+                IntPtr stderrRead = IntPtr.Zero, stderrWrite = IntPtr.Zero;
+                IntPtr environment = IntPtr.Zero, commandLine = IntPtr.Zero;
+                var processInfo = default(NativeMethods.ProcessInformation);
+                var started = false;
+                try
+                {
+                    if (!NativeMethods.CreatePipe(out stdinRead, out stdinWrite, IntPtr.Zero, 0)
+                        || !NativeMethods.CreatePipe(out stdoutRead, out stdoutWrite, IntPtr.Zero, 0)
+                        || !NativeMethods.CreatePipe(out stderrRead, out stderrWrite, IntPtr.Zero, 0)
+                        || !NativeMethods.SetHandleInformation(stdinRead, 0x1, 0x1)
+                        || !NativeMethods.SetHandleInformation(stdoutWrite, 0x1, 0x1)
+                        || !NativeMethods.SetHandleInformation(stderrWrite, 0x1, 0x1))
+                    {
+                        throw new Win32Exception(
+                            Marshal.GetLastWin32Error(), "Не удалось подготовить каналы ввода-вывода команды.");
+                    }
+
+                    NativeMethods.CloseHandle(stdinWrite);
+                    stdinWrite = IntPtr.Zero;   // stdin команды пуст, как /dev/null в оригинале
+
+                    var variables = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var pair in info.Environment)
+                    {
+                        if (pair.Value is not null)
+                        {
+                            variables[pair.Key] = pair.Value;
+                        }
+                    }
+
+                    var block = new StringBuilder();
+                    foreach (var (name, value) in variables)
+                    {
+                        block.Append(name).Append('=').Append(value).Append('\0');
+                    }
+
+                    block.Append('\0');
+                    environment = Marshal.StringToHGlobalUni(block.ToString());
+                    var line = new StringBuilder(QuoteArgument(this.ExecutablePath));
+                    foreach (var argument in info.ArgumentList)
+                    {
+                        line.Append(' ').Append(QuoteArgument(argument));
+                    }
+
+                    commandLine = Marshal.StringToHGlobalUni(line.ToString());
+                    var startup = new NativeMethods.StartupInfo
+                    {
+                        cb = Marshal.SizeOf<NativeMethods.StartupInfo>(),
+                        dwFlags = 0x00000100,   // STARTF_USESTDHANDLES — потоки задаются полями hStd*
+                        hStdInput = stdinRead,
+                        hStdOutput = stdoutWrite,
+                        hStdError = stderrWrite,
+                    };
+                    const uint creationFlags = 0x00000004 | 0x00000400 | 0x08000000;   // SUSPENDED | UNICODE_ENV | NO_WINDOW
+                    if (!NativeMethods.CreateProcessW(
+                            this.ExecutablePath, commandLine, IntPtr.Zero, IntPtr.Zero, true, creationFlags,
+                            environment, workingDirectory, ref startup, out processInfo))
+                    {
+                        throw new Win32Exception(
+                            Marshal.GetLastWin32Error(), $"Не удалось запустить {this.ExecutablePath}.");
+                    }
+
+                    started = true;
+                    NativeMethods.CloseHandle(stdinRead);
+                    stdinRead = IntPtr.Zero;
+                    NativeMethods.CloseHandle(stdoutWrite);
+                    stdoutWrite = IntPtr.Zero;
+                    NativeMethods.CloseHandle(stderrWrite);
+                    stderrWrite = IntPtr.Zero;
+                    if (job is { IsInvalid: false }
+                        && !NativeMethods.AssignProcessToJobObject(job, processInfo.hProcess))
+                    {
+                        throw new Win32Exception(
+                            Marshal.GetLastWin32Error(), "Не удалось поместить команду в job object.");
+                    }
+
+                    process = Process.GetProcessById(processInfo.dwProcessId);
+                    if (NativeMethods.ResumeThread(processInfo.hThread) == uint.MaxValue)
+                    {
+                        throw new Win32Exception(
+                            Marshal.GetLastWin32Error(), "Не удалось возобновить процесс команды.");
+                    }
+
+                    stdoutReader = new StreamReader(
+                        new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(stdoutRead, ownsHandle: true),
+                            FileAccess.Read), Encoding.UTF8);
+                    stdoutRead = IntPtr.Zero;
+                    stderrReader = new StreamReader(
+                        new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(stderrRead, ownsHandle: true),
+                            FileAccess.Read), Encoding.UTF8);
+                    stderrRead = IntPtr.Zero;
+                }
+                catch
+                {
+                    process?.Dispose();
+                    process = null;
+                    stdoutReader?.Dispose();
+                    stdoutReader = null;
+                    stderrReader?.Dispose();
+                    stderrReader = null;
+                    if (started)
+                    {
+                        NativeMethods.TerminateProcess(processInfo.hProcess, 1);
+                    }
+
+                    throw;
+                }
+                finally
+                {
+                    if (stdinRead != IntPtr.Zero) NativeMethods.CloseHandle(stdinRead);
+                    if (stdinWrite != IntPtr.Zero) NativeMethods.CloseHandle(stdinWrite);
+                    if (stdoutRead != IntPtr.Zero) NativeMethods.CloseHandle(stdoutRead);
+                    if (stdoutWrite != IntPtr.Zero) NativeMethods.CloseHandle(stdoutWrite);
+                    if (stderrRead != IntPtr.Zero) NativeMethods.CloseHandle(stderrRead);
+                    if (stderrWrite != IntPtr.Zero) NativeMethods.CloseHandle(stderrWrite);
+                    if (environment != IntPtr.Zero) Marshal.FreeHGlobal(environment);
+                    if (commandLine != IntPtr.Zero) Marshal.FreeHGlobal(commandLine);
+                    if (processInfo.hThread != IntPtr.Zero) NativeMethods.CloseHandle(processInfo.hThread);
+                    if (processInfo.hProcess != IntPtr.Zero) NativeMethods.CloseHandle(processInfo.hProcess);
+                }
+            }
+            else
+            {
+                process = Process.Start(info)
+                    ?? throw new InvalidOperationException($"Не удалось запустить {this.ExecutablePath}.");
+                process.StandardInput.Close();
+                stdoutReader = process.StandardOutput;
+                stderrReader = process.StandardError;
             }
 
-            await process.WaitForExitAsync(CancellationToken.None);
+            var running = process ?? throw new InvalidOperationException($"Не удалось запустить {this.ExecutablePath}.");
+            var reading = Task.WhenAll(Pump(stdoutReader!), Pump(stderrReader!));
+            var timedOut = false;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
+            try
+            {
+                await running.WaitForExitAsync(linked.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                timedOut = !cancellationToken.IsCancellationRequested;
+                if (job is { IsInvalid: false })
+                {
+                    NativeMethods.TerminateJobObject(job, 1);
+                    NativeMethods.WaitForSingleObject(job.DangerousGetHandle(), 5000);
+                }
+
+                try
+                {
+                    running.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // процесс успел завершиться сам
+                }
+
+                await running.WaitForExitAsync(CancellationToken.None);
+            }
+
+            // Фоновая команда (nohup … &) может унаследовать канал вывода и держать его открытым после выхода оболочки:
+            // ждём остаток вывода недолго, а не до её завершения.
+            await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
+            cancellationToken.ThrowIfCancellationRequested();
+            string text;
+            lock (output)
+            {
+                text = output.ToString();
+            }
+
+            return new ShellResult(text, running.ExitCode, timedOut, watch.Elapsed);
         }
         finally
         {
+            stdoutReader?.Dispose();
+            stderrReader?.Dispose();
+            process?.Dispose();
             File.Delete(script);
         }
-
-        // Фоновая команда (nohup … &) может унаследовать канал вывода и держать его открытым после выхода оболочки:
-        // ждём остаток вывода недолго, а не до её завершения.
-        await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
-        cancellationToken.ThrowIfCancellationRequested();
-        string text;
-        lock (output)
-        {
-            text = output.ToString();
-        }
-
-        return new ShellResult(text, process.ExitCode, timedOut, watch.Elapsed);
     }
 
     /// <summary>Job object Windows — убить все процессы команды разом.</summary>
@@ -269,6 +449,65 @@ public sealed partial class Shell
         [LibraryImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool CloseHandle(IntPtr handle);
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool TerminateProcess(IntPtr process, uint exitCode);
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        internal static partial uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CreateProcessW(
+            string? applicationName, IntPtr commandLine, IntPtr processAttributes, IntPtr threadAttributes,
+            [MarshalAs(UnmanagedType.Bool)] bool inheritHandles, uint creationFlags,
+            IntPtr environment, string? currentDirectory, ref StartupInfo startupInfo,
+            out ProcessInformation processInformation);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool CreatePipe(
+            out IntPtr readPipe, out IntPtr writePipe, IntPtr pipeAttributes, uint size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        internal static partial uint ResumeThread(IntPtr thread);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        internal struct StartupInfo
+        {
+            public int cb;
+            public IntPtr lpReserved;
+            public IntPtr lpDesktop;
+            public IntPtr lpTitle;
+            public int dwX;
+            public int dwY;
+            public int dwXSize;
+            public int dwYSize;
+            public int dwXCountChars;
+            public int dwYCountChars;
+            public int dwFillAttribute;
+            public int dwFlags;
+            public short wShowWindow;
+            public short cbReserved2;
+            public IntPtr lpReserved2;
+            public IntPtr hStdInput;
+            public IntPtr hStdOutput;
+            public IntPtr hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct ProcessInformation
+        {
+            public IntPtr hProcess;
+            public IntPtr hThread;
+            public int dwProcessId;
+            public int dwThreadId;
+        }
     }
 
     private sealed class SafeJobHandle() : Microsoft.Win32.SafeHandles.SafeHandleZeroOrMinusOneIsInvalid(true)
