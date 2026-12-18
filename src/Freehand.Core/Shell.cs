@@ -184,6 +184,8 @@ public sealed partial class Shell
         // (nohup … &) 会在命令正常结束后继续存活。
         using var job = OperatingSystem.IsWindows() ? NativeMethods.CreateJobObjectW(IntPtr.Zero, null) : null;
         Process? process = null;
+        // Windows 挂起启动路径中进程句柄的原始值：ExitCode 竞态兜底要靠它读取退出码。
+        IntPtr processHandle = IntPtr.Zero;
         StreamReader? stdoutReader = null;
         StreamReader? stderrReader = null;
 
@@ -327,6 +329,7 @@ public sealed partial class Shell
                             Marshal.GetLastWin32Error(), "Не удалось поместить команду в job object.");
                     }
 
+                    processHandle = processInfo.hProcess;
                     process = Process.GetProcessById(processInfo.dwProcessId);
                     if (NativeMethods.ResumeThread(processInfo.hThread) == uint.MaxValue)
                     {
@@ -421,7 +424,20 @@ public sealed partial class Shell
                 text = output.ToString();
             }
 
-            return new ShellResult(text, running.ExitCode, timedOut, watch.Elapsed);
+            // 竞态兜底：Windows 路径的进程由挂起的 CreateProcess 加 GetProcessById 创建，而非 Process.Start，
+            // 命令快速退出时等待的完成路径可能没有填充退出码状态，读 ExitCode 会抛 InvalidOperationException。
+            // 此时改从已持有的进程句柄读取退出码（尽力而为）；其余错误继续向上抛。
+            int exitCode;
+            try
+            {
+                exitCode = running.ExitCode;
+            }
+            catch (InvalidOperationException) when (OperatingSystem.IsWindows() && processHandle != IntPtr.Zero)
+            {
+                exitCode = (int)NativeMethods.GetExitCodeProcess(processHandle);
+            }
+
+            return new ShellResult(text, exitCode, timedOut, watch.Elapsed);
         }
         finally
         {
@@ -499,6 +515,9 @@ public sealed partial class Shell
             public IntPtr hStdOutput;
             public IntPtr hStdError;
         }
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        internal static partial uint GetExitCodeProcess(IntPtr process);
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct ProcessInformation

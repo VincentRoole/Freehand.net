@@ -19,7 +19,7 @@
 - **使用登录的界面**：Web UI（`/api/login`）与 Host TUI/CLI（`freehand-agents login`）支持 ChatGPT 套餐、GitHub Copilot、Google Cloud/Vertex AI；独立 `freehand` CLI 对上述登录和 `limits` 仍输出未接入提示。
 - **Web（`Freehand.Web`）** 现已集成终端（Windows 为 ConPTY，Unix 为 `pty`，最多 12 个）、文件快照与回滚、下一问题建议（`next_question`）、MCP 工具发现、`/api/workbench/limits` 与 `limits-install`、ChatGPT/Copilot/Google 登录、回环 HTML 预览（`Freehand.Preview` 提供 `preview_url`）以及后台模式（`freehand-web --daemon`、`web.json`、空闲退出、`web --background`/ensure 结果中的 `stale`；`freehand-agents web --background` 复用或启动它）。
 - **ACP（`Freehand.Acp`）** 实现了协议面（会话、提示、取消、加载、图片、stdio/HTTP 的会话级 MCP、`mcp` 桥）。ACP 宿主创建核心时 `stream=false`，因此回复是单个 `agent_message_chunk`；重试/传输事件以及 `stopped_refusal`/`context_full` 状态不会作为 ACP 通知发出。`Freehand.Preview` 已接入 Web API，尚未接入 ACP。
-- **测试与 CI**：714 个 xUnit v3 测试（Windows 本机 711 通过、3 跳过：符号链接权限与缺少 `pwsh`）。此前偶发失败的 `LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` 不再依赖 `cmd.exe` 的 `set /p` 管道行为（假 Codex 服务器改为 PowerShell 脚本）。`.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上构建、运行全部测试与两个 Node 静态检查。
+- **测试与 CI**：716 个 xUnit v3 测试（Windows 本机 713 通过、3 跳过：符号链接权限与缺少 `pwsh`）。此前偶发失败的 `LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` 不再依赖 `cmd.exe` 的 `set /p` 管道行为（假 Codex 服务器改为 PowerShell 脚本）。`.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上构建、运行全部测试与两个 Node 静态检查。
 
 ## 汇总表
 
@@ -116,7 +116,7 @@
 
 ### 10. 测试、CI 与验证
 
-- xUnit v3 + `Microsoft.Testing.Platform` 共 714 个测试：本机 Windows 上 711 通过、3 跳过（符号链接权限；因未安装 PowerShell 7 而跳过的两个 `pwsh` 测试）。GitHub runner 带 `pwsh`，因此这两个测试会执行；符号链接测试在无权限时仍可能跳过。
+- xUnit v3 + `Microsoft.Testing.Platform` 共 716 个测试：本机 Windows 上 713 通过、3 跳过（符号链接权限；因未安装 PowerShell 7 而跳过的两个 `pwsh` 测试）。GitHub runner 带 `pwsh`，因此这两个测试会执行；符号链接测试在无权限时仍可能跳过。
 - 修复的偶发测试：`LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` 原先用 `codex.cmd` 模拟服务器，通过 `cmd.exe` 的 `set /p` 读取 stdin；连续到达的管道行有时会丢失，导致 RPC 超时。Windows 测试夹具现改用 PowerShell 假服务器（`[Console]::In.ReadLine()`），已连续运行 20 次并做 5 次完整测试验证（添加新缓存键测试前后分别为 3 次与 2 次）。
 - 新增 `ProviderCacheTests.PromptCacheKeyFalse_OmitsCacheKeyAndSessionHeaders`：`prompt_cache_key = false` 时 Responses 与 Chat Completions 都不发送缓存键和会话头。
 - `.github/workflows/ci.yml`：在 `ubuntu-latest` 与 `windows-latest` 上执行 Release 构建 `Freehand.slnx`、`dotnet test --project … -c Release --no-build`、`node scripts/check-web.mjs`、`node desktop/scripts/check.js`；.NET SDK 来自 `global.json`（`11.0.100`，`rollForward: latestFeature`），Node 22。

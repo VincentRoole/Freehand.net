@@ -170,6 +170,19 @@ public sealed class ShellTests : IDisposable
     }
 
     [Fact]
+    public async Task Bash_ExitCode_SurvivesVeryFastExit_UnderLoad()
+    {
+        // 竞态回归：Windows 上进程经挂起的 CreateProcess + GetProcessById 创建而非 Process.Start，
+        // 快速退出的命令曾让读 ExitCode 抛出 InvalidOperationException。并行负载提高触发概率。
+        var shell = Bash();
+        var results = await Task.WhenAll(
+            Enumerable.Range(0, 16)
+                .Select(_ => shell.RunAsync("exit 7", 30, this.work, TestContext.Current.CancellationToken)));
+
+        Assert.All(results, result => Assert.Equal(7, result.ExitCode));
+    }
+
+    [Fact]
     public async Task Pwsh_CyrillicOutputAndExitCode()
     {
         var result = await Pwsh().RunAsync(

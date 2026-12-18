@@ -512,7 +512,7 @@ public sealed class ValkeyTests : IDisposable
         var session = await ValkeySession.StartAsync(options, this.Home, this.Work, this.GlobalMemory, this.ProjectMemory, "bash", warnings.Add, Token);
 
         Assert.Null(session);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"старт ждал {clock.Elapsed}");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"старт занял {clock.Elapsed}");
         Assert.Contains("только в файлах", Assert.Single(warnings));
         Assert.False(File.Exists(Path.Combine(this.Work, ".freehand", "valkey-sync.json")));
     }

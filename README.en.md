@@ -165,7 +165,7 @@ flowchart TB
 | `integrations/harbor/` | Python shim for Harbor (`freehand.integrations.harbor:FreehandAgent`), `publish.sh`, documentation. |
 | `desktop/` | Electron desktop shell around `freehand-web`: window, menus, notifications, draft recovery, update checks, packaging config. |
 | `docs/` | English documentation: parity report, web UI, ACP, configuration, security, Copilot, Google Vertex, benchmarks; `docs/zh/` holds the Chinese translations. |
-| `tests/Freehand.Tests/` | xUnit v3 test suite (714 tests: 711 passed, 3 skipped on Windows — symlink privileges and missing `pwsh`) on `Microsoft.Testing.Platform` with fake `IChatClient`/HTTP handlers. |
+| `tests/Freehand.Tests/` | xUnit v3 test suite (716 tests: 713 passed, 3 skipped on Windows — symlink privileges and missing `pwsh`) on `Microsoft.Testing.Platform` with fake `IChatClient`/HTTP handlers. |
 
 ---
 
@@ -669,7 +669,7 @@ The test suite uses **xUnit v3** on `Microsoft.Testing.Platform` with determinis
 dotnet test Freehand.slnx
 ```
 
-At the time of this writing the solution builds with 0 warnings and the suite reports 714 tests: 711 passed and 3
+At the time of this writing the solution builds with 0 warnings and the suite reports 716 tests: 713 passed and 3
 skipped on Windows (symlink privileges, and two `pwsh` tests when PowerShell 7 is not installed; on CI runners those
 tests run). The GitHub Actions workflow `.github/workflows/ci.yml` builds in Release, runs the whole suite, and runs
 the two Node static checks on both `ubuntu-latest` and `windows-latest`. Static checks for the interfaces:

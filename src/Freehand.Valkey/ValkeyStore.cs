@@ -36,7 +36,7 @@ public sealed class ValkeyOptions
     /// <summary>通过 TLS 连接。</summary>
     public bool UseSsl { get; set; }
 
-    /// <summary>等待连接的时长，毫秒。</summary>
+    /// <summary>等待连接的时长，毫秒；连接失败立即报错，整个连接操作有总时间预算兜底。</summary>
     public int ConnectTimeoutMs { get; set; } = 500;
 
     /// <summary>等待命令响应的时长，毫秒。</summary>
@@ -263,6 +263,8 @@ public sealed class ValkeyConnection : IAsyncDisposable
         try
         {
             var configuration = ConfigurationOptions.Parse(options.Connection);
+            // 启动路径要求快速失败：客户端自身按 ConnectTimeoutMs 超时，下面再用总时间预算兜底，
+            // 不让它按默认策略在后台反复重试（调用方之后按 RetrySeconds 重试）。
             configuration.ConnectTimeout = options.ConnectTimeoutMs;
             configuration.ResponseTimeout = options.ResponseTimeoutMs;
             configuration.Ssl = options.UseSsl;
@@ -276,7 +278,13 @@ public sealed class ValkeyConnection : IAsyncDisposable
                 configuration.Password = options.Password;
             }
 
-            var multiplexer = await ConnectionMultiplexer.ConnectAsync(configuration).WaitAsync(cancellationToken);
+            // Glide 的 ConnectAsync 不接受取消令牌，且连接失败时可能按默认策略在后台重试，
+            // 因此给整个连接操作一个总时间预算：超时抛出的 TimeoutException 落入下方的错误转换，
+            // 而外部取消仍通过 WaitAsync 的令牌重载原样传播。
+            var budget = TimeSpan.FromMilliseconds(Math.Max(options.ConnectTimeoutMs, 1500));
+            var multiplexer = await ConnectionMultiplexer
+                .ConnectAsync(configuration)
+                .WaitAsync(budget, cancellationToken);
             return (new ValkeyConnection(multiplexer, options, keys), null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

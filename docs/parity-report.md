@@ -45,7 +45,7 @@ providers and interfaces now cover those areas.
   MCP over stdio/HTTP, `mcp` bridge). The ACP host creates the core with `stream=false`, so a reply is one
   `agent_message_chunk`; retry/transport events and the `stopped_refusal`/`context_full` statuses are not emitted as
   ACP notifications. `Freehand.Preview` is wired into the web API, not into ACP yet.
-- **Test suite and CI**: 714 xUnit v3 tests (711 passed, 3 skipped on Windows — symlink privileges and missing
+- **Test suite and CI**: 716 xUnit v3 tests (713 passed, 3 skipped on Windows — symlink privileges and missing
   `pwsh`). The previously flaky `LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` no longer depends on the
   `cmd.exe` `set /p` pipe quirk (the fake Codex server is a PowerShell script). `.github/workflows/ci.yml` builds,
   runs all tests and both Node checks on `ubuntu-latest` and `windows-latest`.
@@ -187,7 +187,7 @@ providers and interfaces now cover those areas.
 
 ### 10. Tests, CI and verification
 
-- 714 tests on xUnit v3 + `Microsoft.Testing.Platform`: 711 pass, 3 skip on this Windows machine (symlink
+- 716 tests on xUnit v3 + `Microsoft.Testing.Platform`: 713 pass, 3 skip on this Windows machine (symlink
   privilege, two `pwsh` tests because PowerShell 7 is absent). On GitHub runners `pwsh` is present, so those two
   run; the symlink test may still skip without privileges.
 - Fixed flaky test: `LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` used a `codex.cmd` fake server that read

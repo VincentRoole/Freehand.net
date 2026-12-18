@@ -126,7 +126,7 @@ flowchart TB
 | `integrations/harbor/` | Harbor 的 Python 适配器（`freehand.integrations.harbor:FreehandAgent`）、`publish.sh` 与文档。 |
 | `desktop/` | 围绕 `freehand-web` 的 Electron 桌面壳：窗口、菜单、通知、草稿恢复、更新检查、打包配置。 |
 | `docs/` | 英文文档：一致性报告、Web UI、ACP、配置、安全、Copilot、Google Vertex、基准；`docs/zh/` 为中文翻译。 |
-| `tests/Freehand.Tests/` | xUnit v3 测试套件（714 个测试：Windows 本机 711 通过、3 跳过——符号链接权限与缺少 `pwsh`），运行于 `Microsoft.Testing.Platform`，使用假 `IChatClient`/HTTP 处理器。 |
+| `tests/Freehand.Tests/` | xUnit v3 测试套件（716 个测试：Windows 本机 713 通过、3 跳过——符号链接权限与缺少 `pwsh`），运行于 `Microsoft.Testing.Platform`，使用假 `IChatClient`/HTTP 处理器。 |
 
 ---
 
@@ -548,7 +548,7 @@ var saved = await agent.SerializeSessionAsync(session);
 dotnet test Freehand.slnx
 ```
 
-当前解决方案构建为 0 警告，套件共 714 个测试：Windows 本机上 711 通过、3 跳过（符号链接权限，以及未安装 PowerShell 7 时的两个 `pwsh` 测试；CI runner 上这些测试会运行）。GitHub Actions 工作流 `.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上执行 Release 构建、全部测试与两个 Node 静态检查。界面的静态检查：
+当前解决方案构建为 0 警告，套件共 716 个测试：Windows 本机上 713 通过、3 跳过（符号链接权限，以及未安装 PowerShell 7 时的两个 `pwsh` 测试；CI runner 上这些测试会运行）。GitHub Actions 工作流 `.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上执行 Release 构建、全部测试与两个 Node 静态检查。界面的静态检查：
 
 ```powershell
 node scripts/check-web.mjs          # 页面文件、引用与 node --check

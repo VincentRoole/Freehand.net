@@ -46,7 +46,7 @@ context size, tokens, cost, time) after every turn.
 - `README.md` — the default Chinese README; `README.en.md` is the English one. `docs/` — English documentation
   (parity report, config, web UI, ACP, security, Copilot, Google Vertex, benchmarks); `docs/zh/` holds Chinese
   translations. Component READMEs are English with `README.zh.md` next to them.
-- `tests/Freehand.Tests/` — xUnit v3 tests on `Microsoft.Testing.Platform` (714 tests; 711 pass and 3 skip on a
+- `tests/Freehand.Tests/` — xUnit v3 tests on `Microsoft.Testing.Platform` (716 tests; 713 pass and 3 skip on a
   Windows machine without `pwsh`). Tests use fake `IChatClient`/HTTP handlers, no network or keys.
 - `Freehand.slnx` — the solution. Package versions are in `Directory.Packages.props` (central package management).
   `global.json` requires .NET SDK 11.0.100 or newer 11.0.x (`rollForward: latestFeature`).
