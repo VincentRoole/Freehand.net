@@ -198,6 +198,11 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
 
     private string? ResolveSessionId(AdditionalPropertiesDictionary? additional)
     {
+        if (ProviderOptions.GetBool(additional, "prompt_cache_key") == false)
+        {
+            return null;
+        }
+
         if (additional is not null && additional.TryGetValue("session_id", out var value))
         {
             var text = ProviderOptions.AsString(value);

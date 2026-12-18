@@ -170,17 +170,31 @@ public sealed class LimitsTests : IDisposable
         var script = Path.Combine(this.root, OperatingSystem.IsWindows() ? "codex.cmd" : "codex");
         if (OperatingSystem.IsWindows())
         {
-            File.WriteAllText(script, """
-                @echo off
-                set /p line=
-                echo {"id":0,"result":{}}
-                set /p line=
-                set /p line=
-                echo {"method":"noise"}
-                echo {"id":1,"result":{}}
-                set /p line=
-                echo {"id":2,"result":{"rateLimitsByLimitId":{"codex":{"planType":"plus","primary":{"usedPercent":4,"windowDurationMins":300,"resetsAt":1796487151},"secondary":{"usedPercent":41.5,"windowDurationMins":10080,"resetsAt":1797074431}}}}}
+            // cmd.exe set /p теряет строки, пришедшие с конвейера подряд, — читаем через PowerShell.
+            var server = Path.Combine(this.root, "codex-rpc.ps1");
+            File.WriteAllText(server, """
+                $in = [Console]::In
+                [void]$in.ReadLine()
+                [Console]::Out.WriteLine('{"id":0,"result":{}}')
+                [void]$in.ReadLine()
+                [void]$in.ReadLine()
+                [Console]::Out.WriteLine('{"method":"noise"}')
+                [Console]::Out.WriteLine('{"id":1,"result":{}}')
+                [void]$in.ReadLine()
+                [Console]::Out.WriteLine('{"id":2,"result":{"rateLimitsByLimitId":{"codex":{"planType":"plus","primary":{"usedPercent":4,"windowDurationMins":300,"resetsAt":1796487151},"secondary":{"usedPercent":41.5,"windowDurationMins":10080,"resetsAt":1797074431}}}}}')
                 """);
+            var powershell = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                "WindowsPowerShell",
+                "v1.0",
+                "powershell.exe");
+            if (!File.Exists(powershell))
+            {
+                powershell = "powershell";
+            }
+
+            File.WriteAllText(script, "@echo off\r\n\"" + powershell + "\" -NoProfile -ExecutionPolicy Bypass -File \""
+                + server + "\" %*\r\n");
         }
         else
         {

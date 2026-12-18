@@ -1,31 +1,33 @@
 # Freehand.Acp
 
-Перенос ACP v1 (`src/freehand/acp.py`, `acp_mcp.py`) поверх JSON-RPC 2.0 на stdio.
+**English** | [中文](README.zh.md)
 
-## Публичный вход
+A port of ACP v1 (`src/freehand/acp.py`, `acp_mcp.py`) over JSON-RPC 2.0 on stdio.
 
-- `AcpServer` — разбор и обработка сообщений (`Receive`, `ReceiveUtf8`), сессии, `session/update`, отмена,
-  загрузка истории; транспорт передаётся делегатом `send`.
-- `AcpStdio.RunAsync(Stream input, Stream output, AcpServerOptions options, ...)` — stdio-транспорт с кадром до
-  16 МиБ и ограниченной очередью вывода (застрявший клиент отпускается через `stallTimeout`, по умолчанию 5 с).
-- `AcpMcpBroker`, `AcpMcp`, `AcpMcpBridge`, `AcpMcpCli` — проверка `mcpServers` клиента, привязка сессии с
-  надгробиями, приватный сокет брокера, stdio/Streamable HTTP подключения через `ModelContextProtocol`,
-  CLI-мост `mcp tools/call` для модели.
-- Исполняемый файл `Freehand.Acp`: без аргументов (или `acp`) запускает ACP на stdio (модель из окружения
-  `FREEHAND_*`/`OPENAI_*`), `mcp ...` — мост к сессионным MCP-серверам по `FREEHAND_SESSION`/`--session`.
+## Public entry points
 
-## Подключение из Host/CLI
+- `AcpServer` — message parsing and handling (`Receive`, `ReceiveUtf8`), sessions, `session/update`, cancellation,
+  history loading; the transport is supplied through the `send` delegate.
+- `AcpStdio.RunAsync(Stream input, Stream output, AcpServerOptions options, ...)` — the stdio transport with a
+  16 MiB frame limit and a bounded output queue (a stuck client is released after `stallTimeout`, 5 s by default).
+- `AcpMcpBroker`, `AcpMcp`, `AcpMcpBridge`, `AcpMcpCli` — validation of client `mcpServers`, session bindings with
+  tombstones, the broker's private socket, stdio/Streamable HTTP connections through `ModelContextProtocol`, and
+  the `mcp tools/call` CLI bridge for the model.
+- The `Freehand.Acp` executable: with no arguments (or `acp`) it starts ACP on stdio (model from the environment
+  `FREEHAND_*`/`OPENAI_*`); `mcp ...` is the bridge to session MCP servers via `FREEHAND_SESSION`/`--session`.
+
+## Connecting from Host/CLI
 
 ```csharp
 var options = new AcpServerOptions
 {
     SessionsRoot = Path.Combine(FreehandPaths.Home(), "sessions"),
     Version = MyVersion,
-    GlobalMcpServerNames = mcpConfigs.Keys,          // имена глобальных MCP-серверов: клиент не может их занять
-    McpCommand = "\"dotnet\" \"путь/Freehand.Acp.dll\" mcp --session \"{session}\"",
+    GlobalMcpServerNames = mcpConfigs.Keys,          // global MCP names the client may not occupy
+    McpCommand = "\"dotnet\" \"path/Freehand.Acp.dll\" mcp --session \"{session}\"",
     Configure = info =>
     {
-        // Проверить ключ/подключение; при отсутствии учётных данных бросить AcpAuthenticationException.
+        // Check the key/connection; throw AcpAuthenticationException when credentials are missing.
         var selection = settings.Resolve();
         return new AcpAgentSetup(
             selection.Provider.CreateChatClient(selection.Connection),
@@ -38,17 +40,21 @@ return await AcpStdio.RunAsync(
     Console.OpenStandardInput(), Console.OpenStandardOutput(), options, cancellationToken);
 ```
 
-`Configure` вызывается при первом ходе сессии (не в `session/new`), чтобы отсутствие ключа не мешало открыть
-сессию. Каталог сессии и рабочий каталог ACP подставляет сам. `{session}` в `McpCommand` заменяется каталогом
-сессии: ядро порта не передаёт оболочке `FREEHAND_SESSION` (в оригинале его ставил `runtime/agent.py`).
+`Configure` is called on the first turn of a session (not in `session/new`), so a missing key does not prevent
+opening a session. The session directory and working directory are filled in by ACP itself. `{session}` in
+`McpCommand` is replaced with the session directory; the core also passes `FREEHAND_SESSION` to shell commands.
+The CLI's `freehand acp` subcommand uses the same options with the saved provider settings.
 
-## Отличия от оригинала
+## Differences from the original
 
-- Ядро порта (`Freehand.Core.Agent`) не потоковое: текст ответа приходит одним `agent_message_chunk`, вывод
-  команды — итоговым `tool_call_update` (без промежуточных `tool_output`).
-- Нет событий повтора запроса (`retry`/`transport_fallback`) и статусов `stopped_refusal`/`context_full` — их
-  нет в ядре порта.
-- Первое сообщение сессии получает только заметку `<mcp_servers>` (окружение/`AGENTS.md`/скиллы в ядре порта
-  не формируются); при загрузке сессии заметка обновления MCP подставляется в следующий ход как в оригинале.
-- `session.json`/`config.json` сессии создаются в формате оригинала (`workdir`, `project`, `interactive`,
-  `project_instructions=false`), но без полей конфигурации провайдера.
+- The ACP host creates `AgentOptions` with streaming off (and session config leaves `stream` at `false`): a reply
+  arrives as one `agent_message_chunk`, and command output as a final `tool_call_update` (without intermediate
+  `tool_output`). The core does support streaming; ACP does not enable it yet.
+- There are no request-retry notifications (`retry`/`transport_fallback`) and no `stopped_refusal`/`context_full`
+  statuses as ACP notifications.
+- The first message of a session gets only the `<mcp_servers>` note (environment, `AGENTS.md` and skills are not
+  assembled into a `<context>` block for ACP); on session load the MCP update note is inserted for the next turn as
+  in the original.
+- `session.json`/`config.json` are created in the original format (`workdir`, `project`, `interactive`,
+  `project_instructions=false`) without provider settings fields.
+- `Preview/` is the separate `Freehand.Preview` library; `Freehand.Web` uses it, `AcpServer` does not yet.

@@ -248,11 +248,6 @@ internal static class Program
 
         LogLine($"freehand-harbor: provider={provider} model={model} effort={effort} api={apiBase} auth={auth} "
                 + $"root={root} workdir={workdir}");
-        if (!Flag(cfg, "prompt_cache_key", true))
-        {
-            LogLine("note: prompt_cache_key=false is requested by the benchmark config, but Freehand.Core always sends "
-                    + "the session id as prompt_cache_key (known difference of the port)");
-        }
 
         var task = (await File.ReadAllTextAsync(taskPath)).Trim();
         string status, summary;

@@ -1,22 +1,24 @@
-# Настройки Freehand.NET
+# Freehand.NET settings
 
-В порте три слоя настроек, как и в оригинале, но они разложены по программам:
+[English](config.md) | [中文](zh/config.md)
 
-| Где | Что | Программы |
+The port keeps the original's three setting layers, laid out per program:
+
+| Where | What | Programs |
 |---|---|---|
-| `src/Freehand.Agents.Host/appsettings.json` + `appsettings.Local.json` | подключения провайдеров, модели и лимиты, MCP, память, хуки, Valkey, голос, журнал | `freehand-agents` |
-| `~/.freehand/config.json` (`FREEHAND_HOME`) | настройки новых сессий и интерфейса, соединения Web, доверие к папкам, пользовательские хуки | `freehand-web`, desktop, `freehand`, `freehand-agents` (часть ключей), `Freehand.Acp` |
-| переменные окружения | ключи API, выбор модели/адреса, Valkey, `FREEHAND_HOME` | все программы |
+| `src/Freehand.Agents.Host/appsettings.json` + `appsettings.Local.json` | provider connections, models and limits, MCP, memory, hooks, Valkey, voice, logging | `freehand-agents` |
+| `~/.freehand/config.json` (`FREEHAND_HOME`) | new-session and UI settings, web connections, folder trust, user hooks, shell environment policy | `freehand-web`, desktop, `freehand`, `freehand-agents` (some keys), `Freehand.Acp`, `freehand-harbor` |
+| environment variables | API keys, model/endpoint selection, Valkey, `FREEHAND_HOME` | all programs |
 
-`FREEHAND_HOME` по умолчанию — `~/.freehand`. Файлы сессий и настройки — в раскладке оригинала:
+`FREEHAND_HOME` defaults to `~/.freehand`. Session and setting files follow the original layout:
 `config.json`, `auth.json`, `sessions/<id>/`, `workspaces/`, `trash/`, `skills/`, `commands/`, `MEMORY.md`,
-`logs/`, `workbench-ui.json`. Сессия содержит `session.json`, `config.json`, `context.json`,
-`context.last_good.json`, `meta.json`, `prompt.md`, `messages.json`, `images/`, `log/` (`outputs/`,
-`journal.jsonl` у Web), `.state/`.
+`logs/`, `workbench-ui.json`, `models.json`, `web.json` (daemon mode). A session directory contains `session.json`,
+`config.json`, `context.json`, `context.last_good.json`, `meta.json`, `prompt.md`, `messages.json`, `images/`,
+`log/` (`outputs/`, `journal.jsonl` in Web), `.state/`.
 
 ## `freehand-agents`: `appsettings.json`
 
-Пример (сокращённо; полный — `src/Freehand.Agents.Host/appsettings.json`):
+Example (abridged; the full file is `src/Freehand.Agents.Host/appsettings.json`):
 
 ```json
 {
@@ -39,151 +41,169 @@
 }
 ```
 
-- `Type` — имя провайдера из `FreehandSettings.Types`: `OpenAI` (Chat Completions), `OpenAI Responses`
-  (Responses API), `Anthropic` (Messages API).
-- `Provider` и `Model` — выбранное подключение и модель; `Models[]` — список моделей подключения (массив, а не
-  словарь, чтобы `:` и `/` в идентификаторах не ломали ключи конфигурации). У модели опционально
-  `ContextLimit`, `OutputLimit`, `InputPricePerMillion`, `OutputPricePerMillion`, `CachedInputPricePerMillion`,
-  `ReasoningEffort` (`off`, `low`, `medium`, `high`, `extrahigh`, `xhigh`, `max`).
-- `BaseUrl` — свой OpenAI/Anthropic-совместимый endpoint; подключению со своим `BaseUrl` ключ не обязателен.
-- `ApiKey` хранится только в `appsettings.Local.json` (в `.gitignore`, копируется к программе, но не в
-  публикацию) или в переменной `FREEHAND_APIKEY`.
-- Прочие разделы: `McpServers` (`{ "имя": { "Command", "Args", "Url", "Headers", "Env" } }` —
-  см. `McpManager`), `McpProviders` (`serper`, `mcp-search`: `Enabled`, `ApiKey`, `BaseUrl`), `SkillDirectories`,
-  `Harness` (`Enabled`, `EnableFileAccess`, `EnableFileMemory`, `EnableTodoProvider`, `EnableAgentModeProvider`,
-  `EnableWebSearch`, `MaxIterationsPerRequest`, `AutoApproveAllTools`, `EnableMcpSkills`, …), `Hyperlight`
-  (`Enabled`, `Backend`, `ModulePath`), `Voice`, `Memory` (`Enabled`, `GlobalPath`, `ProjectPath`,
-  `MaxChars = 20000`), `Hooks` (`Enabled = true`, `Enforce = false`), `Valkey` (см. ниже).
-- `Serilog` — журнал: по умолчанию stderr и `%FREEHAND_HOME%/logs/freehand-.log` (в TUI — только файл).
+- `Type` is a provider type from `FreehandSettings.Types`: `OpenAI` (Chat Completions), `OpenAI Responses`
+  (Responses API), `Anthropic` (Messages API). Google Vertex can also be configured with `Auth: "google"` and a
+  Vertex `BaseUrl`, or with the direct types `GoogleVertex`/`VertexAnthropic`.
+- `Provider` and `Model` select the active connection and model; `Models[]` is an array so `:` and `/` in model ids
+  do not break configuration keys. Optional model fields: `ContextLimit`, `OutputLimit`,
+  `InputPricePerMillion`, `OutputPricePerMillion`, `CachedInputPricePerMillion`, `ReasoningEffort`
+  (`off`, `low`, `medium`, `high`, `extrahigh`, `xhigh`, `max`).
+- `BaseUrl` selects a custom OpenAI/Anthropic-compatible endpoint; a connection with its own `BaseUrl` does not
+  require a key.
+- `ApiKey` belongs in `appsettings.Local.json` (git-ignored) or `FREEHAND_APIKEY`.
+- Other sections: `McpServers` (`{ "name": { "Command", "Args", "Url", "Headers", "Env" } }`),
+  `McpProviders` (`serper`, `mcp-search`), `SkillDirectories`, `Harness`, `Hyperlight`, `Voice`, `Memory`
+  (`Enabled`, `GlobalPath`, `ProjectPath`, `MaxChars = 20000`), `Hooks` (`Enabled = true`, `Enforce = false`),
+  `Valkey`.
+- `Serilog` configures logging: by default stderr and `%FREEHAND_HOME%/logs/freehand-.log` (in the TUI the file
+  only).
 
-Приоритет: `appsettings.json` → `appsettings.Local.json` → переменные `FREEHAND_*` → аргументы командной
-строки. Переменная `FREEHAND_ИМЯ` соответствует `Freehand:Имя`, а `FREEHAND_Providers__openai__ApiKey` —
-`Freehand:Providers:openai:ApiKey` (двойное подчёркивание — вложенность). `FREEHAND_APIKEY` и прежнее
-`FREEHAND_API_KEY` — один ключ; `FREEHAND_MODEL`, `FREEHAND_BASE_URL`; для облачного OpenAI без своего ключа и
-адреса дополнительно читаются `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`; для встроенных MCP-провайдеров
-— `SERPER_API_KEY`, `MCP_SEARCH_API_KEY`, `MCP_SEARCH_BASE_URL`. Пароль Valkey — только
-`FREEHAND_VALKEY_PASSWORD` или `appsettings.Local.json` (значение из `appsettings.json` игнорируется).
+Precedence: `appsettings.json` → `appsettings.Local.json` → `FREEHAND_*` environment variables → CLI flags.
+`FREEHAND_NAME` maps to `Freehand:Name`, `FREEHAND_Providers__openai__ApiKey` to
+`Freehand:Providers:openai:ApiKey` (double underscore for nesting). `FREEHAND_APIKEY` and `FREEHAND_API_KEY` are
+the same key; also `FREEHAND_MODEL`, `FREEHAND_BASE_URL`; for cloud OpenAI without a custom key/endpoint
+`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` are read too; built-in MCP providers use `SERPER_API_KEY`,
+`MCP_SEARCH_API_KEY`, `MCP_SEARCH_BASE_URL`. The Valkey password comes only from `FREEHAND_VALKEY_PASSWORD` or
+`appsettings.Local.json` (a value in `appsettings.json` is ignored).
 
-### Параметры `freehand-agents`
+### `freehand-agents` options
 
 ```text
-freehand-agents -p "задача" [параметры]   одна задача: активность — в stderr, итог — в stdout
-freehand-agents [параметры]               диалог (TUI OpenCode или --plain)
-freehand-agents kv <команда> ...          хранилище ключей Valkey без модели
+freehand-agents -p "task" [options]       one task: activity -> stderr, answer -> stdout
+freehand-agents [options]                 dialog (OpenCode TUI or --plain)
+freehand-agents kv <command> ...          Valkey key/value store without a model
+freehand-agents web [--background]        start or reuse the web server
+freehand-agents login|logout|status|models|limits|...   account and model commands
 
-  -p, --prompt <текст>      задача без диалога
-      --provider <имя>      подключение из Freehand:Providers
-  -m, --model <id>          модель подключения
-      --base-url <url>      свой endpoint
-  -C, --workdir <каталог>   папка проекта (по умолчанию текущая)
-      --session <файл.json> сериализованная сессия агента: существующий файл — продолжить
-      --timeout <сек>       таймаут команды по умолчанию (120)
-      --context-window <n>  окно контекста для счётчика
-      --thinking <уровень>  off, low, medium, high, extrahigh (также xhigh/max)
-      --plain, --no-tui     линейный ввод без TUI
-      --no-mcp              без MCP-серверов
-      --trust-project-mcp   запустить MCP-серверы проекта без вопроса (этот запуск)
-      --no-memory           без MEMORY.md
-      --harness             режим Microsoft.Agents.AI.Harness
-      --hyperlight          микро-ВМ песочница (execute_code); --hyperlight-backend python|js|wasm,
-                            --hyperlight-module <файл>
-      --mcp-skills          удалённые скиллы (SEP-2640) в режиме --harness
-      --auto-approve        автоматически одобрять вызовы инструментов в --harness
-      --no-hooks            без AGENT-HOOKS (Freehand:Hooks:Enabled)
+  -p, --prompt <text>       one-shot task
+      --provider <name>     connection from Freehand:Providers
+  -m, --model <id>          model id
+      --base-url <url>      custom endpoint
+  -C, --workdir <dir>       project folder (default: current)
+      --session <file.json> serialized agent session (continue if the file exists)
+      --timeout <sec>       default command timeout (120)
+      --context-window <n>  context window for the meter
+      --thinking <level>    off, low, medium, high, extrahigh (also xhigh/max)
+      --plain, --no-tui     line-based mode without TUI
+      --no-mcp              no MCP servers
+      --trust-project-mcp   start project MCP servers without asking (this run)
+      --no-memory           no MEMORY.md
+      --harness             Microsoft.Agents.AI.Harness mode
+      --hyperlight          micro-VM sandbox (execute_code); --hyperlight-backend python|js|wasm,
+                            --hyperlight-module <file>
+      --mcp-skills          remote skills (SEP-2640) in --harness
+      --auto-approve        auto-approve tool calls in --harness
+      --no-hooks            no AGENT-HOOKS / user hooks (Freehand:Hooks:Enabled)
   -h, --help
 ```
 
+`login` supports `chatgpt`, `copilot`, `vertex`, `vertex-claude`; `limits` is still a stub in the Host CLI
+(Web has `/api/workbench/limits`). `freehand-agents web --background` calls `WebDaemon.EnsureAsync` and prints the
+running server URL; `--daemon` is the hidden mode started by that helper.
+
 ## `freehand` (CLI)
 
-Без файла настроек; всё через переменные и флаги: `-p "задача"`, `-m/--model` (`FREEHAND_MODEL`/`OPENAI_MODEL`),
-`--base-url` (`FREEHAND_BASE_URL`/`OPENAI_BASE_URL`), `-C/--workdir`, `--session <каталог>`, `--timeout`,
-`--context-window`, `--price-in`, `--price-out`, `--price-cached` (цены за миллион токенов), `--no-memory`,
-`kv …`. Ключ API — только `FREEHAND_API_KEY` или `OPENAI_API_KEY`. Valkey включается `FREEHAND_VALKEY=<host:port>`
-(пароль — `FREEHAND_VALKEY_PASSWORD`); скиллы в `freehand` не синхронизируются (`Skills = false`). Модель клиента —
-OpenAI Chat Completions; вопрос о доверии к папке задаётся в интерактивном режиме и пишется в
-`<FREEHAND_HOME>/config.json` (`projects`).
+Subcommands: `login`, `logout`, `status`, `models [--provider] [--sync]`, `check`, `sessions`, `trace`, `skills`,
+`mcp [tools|call|list|gc]`, `doctor`, `stats`, `update`, `acp`, `web`, `limits`, `kv`. Flags: `-p "task"`, `-m/--model`,
+`--base-url`, `-C/--workdir`, `--session <dir>`, `--timeout`, `--context-window`, `--price-in`, `--price-out`,
+`--price-cached`, `--no-memory`. The API key comes from `FREEHAND_API_KEY` or `OPENAI_API_KEY` (or saved keys in
+`auth.json`). Valkey is enabled with `FREEHAND_VALKEY=<host:port>` (`FREEHAND_VALKEY_PASSWORD`); the CLI does not
+sync skills (`Skills = false`). `models --sync` writes the bundled catalog to `~/.freehand/models.json` (no
+network). The CLI does not reference `Freehand.Auth`: `login chatgpt|copilot|vertex|vertex-claude` and `limits`
+print that they are unavailable — use `freehand-agents` or the web UI. `freehand acp` starts the ACP stdio server
+with the saved provider settings, and `freehand web` forwards to the web server (`--port`, `--no-open`, `--json`,
+`-C`).
 
-## `~/.freehand/config.json` (Web, desktop, сессии)
+## `~/.freehand/config.json` (Web, desktop, sessions, ACP)
 
-Один JSON-объект; ключи пишут настройки Web, `/api/settings`, `/api/workbench/advanced`, `/api/workbench/connection`,
-`/api/trust` и `freehand` (доверие). Битый файл не заменяется умолчаниями: Web отвечает ошибкой в Service health
-(`workbench/repair-config` умеет переименовать его в `config.<тики>.json` и начать с пустого).
+A single JSON object; keys are written by Web settings, `/api/settings`, `/api/workbench/advanced`,
+`/api/workbench/connection`, `/api/trust`, `freehand` (trust), ACP setup and the Host. A broken file is not
+replaced by defaults: the web service health reports it (`workbench/repair-config` renames it to
+`config.<ticks>.json` and starts empty).
 
-Основные ключи верхнего уровня:
+Top-level keys:
 
-| Ключ | Значения | Что делает в порте |
+| Key | Values | Effect in the port |
 |---|---|---|
-| `provider` | `openai-responses`, `openai-chat`, `anthropic`, `copilot`, `github-copilot` (старое имя `copilot`) | выбор провайдера; Web создаёт Anthropic-клиент для `anthropic`, Copilot-клиент для `copilot` (официальный runtime), Google Vertex-клиент при `auth: google`, для остальных — `OpenAIChatClientProvider` (Chat Completions) или Responses |
-| `model` | имя модели | уходит в запрос; по умолчанию `gpt-6.1-sol` / `claude-opus-5-5` |
-| `reasoning_effort` | `off`, `low`, `medium`, `high`, `xhigh`, `max` | `ChatOptions.Reasoning` и поле усилия провайдера (по умолчанию `high`) |
-| `api_base`, `api_key_env`, `auth` | URL, имя переменной, `auto`/`api_key`/`chatgpt`/`google`/`none` | адрес и откуда берётся ключ (`SessionStore.ApiKey`: сначала окружение, затем `auth.json`); для своего адреса без ключа отправляется `no-key`; `auth=none` разрешает пустой ключ; `auth=google` использует ADC Google Cloud (Vertex AI, см. [google-vertex.md](google-vertex.md)); `provider=copilot` — вход GitHub Copilot (см. [copilot.md](copilot.md)) |
-| `bash_timeout_s` | 1..86400 | таймаут команды по умолчанию в Web-сессии |
-| `context_window` | целое | окно контекста; для новой сессии берётся из `ModelData.ContextWindow` (кэш `models.json` → встроенный каталог → таблица) |
-| `max_output_tokens` | целое | сохраняется; в Web-сессию как лимит ответа не передаётся |
-| `request_extra`, `service_tier`, `model_options`, `gateway`, `compaction`, `shell_environment_policy`, `retry_budget_s`, `request_max_retries`, `stream_max_retries`, `unbounded_connection_retries`, `stream_idle_timeout_ms`, `image_max_bytes` | — | принимаются и сохраняются `Advanced`; Web-сессия применяет из них `image_max_bytes` (показ, проверка и бюджет картинок, уходящих в модель) и `reasoning_effort`/`context_window`/`bash_timeout_s`; `compaction` в `AgentOptions` Web-контроллера не передаётся; `gateway.api_base` используется при построении адреса |
-| `progress_updates`, `next_question` | bool | сохраняются настройками; в Web подсказка `/suggestion` отвечает `disabled` |
-| `project_instructions` | bool | разрешает проектные `AGENTS.md`/`CLAUDE.md` и проектную память в сессии (ставится по доверию к папке) |
-| `connections`, `active_connection` | объект, строка | именованные подключения (`name`, `config`, `models`) и активное; `connection`/`connection-models` в workbench |
-| `web_theme` | `system`, `light`, `dark` | тема страницы (`data-theme` в `/`) |
-| `show_thinking`, `notify` | `titles`/`full`/`off`, `bell`/`system`/`off` | настройки страницы |
-| `web_projects` | `{ "added": [...], "hidden": [...] }` | список проектов боковой панели |
-| `project_scripts` | `{ "<папка>": [{ "name", "command", "setup" }] }` | проектные скрипты (до 30, команда одной строкой до 4000) |
-| `mcp_servers` | `{ "<имя>": { "command", "args", "env" } \| { "url", "headers" } }` | MCP-серверы пользователя Web |
-| `projects` | `{ "<ключ>": "trusted" \| "untrusted" }` | доверие к папкам (`ProjectContext.Trust`/`SessionStore.Trust`); ключ — корень git или папка |
-| `hooks` | `{ "on_session_start"|"pre_bash"|"post_bash"|"post_turn": "команда" \| { "command", "timeout_s" } \| [...] }` | пользовательские хуки Host и Web (`Freehand.Core/UserHooks.cs`, только личный `~/.freehand/config.json`), таймаут 1..120 с (по умолчанию 15), ненулевой код `pre_bash` запрещает команду до её выполнения |
+| `provider` | `openai-responses`, `openai-chat`, `anthropic`, `copilot`, `github-copilot` | provider selection; Web builds an Anthropic client for `anthropic`, a Copilot client for `copilot`, Vertex clients when `auth: google`, otherwise Responses or Chat Completions |
+| `model` | model id | sent in requests; default `gpt-6.1-sol` / `claude-opus-5-5` |
+| `reasoning_effort` | `off`, `low`, `medium`, `high`, `xhigh`, `max` | `ChatOptions.Reasoning` and the provider field (default `high`) |
+| `api_base`, `api_key_env`, `auth` | URL, env var name, `auto`/`api_key`/`chatgpt`/`google`/`none` | endpoint and key source (`SessionStore.ApiKey`: environment first, then `auth.json`); custom endpoints without a key send `no-key`; `auth=none` allows an empty key; `auth=google` uses Google Cloud ADC (Vertex AI, [google-vertex.md](google-vertex.md)); `provider=copilot` uses GitHub Copilot sign-in ([copilot.md](copilot.md)) |
+| `bash_timeout_s` | 1..86400 | default shell command timeout |
+| `context_window` | integer | context window; new sessions take it from `ModelData.ContextWindow` (`models.json` → bundled catalog → table) |
+| `max_output_tokens` | integer | copied into the session config; the core sets `ChatOptions.MaxOutputTokens` and the provider override |
+| `request_extra`, `service_tier`, `compaction`, `retry_budget_s`, `request_max_retries`, `stream_max_retries`, `unbounded_connection_retries`, `stream_idle_timeout_ms`, `keep_reasoning_items`, `parallel_tool_calls`, `prompt_cache_key`, `image_max_bytes` | — | stored by Web settings; new sessions copy them into `config.json`, where `Agent` applies them (`request_extra`, `service_tier`, `max_output_tokens`, compaction, retries, idle timeout, reasoning retention, `prompt_cache_key: false`, image budget) |
+| `model_options` | `{ "<model>": { "context_window", "max_output_tokens", "image_max_bytes", "reasoning_effort", "request_extra", "service_tier" } }` | per-model overrides copied into the session config when that model is selected |
+| `shell_environment_policy` | `{ "inherit", "exclude", "include_only", "set" }` | the core reads it from the home `config.json` and filters the shell environment for commands |
+| `gateway` | object with `api_base` | `gateway.api_base` is used when building the endpoint |
+| `progress_updates` | bool | progress updates; `Agent` uses `Interactive` when absent |
+| `next_question` | bool | enables `/api/sessions/{id}/suggestion`; `disabled` otherwise; new sessions default to `false` |
+| `project_instructions` | bool | allows project `AGENTS.md`/`CLAUDE.md` and project memory in a session (set by folder trust) |
+| `connections`, `active_connection` | object, string | named connections (`name`, `config`, `models`) and active one |
+| `web_theme` | `system`, `light`, `dark` | page theme |
+| `show_thinking`, `notify` | `titles`/`full`/`off`, `bell`/`system`/`off` | page settings |
+| `web_projects` | `{ "added": [...], "hidden": [...] }` | sidebar project list |
+| `project_scripts` | `{ "<folder>": [{ "name", "command", "setup" }] }` | project scripts (up to 30, one-line command up to 4000 chars) |
+| `mcp_servers` | `{ "<name>": { "command", "args", "env" } \| { "url", "headers" } }` | user MCP servers for Web |
+| `projects` | `{ "<key>": "trusted" \| "untrusted" }` | folder trust (`ProjectContext.Trust`/`SessionStore.Trust`) |
+| `hooks` | `{ "on_session_start"\|"pre_bash"\|"post_bash"\|"post_turn": "command" \| { "command", "timeout_s" } \| [...] }` | user hooks for Host and Web (`Freehand.Core/UserHooks.cs`), timeout 1..120 s (default 15); a non-zero `pre_bash` blocks the command before it runs |
 
-Ключи `compaction` (`enabled`, `threshold_tokens`, `reserve_tokens`, `keep_recent_tokens`), `request_max_retries`,
-`stream_max_retries`, `retry_budget_s`, `unbounded_connection_retries`, `stream_idle_timeout_ms`,
-`shell_environment_policy`, `send_reasoning`, `request_extra`, `service_tier`, `max_output_tokens`, `max_turns`,
-`max_cost_usd`, `pricing_per_token`, `status_line` — родные ключи `config.json` оригинала; в порте
-`freehand-harbor`/`Freehand.Core.AgentOptions` поддерживают часть из них (см. `integrations/harbor/README.md` и
-`docs/parity-report.md`), а Web-сессия — только перечисленные в таблице выше.
+Native `config.json` keys from the original: the core recognizes `provider`, `model`, `api_base`, `api_key_env`,
+`auth`, `reasoning_effort`, `reasoning_summary`, `workdir`, `bash_timeout_s`, `tool_output_max_chars`,
+`context_window`, `max_output_tokens`, `request_extra`, `service_tier`, `accounts`, `send_reasoning`,
+`prompt_cache_key`, `stream`, `stream_idle_timeout_ms`, `retry_budget_s`, `request_max_retries`,
+`stream_max_retries`, `unbounded_connection_retries`, `compaction`, `max_turns`, `max_cost_usd`,
+`pricing_per_token`, `status_line`, `progress_updates`, `shell_environment_policy`, `keep_reasoning_items`,
+`parallel_tool_calls`, `image_max_bytes`, `trace_dir`. `freehand-harbor` and `Freehand.Core.AgentOptions` use the
+same keys (see [benchmarks.md](benchmarks.md)). Web copies the UI-managed subset into each new session's
+`config.json`; editing a session's `config.json` directly works for the rest (for example `stream: true`).
 
-## `auth.json` и ключи
+## `auth.json` and keys
 
 ```json
 { "api_keys": { "OPENAI_API_KEY": "sk-...", "ANTHROPIC_API_KEY": "sk-ant-..." } }
 ```
 
-Имя переменной окружения → ключ. Переменная окружения процесса важнее сохранённого ключа. Веб-интерфейс сохраняет
-ключ через `/api/login` или `POST /api/workbench/endpoint-key` (`auth.json`, атомарная запись). Вход ChatGPT
-хранится в `auth.json` (`accounts`/`active`), GitHub Copilot — в официальном runtime под
-`<FREEHAND_HOME>/copilot-sdk` (в `auth.json` только `copilot-status.json` рядом, без секретов), Google Cloud —
-в ADC-файле gcloud/`GOOGLE_APPLICATION_CREDENTIALS`; `/api/login` поддерживает `chatgpt`, `copilot` (с
-согласием `allow_plaintext`) и `google`/`vertex` (loopback OAuth). Файл `auth.json` создаётся с правами по
-умолчанию (umask), без явного `0600`, как в оригинале — см. [security.md](security.md).
+Environment variable name → key. A process environment variable wins over a saved key. The web UI stores keys via
+`/api/login` or `POST /api/workbench/endpoint-key` (`auth.json`, atomic write). ChatGPT sign-in lives in
+`auth.json` (`accounts`/`active`), GitHub Copilot in the official runtime under `<FREEHAND_HOME>/copilot-sdk`
+(`copilot-status.json` nearby holds only the login name and flag, no secrets), Google Cloud in the gcloud ADC file
+or `GOOGLE_APPLICATION_CREDENTIALS`. `/api/login` supports `chatgpt`, `copilot` (requires `allow_plaintext`
+consent) and `google`/`vertex`/`vertex-claude` (loopback OAuth). `auth.json` is written with mode 0600 on Unix (the
+home directory stays 0700) — see [security.md](security.md).
 
-## Провайдеры Copilot и Google Vertex
+## Copilot and Google Vertex providers
 
-- **GitHub Copilot**: `provider: copilot`, `auth: auto`, `api_base: https://api.githubcopilot.com`, модель по
-  умолчанию `auto`. Вход — `freehand-agents login copilot [--allow-plaintext] [--default]`, список моделей —
-  `freehand-agents models --provider copilot`; подробности и ограничения — [copilot.md](copilot.md).
-- **Google Vertex AI**: `provider: openai-chat` (Gemini, модель `google/gemini-4-neon`) или `anthropic`
-  (Claude, `claude-opus-5-5`) с `auth: google` и `api_base` вида
-  `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global[/endpoints/openapi]`. Вход —
-  `freehand-agents login vertex --project <id>` / `login vertex-claude`, ADC, метаданные GCE или встроенный
-  OAuth loopback; подробности — [google-vertex.md](google-vertex.md).
+- **GitHub Copilot**: `provider: copilot`, `auth: auto`, `api_base: https://api.githubcopilot.com`, default model
+  `auto`. Sign-in — `freehand-agents login copilot [--allow-plaintext] [--default]` or the web UI; model list —
+  `freehand-agents models --provider copilot`; details — [copilot.md](copilot.md).
+- **Google Vertex AI**: `provider: openai-chat` (Gemini, default `google/gemini-4-neon`) or `anthropic` (Claude,
+  `claude-opus-5-5`) with `auth: google` and `api_base` like
+  `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global[/endpoints/openapi]`. Sign-in —
+  `freehand-agents login vertex --project <id>` / `login vertex-claude`, ADC, GCE metadata or the built-in OAuth
+  loopback; details — [google-vertex.md](google-vertex.md).
 
-## Каталог моделей
+## Model catalog
 
-- Встроенные `model-metadata.json` и `model-icons.json` лежат в `src/Freehand.Catalog/Data` (встроенные ресурсы;
-  данные совпадают с оригиналом по sha256). Пути можно переопределить переменными `FREEHAND_MODEL_METADATA`
-  и `FREEHAND_MODEL_ICONS` или `WebServerOptions`.
-- `~/.freehand/models.json` — локальный кэш моделей: из него `ModelData` берёт окна контекста/возможности, если
-  они есть; иначе — встроенный каталог и таблица известных окон. Команды синхронизации (`freehand models --sync`)
-  в порте нет.
+- Bundled `model-metadata.json` and `model-icons.json` live in `src/Freehand.Catalog/Data` (embedded resources,
+  sha256 matches the original). Paths can be overridden with `FREEHAND_MODEL_METADATA`, `FREEHAND_MODEL_ICONS` or
+  `WebServerOptions`.
+- `~/.freehand/models.json` is the local model cache: `ModelData` takes context windows/capabilities from it when
+  present, otherwise from the bundled catalog and the known-window table. `freehand models --sync` and
+  `freehand-agents models --sync` write the bundled catalog into `~/.freehand/models.json`; there is no network
+  catalog sync (`model_catalog_url` is ignored).
 
-## Память
+## Memory
 
-Глобальная `<FREEHAND_HOME>/MEMORY.md` и проектная `<рабочий каталог>/.freehand/MEMORY.md` — обычные Markdown-файлы;
-модель правит их оболочкой. В начале новой сессии оба файла попадают в первое сообщение отдельным блоком со
-случайной границей (данные, не системный промпт), лимит `MemoryMaxChars` (20 000 символов), ссылки не читаются.
-Отключение: `--no-memory` у `freehand`/`freehand-agents`, `Freehand:Memory:Enabled=false` в appsettings; в Web
-выключения нет, проектная память зависит от `project_instructions`.
+Global `<FREEHAND_HOME>/MEMORY.md` and project `<working directory>/.freehand/MEMORY.md` are plain Markdown files
+edited by the model with its shell. At the start of a new session both files go into the first message as a
+separately delimited data block (not the system prompt), limit `MemoryMaxChars` (20 000 characters), links are not
+followed. Disable with `--no-memory` for `freehand`/`freehand-agents` or `Freehand:Memory:Enabled=false` in
+appsettings; in Web there is no global switch, project memory depends on `project_instructions`.
 
-## Valkey (необязательно)
+## Valkey (optional)
 
-Раздел `Freehand:Valkey` в `appsettings.json` (у `freehand` — только `FREEHAND_VALKEY=<host:port>`):
+`Freehand:Valkey` section in `appsettings.json` (for `freehand` — `FREEHAND_VALKEY=<host:port>` only):
 
 ```json
 "Valkey": {
@@ -194,52 +214,46 @@ OpenAI Chat Completions; вопрос о доверии к папке задаё
 }
 ```
 
-Ключи: `freehand:global:memory`, `freehand:project:<id>:memory`, `freehand:{global|project:<id>}:skill:<имя>`,
-`freehand:{global|project:<id>}:kv:<ключ>`, `freehand:history:<разговор>`. `<id>` — `ProjectId` или хеш пути
-проекта. Синхронизация — до старта сессии и после каждой задачи; сравнение по трём версиям (файл, Valkey, хеш
-в `valkey-sync.json`), конфликты сохраняют локальную копию (`MEMORY.local-<время>.md`,
-`skills-conflicts/<имя>-<время>`). Сервер недоступен — работа на файлах с одним предупреждением.
-Пароль — только `FREEHAND_VALKEY_PASSWORD` или `appsettings.Local.json`; удалённый адрес без пароля/TLS даёт
-предупреждение. Ключи модели — подкоманда `kv` (у `freehand-agents` и у `freehand`):
+Keys: `freehand:global:memory`, `freehand:project:<id>:memory`, `freehand:{global|project:<id>}:skill:<name>`,
+`freehand:{global|project:<id>}:kv:<key>`, `freehand:history:<conversation>`. `<id>` is `ProjectId` or a hash of
+the project path. Sync runs before the session and after every task; conflicts keep the local copy
+(`MEMORY.local-<time>.md`, `skills-conflicts/<name>-<time>`). An unavailable server means working on files with one
+warning; the password comes only from `FREEHAND_VALKEY_PASSWORD` or `appsettings.Local.json`; a remote address
+without password/TLS produces a warning. The model's own keys use the `kv` subcommand:
 
 ```powershell
-freehand-agents kv set notes/plan "шаг 1" --ttl 12h
+freehand-agents kv set notes/plan "step 1" --ttl 12h
 freehand-agents kv get notes/plan
 freehand-agents kv list notes/ --limit 50
 freehand-agents kv del notes/plan --scope global
 ```
 
-Ключ — до 200 символов `A-Z a-z 0-9 . _ : / -`; значение — до `KvMaxValueBytes`; пространство проекта по умолчанию.
-Коды выхода: 0 — успех, 1 — ключа нет или значение велико, 2 — ошибка аргументов или хранилище выключено,
-3 — сервер недоступен.
+Keys are up to 200 characters of `A-Z a-z 0-9 . _ : / -`; values up to `KvMaxValueBytes`; project scope is the
+default. Exit codes: 0 success, 1 missing key or value too large, 2 bad arguments or store disabled, 3 server
+unavailable.
 
-## Хуки
+## Hooks
 
-- **AGENT-HOOKS-0.1** (`Freehand:Hooks:Enabled`, `Freehand:Hooks:Enforce`, `--no-hooks`): восемь точек
+- **AGENT-HOOKS-0.1** (`Freehand:Hooks:Enabled`, `Freehand:Hooks:Enforce`, `--no-hooks`): eight points
   (`agent_startup`, `input`, `pre_model_call`/`post_model_call`, `pre_tool_call`/`post_tool_call`, `output`,
-  `agent_shutdown`); по умолчанию наблюдение (`Enforce=false`) и заглушки, пишущие `⚑ hook <точка>` в журнал
-  (`HookStubs.cs`).
-- **Пользовательские хуки** `~/.freehand/config.json` → `hooks` (`on_session_start`, `pre_bash`, `post_bash`,
-  `post_turn`): команды оболочки, выполняются от пользователя (`Freehand.Core/UserHooks.cs`). `pre_bash`
-  подключается к `AgentOptions.PreBashHook` ядра в `-p`, TUI и Web (`CoreIntegration.PreBashHook` в Host,
-  `UserHooks.PreBashHook` в Web) и срабатывает до выполнения команды: ненулевой код (или таймаут/сбой запуска)
-  запрещает команду, причина (`stderr`, иначе `stdout`, до 1000 символов; иначе `hook exited with status N` или
-  `hook timed out after Ns`) уходит модели как `bash: blocked by hook: …`, строка запрета — в журнал и ленту TUI.
-  `post_bash` для невыполненной команды не вызывается. Пользовательские хуки — отдельный механизм, как в
-  оригинале: работают в обоих режимах AGENT-HOOKS (`Enforce=false` их не отключает); `--no-hooks` /
-  `Freehand:Hooks:Enabled=false` отключает и их.
+  `agent_shutdown`); observe mode by default (`Enforce=false`) with stubs that log `⚑ hook <point>`.
+- **User hooks** in `~/.freehand/config.json` → `hooks` (`on_session_start`, `pre_bash`, `post_bash`, `post_turn`):
+  shell commands run as the user (`Freehand.Core/UserHooks.cs`). `pre_bash` is connected to the core
+  `AgentOptions.PreBashHook` in `-p`, the TUI and Web; a non-zero exit (or timeout/launch failure) blocks the
+  command and reports `bash: blocked by hook: …` to the model. `post_bash` is not called for a blocked command.
+  User hooks are independent of the AGENT-HOOKS mode; `--no-hooks` / `Freehand:Hooks:Enabled=false` turns off both.
 
 ## Harbor
 
-`freehand-harbor` читает `$FREEHAND_SESSION/config.json` (ключи рантайма оригинала: `provider`, `model`,
-`api_base`, `api_key_env`, `auth`, `reasoning_effort`, `pricing_per_token`, `workdir`, `bash_timeout_s`,
+`freehand-harbor` reads `$FREEHAND_SESSION/config.json` (original runtime keys: `provider`, `model`, `api_base`,
+`api_key_env`, `auth`, `reasoning_effort`, `pricing_per_token`, `workdir`, `bash_timeout_s`,
 `tool_output_max_chars`, `max_turns`, `max_cost_usd`, `context_window`, `compaction`, `send_reasoning`,
-`request_extra`, `service_tier`, `max_output_tokens`) и `task.md`. Подробности и известные отличия —
-`integrations/harbor/README.md`.
+`request_extra`, `service_tier`, `max_output_tokens`, `prompt_cache_key`, `stream`, retry keys) and `task.md`.
+Details — `integrations/harbor/README.md`.
 
-## Чего в настройках порта нет
+## What is not in the port settings
 
-- `cache_keepalive_s`, `cache_keepalive_max`, `unbounded_connection_retries`, `stream_idle_timeout_ms`,
-  `retry_budget_s` не влияют на ядро порта (часть сохраняется в Web Advanced);
-- `model_catalog_url` и `freehand models --sync` отсутствуют;
-- отдельного `freehand config`/`/theme` нет.
+- `cache_keepalive_s` and `cache_keepalive_max` are accepted in `config.json` but do not trigger keepalive
+  requests;
+- `model_catalog_url` is not used, and catalog sync never goes to the network;
+- there is no separate `freehand config` command; `/theme` exists in the Host TUI and `models --sync` in both CLIs.

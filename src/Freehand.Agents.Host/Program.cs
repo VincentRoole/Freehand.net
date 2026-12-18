@@ -278,9 +278,6 @@ internal class Program
             return 2;
         }
 
-        // TODO(Freehand.Core): Shell.RunAsync не принимает окружение — политика runtime.ShellEnvironmentPolicy
-        // (Filter) ждёт параметра окружения в API ядра; пока политика только разобрана и доступна вызывающему.
-
         // В журнале — текст модели и команды, а в них могут оказаться секреты: на Unix каталог доступен только владельцу.
         if (!OperatingSystem.IsWindows())
         {

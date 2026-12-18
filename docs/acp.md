@@ -1,32 +1,39 @@
-# ACP: Freehand.NET в редакторе или другом клиенте
+# ACP: Freehand.NET in an editor or another client
 
-`src/Freehand.Acp` — перенос `src/freehand/acp.py`, `acp_mcp.py` и `html_preview.py` поверх
-[Agent Client Protocol v1](https://agentclientprotocol.com/). Клиент запускает локальный процесс и обменивается
-строками JSON-RPC 2.0 на stdin/stdout (по одному сообщению в строке). Это не сетевой сервер: stdout занят только
-протоколом, диагностика идёт в stderr.
+[English](acp.md) | [中文](zh/acp.md)
 
-## Запуск
+`src/Freehand.Acp` ports `src/freehand/acp.py`, `acp_mcp.py` and `html_preview.py` onto
+[Agent Client Protocol v1](https://agentclientprotocol.com/). A client starts a local process and exchanges JSON-RPC
+2.0 lines on stdin/stdout (one message per line). It is not a network server: stdout carries only the protocol,
+diagnostics go to stderr.
+
+## Launch
 
 ```powershell
 dotnet build Freehand.slnx
-dotnet run --project src/Freehand.Acp            # или собранный src/Freehand.Acp/bin/Debug/net11.0/Freehand.Acp
+dotnet run --project src/Freehand.Acp            # or the built src/Freehand.Acp/bin/Debug/net11.0/Freehand.Acp
+freehand acp [-m <model>] [--base-url <url>] [--thinking <level>]   # from the CLI, with saved provider settings
 ```
 
 ```text
-Freehand.Acp [acp]                 ACP-сервер: строки JSON-RPC на stdin/stdout
-Freehand.Acp mcp tools <сервер> [инструмент] [--json]
-Freehand.Acp mcp call <сервер> <инструмент> ['<JSON>'|-]
+Freehand.Acp [acp]                 ACP server: JSON-RPC lines on stdin/stdout
+Freehand.Acp mcp tools <server> [tool] [--json]
+Freehand.Acp mcp call <server> <tool> ['<JSON>'|-]
 Freehand.Acp mcp list
 Freehand.Acp --version | --help
 ```
 
-Модель берётся из окружения, как у `freehand`: `FREEHAND_MODEL`/`OPENAI_MODEL`, `FREEHAND_API_KEY`/`OPENAI_API_KEY`,
-`FREEHAND_BASE_URL`/`OPENAI_BASE_URL` (OpenAI Chat Completions через `OpenAIChatClientProvider`). Без ключа
-`session/new` ещё открывается, а первый `session/prompt` завершается ошибкой аутентификации с подсказкой задать
-ключ. Сессии создаются в `<FREEHAND_HOME>/sessions` (по умолчанию `~/.freehand/sessions`), память `MEMORY.md`
-обоих уровней подключается; окно контекста берётся из `Freehand.Catalog.ModelMetadata` по имени модели.
+The model comes from the environment, as with `freehand`: `FREEHAND_MODEL`/`OPENAI_MODEL`,
+`FREEHAND_API_KEY`/`OPENAI_API_KEY`, `FREEHAND_BASE_URL`/`OPENAI_BASE_URL` (OpenAI Chat Completions through
+`OpenAIChatClientProvider`). Without a key `session/new` still opens, and the first `session/prompt` ends with an
+authentication error suggesting a key. Sessions live in `<FREEHAND_HOME>/sessions` (default
+`~/.freehand/sessions`); both `MEMORY.md` levels are connected; the context window comes from
+`Freehand.Catalog.ModelMetadata` by model name.
 
-Пример настройки клиента (Zed, формат из документации оригинала):
+The CLI's `freehand acp` builds the same server with the configured provider (including saved keys and the
+`config.json` model/base URL) and accepts `-m/--model`, `--base-url`, `--thinking`.
+
+Example client setup (Zed, format from the original documentation):
 
 ```json
 {
@@ -41,72 +48,70 @@ Freehand.Acp --version | --help
 }
 ```
 
-## Поддерживаемая поверхность протокола
+## Supported protocol surface
 
-- `initialize` — протокол v1; `agentInfo` (`freehand`, версия), `agentCapabilities`: `loadSession: true`,
+- `initialize` — protocol v1; `agentInfo` (`freehand`, version), `agentCapabilities`: `loadSession: true`,
   `promptCapabilities: { image: true, embeddedContext: true }`, `mcpCapabilities: { http: true, sse: false }`,
-  `authMethods: []`. Повторный `initialize` — ошибка.
-- `session/new` — новая сессия в существующем абсолютном `cwd`; принимает `mcpServers` клиента.
-- `session/load` — загрузка сохранённой сессии по точному `sessionId`; `cwd` должен совпадать с сохранённым
-  рабочим каталогом; история повторяется (`session/update`), а не исполняется; следующий ход обновляет
-  модель-видимый список MCP-серверов.
-- `session/prompt` — ход с потоком `session/update` (`agent_message_chunk`, `agent_thought_chunk` при
-  рассуждениях, `tool_call`/`tool_call_update`). Текст, ссылки на ресурсы, встроенные UTF-8-ресурсы и картинки
-  (`image`, `resource` с image-содержимым) принимаются; до 8 картинок на запрос. Картинки подставляются в
-  сообщение пользователя через `AcpImageChatClient` частями `DataContent`, поэтому сохраняются в `context.json`.
-- `session/cancel` — отмена запроса модели, команды и активного MCP-вызова; исходный `session/prompt`
-  разрешается как `cancelled`, сессия остаётся пригодной для следующего хода.
-- Второй `session/prompt` в занятую сессию отклоняется, а не превращается в steering. Разные сессии могут идти
-  параллельно (до 64 открытых на процесс).
+  `authMethods: []`. A second `initialize` is an error.
+- `session/new` — a new session in an existing absolute `cwd`; accepts client `mcpServers`.
+- `session/load` — load a saved session by exact `sessionId`; `cwd` must match the saved working directory;
+  history is replayed (`session/update`), not executed; the next turn updates the model-visible MCP server list.
+- `session/prompt` — a turn with a stream of `session/update` (`agent_message_chunk`, `agent_thought_chunk` for
+  reasoning, `tool_call`/`tool_call_update`). Text, resource links, embedded UTF-8 resources and images (`image`,
+  `resource` with image content) are accepted; up to 8 images per request. Images are inserted into the user
+  message via `AcpImageChatClient` as `DataContent` parts, so they are kept in `context.json`.
+- `session/cancel` — cancels the model request, a command and an active MCP call; the original `session/prompt`
+  resolves as `cancelled`, and the session remains usable for the next turn.
+- A second `session/prompt` into a busy session is rejected rather than becoming steering. Different sessions may
+  run in parallel (up to 64 open per process).
 
-## Сессионные MCP-серверы
+## Session MCP servers
 
-Клиент может передать в `session/new`/`session/load` **stdio**-серверы (`name`, `command`, `args`, `env`) и
-**Streamable HTTP** (`type: "http"`, `name`, `url`, `headers`); `env`/`headers` — массивы `{ "name", "value" }`.
-Поддерживаются `AcpMcpBroker`, `AcpMcp`, `AcpMcpBridge`, `AcpMcpCli`:
+The client can pass **stdio** servers (`name`, `command`, `args`, `env`) and **Streamable HTTP** servers
+(`type: "http"`, `name`, `url`, `headers`) in `session/new`/`session/load`; `env`/`headers` are arrays of
+`{ "name", "value" }`. `AcpMcpBroker`, `AcpMcp`, `AcpMcpBridge`, `AcpMcpCli` implement this:
 
-- серверы клиента принадлежат только сессии; имена проверяются (буквы, цифры, `_ . -`, до 128 символов), коллизии
-  с глобальными именами (`AcpServerOptions.GlobalMcpServerNames`) и дубли отклоняются;
-- модель видит имена и вызывает инструменты через оболочку командой `McpCommand` (`Freehand.Acp mcp --session
-  "{session}" …`); метка `{session}` заменяется каталогом сессии, потому что ядро порта не передаёт оболочке
-  `FREEHAND_SESSION`;
-- живые соединения и stdio-процессы переиспользуются внутри сессии, но не между сессиями; одновременные вызовы
-  одного сервера отклоняются как занятые; значения `env`/заголовки — литеральные, без раскрытия `${VAR}`;
-- спецификации и секреты живут только в памяти и приватных каналах; на диск попадают имена, маркеры удаления и
-  адрес приватного сокета; ошибки транспорта очищаются от заголовков и URL; удалённые/отключённые привязки
-  закрываются (fail closed), а не падают на одноимённый глобальный сервер;
-- ограничения: 16 МиБ на входящий кадр ACP, 64 открытые сессии, 64 MCP-сервера клиента на сессию, ожидание
-  MCP-вызова до 120 с; очередь вывода ограничена (застрявший клиент отключается, `stallTimeout` по умолчанию 5 с).
+- client servers belong to the session only; names are validated (letters, digits, `_ . -`, up to 128 chars),
+  collisions with global names (`AcpServerOptions.GlobalMcpServerNames`) and duplicates are rejected;
+- the model sees names and calls tools through the shell via the `McpCommand` bridge (`Freehand.Acp mcp --session
+  "{session}" …`); the `{session}` label is replaced with the session directory, and the core also exports
+  `FREEHAND_SESSION` to shell commands;
+- live connections and stdio processes are reused within a session but not between sessions; concurrent calls to
+  one server are rejected as busy; `env` values and headers are literal, with no `${VAR}` expansion;
+- specifications and secrets stay in memory and private channels; disk gets names, deletion markers and the
+  private socket address only; transport errors are stripped of headers and URLs; removed/disabled bindings fail
+  closed instead of falling back to a same-named global server;
+- limits: 16 MiB per incoming ACP frame, 64 open sessions, 64 client MCP servers per session, MCP call wait up to
+  120 s; the output queue is bounded (a stuck client is disconnected, `stallTimeout` defaults to 5 s).
 
-## HTML-превью (`Freehand.Preview`)
+## HTML previews (`Freehand.Preview`)
 
-`src/Freehand.Acp/Preview` — отдельная библиотека `Freehand.Preview` (порт `html_preview.py`), в сам
-`AcpServer`/`AcpSession` пока не подключённая (используется тестами `HtmlPreviewTests`).
-`HtmlPreviews` поднимает loopback-сервер на `127.0.0.1:0` по первому `Url(path)`,
-выдаёт случайный грант на каталог файла и отдаёт только статические файлы разрешённых типов из этого каталога:
-до 30 МБ, без скрытых сегментов, проверка `Host`, CSP `sandbox allow-scripts` без `allow-same-origin`,
+`src/Freehand.Acp/Preview` is the separate `Freehand.Preview` library (a port of `html_preview.py`). It is now
+referenced by `Freehand.Web` (the web API returns a loopback `preview_url` for eligible files) and is not connected
+to `AcpServer`/`AcpSession` yet. `HtmlPreviews` starts a loopback server on `127.0.0.1:0` at the first
+`Url(path)`, issues a random grant for the file's folder and serves only static files of allowed types from that
+folder: up to 30 MB, no hidden segments, `Host` check, CSP `sandbox allow-scripts` without `allow-same-origin`,
 `Access-Control-Allow-Origin: *`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
-`Referrer-Policy: no-referrer`. Выдача грантов и файловые API остаются за веб-бэкендом.
+`Referrer-Policy: no-referrer`. Grant issuance and file APIs remain with the web backend.
 
-## Отличия от оригинала
+## Differences from the original
 
-- Ядро порта (`Freehand.Core.Agent`) не потоковое: текст ответа приходит одним `agent_message_chunk`, вывод
-  команды — итоговым `tool_call_update` (без промежуточных `tool_output`).
-- Нет событий повтора запроса (`retry`/`transport_fallback`) и статусов `stopped_refusal`/`context_full` — их нет
-  в ядре порта.
-- Первое сообщение сессии получает только заметку `<mcp_servers>`: окружение, `AGENTS.md` и скиллы в ядре порта
-  в блок `<context>` не собираются для ACP (как и в оригинальном `AcpServer`, где это делает `session.py`).
-- Отдельной подкоманды `freehand acp` у CLI нет — это самостоятельная программа `Freehand.Acp`. Вход в ChatGPT
-  и выбор провайдера/модели через ACP не поддерживаются: модель задаётся переменными окружения.
-- `session.json`/`config.json` сессии создаются в раскладке оригинала (`workdir`, `project`, `interactive`,
-  `project_instructions=false`), но без полей конфигурации провайдера.
-- Живая проверка в Zed/JetBrains/браузерных хостах не проводилась; тесты `AcpTests`, `AcpMcpTests`,
-  `AcpStdioTests`, `HtmlPreviewTests` используют подставные модель и MCP-серверы.
+- The ACP host creates `AgentOptions` without enabling streaming, and session config leaves `stream` at its default
+  `false`: a reply arrives as one `agent_message_chunk`, and command output as a final `tool_call_update` (without
+  intermediate `tool_output`). The core (`Freehand.Core.Agent`) itself supports streaming; ACP does not enable it
+  yet.
+- There are no request-retry notifications (`retry`/`transport_fallback`) and no `stopped_refusal`/`context_full`
+  statuses as ACP notifications.
+- The first message of a session gets only the `<mcp_servers>` note: environment, `AGENTS.md` and skills are not
+  assembled into a `<context>` block for ACP (as in the original `AcpServer`, where `session.py` does that).
+- `session.json`/`config.json` are created in the original layout (`workdir`, `project`, `interactive`,
+  `project_instructions=false`) without provider settings fields.
+- Live checks in Zed/JetBrains/browser hosts were not performed; `AcpTests`, `AcpMcpTests`, `AcpStdioTests` and
+  `HtmlPreviewTests` use fake models and MCP servers.
 
-## Безопасность
+## Security
 
-ACP — интеграция, а не песочница и не слой подтверждений: команды по-прежнему исполняются с правами
-пользователя без ACP-permission-запросов; stdio MCP-серверы клиента исполняются от того же пользователя.
-Открытие ACP-сессии не делает папку доверенной автоматически — доверие к проекту берётся из `config.json`
-(решение принимается интерактивным запуском Freehand в этой папке), иначе проектные инструкции и скиллы не
-подключаются. Подробнее — [security.md](security.md).
+ACP is an integration, not a sandbox or an approval layer: commands still run with the user's permissions without
+ACP permission requests; client stdio MCP servers run as the same user. Opening an ACP session does not make the
+folder trusted automatically — trust comes from `config.json` (decided by an interactive Freehand run in that
+folder); otherwise project instructions and skills are not connected. See [security.md](security.md).

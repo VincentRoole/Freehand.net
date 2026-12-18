@@ -1,49 +1,80 @@
 # Freehand.NET
 
-Порт идей [microsoft/FreeHand](https://github.com/microsoft/FreeHand) (Python) на C# / .NET 10.
+A C# / .NET 11 port of the ideas of [microsoft/FreeHand](https://github.com/microsoft/FreeHand) (Python).
 
-Правило оригинала: модели дают оболочку, собственную память и счётчик — остальное она решает сама.
-Одно средство `bash`, описательный системный промпт примерно на 200 слов, контекст в файле, который модель
-правит сама, и строка счётчика (ход, размер контекста, токены, стоимость, время) после каждого хода.
+The original's rule: the model gets a shell, its own memory and a counter — and decides the rest. One `bash` tool,
+a descriptive system prompt of about 200 words, context in a file the model edits itself, and a counter line (turn,
+context size, tokens, cost, time) after every turn.
 
-## Раскладка
+## Layout
 
-- `src/Freehand.Core/` — ядро: цикл агента, средство оболочки, файл контекста, счётчик, двухуровневая память
-  `MEMORY.md` (глобальная `<FREEHAND_HOME>/MEMORY.md` и проектная `<рабочий каталог>/.freehand/MEMORY.md`); проект — рабочая папка агента, его границы описаны модели в `prompt.md`, код их не проверяет. Работает с моделями
-  через `Microsoft.Extensions.AI` (`IChatClient`).
-- `src/Freehand.Cli/` — консольная программа `freehand` поверх ядра.
-- `src/Freehand.Agents/` — harness на `Microsoft.Agents.AI` поверх ядра: `FreehandAgent : AIAgent`, `FreehandSession`.
-- `src/Freehand.Agents.Host/` — консольная программа `freehand-agents`: тот же агент через API `AIAgent` (стриминг, сериализация сессии),
-  настройки из `appsettings.json` (раздел `Freehand`: именованные подключения `Providers` и их модели с лимитами;
-  ключи — только в `appsettings.Local.json` или `FREEHAND_APIKEY`) и журнал Serilog.
-- `src/Freehand.OpenAI/`, `src/Freehand.Anthropic/` — провайдеры модели: реализации `IChatClientProvider` из ядра.
-- `src/Freehand.Valkey/` — необязательное хранилище Valkey (`Valkey.Glide`): сверка `MEMORY.md` и скиллов (файлы — рабочая копия,
-  Valkey — источник истины), подкоманда `kv`, `ValkeyChatHistoryProvider` для `--harness`. Тесты — подставное хранилище, без сервера.
-- `src/Freehand.Agents/FreehandHooks.cs` и `src/Freehand.Agents.Host/HookStubs.cs` — хуки AGENT-HOOKS-0.1 (`Microsoft.Agents.AI.AgentHooks`)
-  в обоих режимах; по умолчанию заглушки, которые только пишут «⚑ hook <точка>» в журнал, и режим наблюдения
-  (`Freehand:Hooks:Enforce=false`): подсистема хуков ничего не прерывает и не меняет. Выключение — `Freehand:Hooks:Enabled` / `--no-hooks`.
-- `tests/Freehand.Tests/` — модульные тесты ядра и harness.
-- `Freehand.slnx` — решение. Версии пакетов — в `Directory.Packages.props` (central package management).
-- `.reference/FreeHand/` — клон оригинала только для чтения, в git не попадает. Лежит в основной папке:
-  `C:\Works_AI\Freehand\.reference\FreeHand` (в worktree его нет — читать по этому полному пути).
+- `src/Freehand.Core/` — the core: agent loop (`Agent`), shell tool (`Shell`), context file, counter, two-level
+  `MEMORY.md` (global `<FREEHAND_HOME>/MEMORY.md` and project `<workdir>/.freehand/MEMORY.md`); the project is the
+  agent's working folder, its boundaries are described to the model in `prompt.md`, the code does not enforce them.
+  Talks to models through `Microsoft.Extensions.AI` (`IChatClient`). Session `config.json` drives
+  `shell_environment_policy`, retries, compaction, streaming, `prompt_cache_key` and other request options.
+- `src/Freehand.Cli/` — standalone `freehand` CLI over the core: `login/logout/status`, `models [--sync]`, `check`,
+  `sessions`, `trace`, `skills`, `mcp`, `gc`, `doctor`, `stats`, `update`, `acp`, `web`, `limits`, `kv`. It does not
+  reference `Freehand.Auth`, so ChatGPT/Copilot/Vertex sign-in and plan limits there are stubs.
+- `src/Freehand.Agents/` — the `Microsoft.Agents.AI` harness over the core: `FreehandAgent : AIAgent`,
+  `FreehandSession`, `FreehandHarnessAgent`, AGENT-HOOKS wiring.
+- `src/Freehand.Agents.Host/` — `freehand-agents` executable: the same agent through the `AIAgent` API (streaming,
+  session serialization), OpenCode-style TUI (theme/brand, `/theme`, snapshots, export, stats, Git flow, suggestions,
+  voice), MCP manager/trust, user commands/hooks, `web [--background]`, `kv`, ChatGPT/Copilot/Vertex sign-in
+  commands; settings from `appsettings.json` (`Freehand`: named `Providers` connections and their models/limits; keys
+  only in `appsettings.Local.json` or `FREEHAND_APIKEY`) and Serilog `Journal`.
+- `src/Freehand.OpenAI/`, `src/Freehand.Anthropic/` — model providers (`IChatClientProvider` implementations):
+  Chat Completions, Responses API, Anthropic Messages, prompt caching, reasoning round-trip.
+- `src/Freehand.Auth/` — credentials and sign-in: ChatGPT plan (Codex app-server RPC and plan limits), GitHub
+  Copilot (official Copilot CLI runtime bridge), Google Cloud ADC / OAuth loopback and Vertex AI clients.
+- `src/Freehand.Web/` — `freehand-web` (ASP.NET Core/Kestrel, `127.0.0.1`, token + tickets + SSE) and the original
+  browser page in `wwwroot/`: sessions, workbench API, terminal (ConPTY/pty), snapshots, suggestions, MCP tool
+  discovery, plan limits, sign-in, optional `--daemon` background mode (`web.json`, idle exit).
+- `src/Freehand.Workbench/` — per-turn file snapshots (`Snapshots`) shared by Host `/undo`/`/rewind` and Web.
+- `src/Freehand.Acp/` — `Freehand.Acp` ACP v1 stdio server, session MCP broker/bridge, `mcp` CLI; `Preview/` is the
+  separate `Freehand.Preview` loopback HTML preview library (used by `Freehand.Web`, not by ACP yet).
+- `src/Freehand.Catalog/` — bundled model metadata and brand icons (`ModelMetadata`, `ModelIcons`); `models --sync`
+  writes the bundled catalog to `~/.freehand/models.json` without network.
+- `src/Freehand.Valkey/` — optional Valkey store (`Valkey.Glide`): `MEMORY.md` and skills sync (files are the
+  working copy, Valkey is the source of truth), `kv` subcommand, `ValkeyChatHistoryProvider` for `--harness`.
+  Tests use a fake store, no server.
+- `src/Freehand.Voice/` — local voice input: WASAPI capture, resampling, mel spectrogram, ONNX GigaAM model.
+- `src/Freehand.Mcp/` — built-in MCP providers (`serper`, `mcp-search`).
+- `src/Freehand.Harbor/` + `integrations/harbor/` — Harbor benchmark runtime (`freehand-harbor`) and the Python
+  shim/adapter.
+- `desktop/` — Electron shell around `freehand-web`.
+- `docs/` — English documentation (parity report, config, web UI, ACP, security, Copilot, Google Vertex,
+  benchmarks); `docs/zh/` holds Chinese translations. Component READMEs are English with `README.zh.md` next to them.
+- `tests/Freehand.Tests/` — xUnit v3 tests on `Microsoft.Testing.Platform` (714 tests; 711 pass and 3 skip on a
+  Windows machine without `pwsh`). Tests use fake `IChatClient`/HTTP handlers, no network or keys.
+- `Freehand.slnx` — the solution. Package versions are in `Directory.Packages.props` (central package management).
+  `global.json` requires .NET SDK 11.0.100 or newer 11.0.x (`rollForward: latestFeature`).
+- `.github/workflows/ci.yml` — CI: Release build, full test run and both Node checks on `ubuntu-latest` and
+  `windows-latest`.
+- `.reference/FreeHand/` — read-only clone of the original, not in git. It lives in the main folder:
+  `C:\Works_AI\Freehand\.reference\FreeHand` (absent in worktrees — read by that full path).
 
-## Правила кода
+## Code rules
 
-- .NET 10, C#, nullable включён, предупреждения — ошибки.
-- Комментарии и commit-сообщения — на русском; идентификаторы — на английском.
-- Приватные поля без префикса `_`, обращение через `this.field`.
-- Private-методы-помощники без особой необходимости не создавать: логика публичного метода — в его теле.
-- Интерфейс с одной реализацией, фабрика для одного продукта, настройка для неизменного значения — не нужны.
-- Тесты: пользователь разрешил (2026-12-14) писать модульные тесты для ядра и harness — проект `tests/Freehand.Tests/`.
-  Модель в тестах — подставной `IChatClient`, без сети и ключей. Удалять или ослаблять существующие тесты — только с согласия пользователя.
-- Сведения о внешних пакетах проверять по документации или XML-документации NuGet
-  (`~/.nuget/packages/<pkg>/<ver>/lib/*/*.xml`), не по памяти.
+- .NET 11, C#, nullable enabled, warnings are errors.
+- Comments and commit messages in Russian; identifiers in English.
+- Private fields without a `_` prefix, accessed through `this.field`.
+- Do not create private helper methods without a real need: logic of a public method belongs in its body.
+- An interface with one implementation, a factory for one product, a setting for a constant value — not needed.
+- Tests: the user allowed unit tests for the core and harness (2026-12-14) — project `tests/Freehand.Tests/`.
+  The model in tests is a fake `IChatClient`, no network or keys. Removing or weakening existing tests only with
+  the user's consent.
+- Check facts about external packages against documentation or NuGet XML documentation
+  (`~/.nuget/packages/<pkg>/<ver>/lib/*/*.xml`), not from memory.
+- Documentation is kept in English (`README.md`, `docs/*.md`, component READMEs) with Chinese translations
+  (`README.zh.md`, `docs/zh/*.md`); Russian documentation files are not kept. Update both languages together.
 
-## Дочерняя сессия
+## Child session
 
-- В `master` не сливать и не пушить; `git add` только по точным путям файлов; после финального отчёта новых коммитов нет.
-- Работать только в своём worktree; в основной папке может править пользователь.
-- Свои процессы запоминать по PID и закрывать до отчёта; чужие не трогать; `taskkill /IM` запрещён.
-- Тестовый сервер — на своём порту, без служб, видимых в сети.
-- Полную проверку запускать в фоне, дождаться её и только потом коммитить и отчитываться.
-- Отчёт: изменения по файлам, результаты с путями к логам и снимкам, что не проверено.
+- On `master`: do not merge and do not push; `git add` only exact file paths; no new commits after the final report.
+- Work only in your own worktree; the user may be editing in the main folder.
+- Remember your own processes by PID and stop them before the report; never touch other processes; `taskkill /IM`
+  is forbidden.
+- Test servers run on their own ports, no services visible on the network.
+- Run full verification in the background, wait for it, and only then commit and report.
+- Report: changes by file, results with paths to logs/screenshots, and what was not verified.

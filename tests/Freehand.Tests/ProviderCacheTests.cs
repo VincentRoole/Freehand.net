@@ -198,6 +198,35 @@ public sealed class ProviderCacheTests
         Assert.Equal(string.Empty, chatHandler.Requests[0].Header("x-session-id"));
     }
 
+    [Fact]
+    public async Task PromptCacheKeyFalse_OmitsCacheKeyAndSessionHeaders()
+    {
+        var settings = new ChatProviderSettings("test-key", "gpt-6-astra", new Uri("https://api.openai.com/v1"));
+        var responsesHandler = new ProviderStubHandler();
+        responsesHandler.RespondJson(ProviderReplies.ResponsesText("ok"));
+        using var responses = new OpenAIResponsesChatClientProvider().CreateChatClient(settings, responsesHandler);
+        await responses.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "q")],
+            new ChatOptions { AdditionalProperties = new() { ["prompt_cache_key"] = false } },
+            TestContext.Current.CancellationToken);
+
+        using (var body = responsesHandler.Requests[0].Json())
+        {
+            Assert.False(body.RootElement.TryGetProperty("prompt_cache_key", out _));
+        }
+
+        Assert.Equal(string.Empty, responsesHandler.Requests[0].Header("session_id"));
+
+        var chatHandler = new ProviderStubHandler();
+        chatHandler.RespondJson(ProviderReplies.ChatText("ok"));
+        using var chat = new OpenAIChatClientProvider().CreateChatClient(settings, chatHandler);
+        await chat.GetResponseAsync(
+            [new ChatMessage(ChatRole.User, "q")],
+            new ChatOptions { AdditionalProperties = new() { ["prompt_cache_key"] = false } },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(string.Empty, chatHandler.Requests[0].Header("x-session-id"));
+    }
+
     private static int CacheControls(JsonElement messages) =>
         messages.EnumerateArray().Sum(CacheControlCount);
 

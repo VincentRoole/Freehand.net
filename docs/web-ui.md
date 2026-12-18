@@ -1,132 +1,143 @@
-# Браузерный интерфейс (`freehand-web`)
+# Browser interface (`freehand-web`)
 
-`src/Freehand.Web` — перенос сервера `src/freehand/server.py` на ASP.NET Core (Kestrel) с оригинальной страницей
-из `src/Freehand.Web/wwwroot` (перенос `src/freehand/web/` без изменений). Страница одна и та же для браузера и
-настольной оболочки `desktop/`. Интерфейс для человека: он не добавляет модели инструментов и не меняет контекст
-разговора.
+[English](web-ui.md) | [中文](zh/web-ui.md)
 
-## Запуск
+`src/Freehand.Web` is a port of the original `src/freehand/server.py` to ASP.NET Core (Kestrel) with the original
+page in `src/Freehand.Web/wwwroot` (a copy of `src/freehand/web/` with no changes). The page is the same for the
+browser and the Electron shell in `desktop/`. The UI is for a person: it adds no tools to the model and does not
+change the conversation context.
+
+## Launch
 
 ```powershell
 dotnet run --project src/Freehand.Web
-# или собранный файл:
-src/Freehand.Web/bin/Debug/net11.0/freehand-web [--port <порт>] [--cwd <каталог>] [--static-root <каталог>]
+# or the built executable:
+src/Freehand.Web/bin/Debug/net11.0/freehand-web [--port <port>] [--cwd <dir>] [--static-root <dir>] [--daemon]
 ```
 
-- `--port` (`-p`): порт на `127.0.0.1`; `0` или не задан — свободный порт.
-- `--cwd` (`-C`): рабочий каталог запуска (папка по умолчанию для новых сессий и поиска проекта).
-- `--static-root`: каталог страницы; по умолчанию ищется `wwwroot` рядом с программой и вверх по дереву до
-  `src/Freehand.Web/wwwroot/`.
-- `-h`, `--help`: справка.
+- `--port` (`-p`): port on `127.0.0.1`; `0` or omitted — a free port.
+- `--cwd` (`-C`): startup directory (default folder for new sessions and project lookup).
+- `--static-root`: page directory; by default `wwwroot` next to the program or upward to `src/Freehand.Web/wwwroot/`.
+- `--daemon`: background mode for the desktop shell — writes the address and token to `~/.freehand/web.json`
+  (0600 on Unix), counts as idle when there are no sessions/terminals, exits after the idle timeout
+  (`FREEHAND_WEB_IDLE_S`, default 600 s), and accepts a build id so a stale server of an older build is replaced.
+- `-h`, `--help`: help.
 
-Сервер печатает адрес с одноразовым токеном:
+The server prints the address with a one-time token:
 
 ```text
-Freehand web is running: http://127.0.0.1:<порт>/?token=<токен>
+Freehand web is running: http://127.0.0.1:<port>/?token=<token>
 Press Ctrl+C to stop.
 ```
 
-Откройте адрес в браузере. `Ctrl+C` или `POST /api/shutdown` (с Bearer-токеном; при идущей задаче — 409) останавливает
-сервер. Настройки, сессии, ключи и доверие к папкам — в `FREEHAND_HOME` (по умолчанию `~/.freehand`), в раскладке
-оригинала: `config.json`, `auth.json` (`api_keys`), `sessions/<id>/{session.json,config.json,context.json,...}`,
-`workspaces/`, `trash/`, `skills/`, `workbench-ui.json`.
+Open the address in a browser. `Ctrl+C` or `POST /api/shutdown` (Bearer token; `409` while a task is running)
+stops the server. Settings, sessions, keys and folder trust live in `FREEHAND_HOME` (default `~/.freehand`) in the
+original layout: `config.json`, `auth.json` (`api_keys`, ChatGPT accounts), `sessions/<id>/...`, `workspaces/`,
+`trash/`, `skills/`, `workbench-ui.json`, `web.json` (daemon mode only).
 
-> Фонового режима (`freehand web --background`, `~/.freehand/web.json`, автозавершение по простою, `stale` в
-> `/api/ping`) у `freehand-web` нет. Процессом владеет тот, кто его запустил: браузерный запуск — терминал,
-> настольное приложение — `desktop/main.js` (оно само останавливает сервер при выходе и перезапускает его при
-> сбое).
+`freehand-agents web --background` reuses a running `freehand-web` of the same build or starts one through
+`WebDaemon.EnsureAsync` and prints its address (JSON); `freehand-web --daemon` is the server process it launches.
+The Electron desktop shell still starts `freehand-web --port 0 --cwd <folder>` in the foreground and manages that
+process itself.
 
-## Доступ и безопасность сервера
+## Server access and security
 
-- Слушает только `127.0.0.1`; заголовок `Server` не отправляется.
-- Каждый запрос проверяет `Host` (`127.0.0.1:<порт>` или `localhost:<порт>`) и, если он есть, `Origin`; чужой
-  `Origin`/`Host` — 403.
-- Изменяющие запросы — только `POST` с `Content-Type: application/json` и `Authorization: Bearer <токен>`.
-- `GET` страницы с неверным `?token=` — 403; без токена отдаётся только сама страница входа (`index.html`
-  проверяет токен в `auth.js`).
-- Для `GET` картинок, PDF, файлов, потока событий и `bootstrap.js` выдаются короткоживущие билеты
-  (`GET /api/ticket?scope=…`, по умолчанию 1800 с; область — `/api/workbench/bootstrap.js` или
-  `/api/sessions/<id>/`, а внутри неё только `images`, `queued-images`, `file`, `pdf`, `events`).
-- Тело запроса — до 64 МБ; заголовки ответов: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: no-referrer`; у страницы CSP `default-src 'self'; img-src 'self' data: blob:
+- Listens on `127.0.0.1` only; no `Server` header.
+- Every request checks `Host` (`127.0.0.1:<port>` or `localhost:<port>`) and, when present, `Origin`; a foreign
+  `Origin`/`Host` gets 403.
+- Mutating requests are `POST` with `Content-Type: application/json` and `Authorization: Bearer <token>`.
+- `GET` of the page with a wrong `?token=` gets 403; without a token only the login page (`index.html` checks
+  the token in `auth.js`) is served.
+- Short-lived tickets (`GET /api/ticket?scope=…`, default 1800 s; scope `/api/workbench/bootstrap.js` or
+  `/api/sessions/<id>/`, then only `images`, `queued-images`, `file`, `pdf`, `events`) are issued for images, PDFs,
+  files, the event stream and `bootstrap.js`.
+- Request body up to 64 MB; response headers `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`; the page CSP is `default-src 'self'; img-src 'self' data: blob:
   https://www.google.com https://*.gstatic.com; frame-src 'self' blob: http://localhost:* http://127.0.0.1:*;
   frame-ancestors 'none'`.
-- Файлы, отдаваемые как вложения/PDF/картинки, дополнительно получают `Content-Security-Policy: sandbox` (у PDF —
+- Files served as attachments/PDF/images get an additional `Content-Security-Policy: sandbox` (for PDFs:
   `sandbox; frame-ancestors 'self'`).
-- Тема страницы (`web_theme`) подставляется в `<html … data-theme="…">` при отдаче `/`.
+- The page theme (`web_theme`) is inserted into `<html … data-theme="…">` when `/` is served.
 
-Подробнее о модели угроз — [security.md](security.md).
+See [security.md](security.md) for the threat model.
 
-## Что умеет страница и сервер
+## What the page and server can do
 
-Совпадает с оригинальным фронтендом: боковая панель (New conversation, Quick switcher `Cmd/Ctrl-K`, Activity,
-Pinned, Conversations, Projects, поиск по сессиям и содержимому, архивированные), заголовок с меню сессии,
-обзором рабочей области и боковой панелью, лента разговора с потоковым выводом (SSE), свёрнутая «работа»
-модели со шагами bash и их описаниями, композер (Enter — отправить/подсказать ход, `Cmd/Ctrl-Enter` — очередь,
-Shift+Enter — новая строка), очередь и отзыв сообщений, вложения (до 8 картинок PNG/JPEG/GIF/WebP, вход до
-20 МБ, бюджет отправки 4 МБ, оптимизация на клиенте), ссылки на локальные файлы, выбор модели с любимыми и
-недавними, настройки (General, Appearance, Shortcuts, Models, Context, MCP, Skills, Usage, Workspaces, Trash,
-Advanced, About/Service health), рабочая панель (Files, Changes, Git, Terminal, Preview), просмотр текста/кода/
-Markdown/картинок/PDF, вкладка Preview с iframe на локальный сайт, адрес которого вводит человек (CSP
-разрешает `frame-src http://localhost:* http://127.0.0.1:*`; это не `Freehand.Preview`), экспорт диалога,
-корзина, рабочие каталоги «No project» (`~/.freehand/workspaces/<id>`), проектные скрипты, навыки, Git-операции
-из панели (stage/unstage/discard, commit, commit-push, push с проверкой `expect`, pull, fetch, ветки, worktree,
-stash, remote, PR, merge-back), CSV-превью (до 2 МБ, 1000×100), поиск, `@`-файлы, команды `/init`, `/review`,
-пользовательские команды и навыки.
+The page matches the original frontend: sidebar (New conversation, Quick switcher `Cmd/Ctrl-K`, Activity, Pinned,
+Conversations, Projects, session/content search, archived), session header with workspace overview and sidebar,
+conversation feed with streaming output over SSE, collapsed model "work" with bash steps and descriptions,
+composer (Enter — send/steer, `Cmd/Ctrl-Enter` — queue, Shift+Enter — newline), queue and message recall,
+attachments (up to 8 images PNG/JPEG/GIF/WebP, 20 MB input, 4 MB send budget, client-side optimisation), local
+file links, model picker with favourites and recents, settings (General, Appearance, Shortcuts, Models, Context,
+MCP, Skills, Usage, Workspaces, Trash, Advanced, About/Service health), workbench panel (Files, Changes, Git,
+Terminal, Preview), text/code/Markdown/image/PDF viewer, a Preview tab with an iframe to a local site typed by a
+person (CSP allows `frame-src http://localhost:* http://127.0.0.1:*`; this is separate from `Freehand.Preview`),
+conversation export, trash, "No project" folders (`~/.freehand/workspaces/<id>`), project scripts, skills, Git
+actions from the panel (stage/unstage/discard, commit, commit-push, push with `expect` check, pull, fetch, branches,
+worktree, stash, remote, PR, merge-back), CSV preview (up to 2 MB, 1000×100), search, `@` files, `/init`,
+`/review`, user commands and skills.
 
-API (все маршруты под токеном; кратко):
+API (all routes require the token; summary):
 
-| Метод | Маршрут | Назначение |
+| Method | Route | Purpose |
 |---|---|---|
 | GET | `/api/ping` | `build`, `version`, `busy`, `pid` |
-| GET | `/api/state` | обзор: проекты, сессии, закреплённые, настройки новой сессии, тема |
-| GET | `/api/models`, `/api/settings`, `/api/commands`, `/api/archived`, `/api/search`, `/api/files` | списки, настройки, команды, архив, поиск, файлы |
-| GET | `/api/sessions/{id}` | состояние, история, билет ассетов |
-| GET | `/api/sessions/{id}/events` | SSE-поток (`hello`, пропущенные события по `Last-Event-ID`/`after`, пинг) |
-| GET | `/api/sessions/{id}/context`, `/changes`, `/rewind-preview`, `/export`, `/models`, `/file-info`, `/file-preview`, `/download`, `/file`, `/pdf`, `/images/{name}`, `/queued-images/{name}` | контекст, diff/снимки, экспорт, файлы, PDF, картинки |
-| POST | `/api/sessions`, `/api/sessions/{id}/{message,shell,config,title,flag,branch,delete,interrupt,unqueue,suggestion,file-action}` | создание сессии, ход/очередь, команда оболочки, настройки, ветвление и т.д. |
-| GET/POST | `/api/settings`, `/api/trust`, `/api/projects`, `/api/login`, `/api/provider`, `/api/logout`, `/api/mcp`, `/api/shutdown` | настройки, доверие, проекты, ключи, MCP, остановка |
-| GET | `/api/workbench/{state,health,trash,workspaces,usage,tasks,limits,model-metadata,advanced,skills,connections,git-summary,scripts,files,git,git-commit,git-diff,terminals,csv}` | чтение рабочей панели |
-| POST | `/api/workbench/{connection-models,connection,state,restore,cleanup,purge,endpoint-key,advanced,skill,repair-config,scripts,terminal,open-folder,editor,save-as,promote,git}` | действия панели |
-| GET/POST | `/api/model-icons/<slug>.svg`, `/api/model-icons` | иконки моделей из `Freehand.Catalog` |
-| GET | `/api/mcp/{name}/tools` | 502: обнаружение инструментов MCP в веб-сервисе не реализовано |
+| GET | `/api/state` | overview: projects, sessions, pinned, new-session settings, theme |
+| GET | `/api/models`, `/api/settings`, `/api/commands`, `/api/archived`, `/api/search`, `/api/files` | lists, settings, commands, archive, search, files |
+| GET | `/api/sessions/{id}` | state, history, asset ticket |
+| GET | `/api/sessions/{id}/events` | SSE stream (`hello`, missed events via `Last-Event-ID`/`after`, ping) |
+| GET | `/api/sessions/{id}/context`, `/changes`, `/rewind-preview`, `/export`, `/models`, `/file-info`, `/file-preview`, `/download`, `/file`, `/pdf`, `/images/{name}`, `/queued-images/{name}` | context, diff/snapshots, export, files, PDF, images |
+| POST | `/api/sessions`, `/api/sessions/{id}/{message,shell,config,title,flag,branch,delete,interrupt,unqueue,suggestion,file-action}` | create session, turn/queue, shell command, settings, branching, suggestion, etc. |
+| GET/POST | `/api/settings`, `/api/trust`, `/api/projects`, `/api/login`, `/api/provider`, `/api/logout`, `/api/mcp`, `/api/shutdown` | settings, trust, projects, sign-in, provider, logout, MCP servers, stop |
+| GET | `/api/workbench/{state,health,trash,workspaces,usage,tasks,limits,model-metadata,advanced,skills,connections,git-summary,scripts,files,git,git-commit,git-diff,terminals,csv}` | read workbench data |
+| POST | `/api/workbench/{connection-models,connection,state,restore,cleanup,purge,endpoint-key,advanced,skill,repair-config,scripts,terminal,open-folder,editor,save-as,promote,git,limits-install}` | workbench actions |
+| GET/POST | `/api/model-icons/<slug>.svg`, `/api/model-icons` | model icons from `Freehand.Catalog` |
+| GET | `/api/mcp/{name}/tools` | tools of a configured MCP server (discovery) |
 
-## Отличия и ограничения порта
+## Features and limitations
 
-- **Встроенного терминала нет**: `POST /api/workbench/terminal` с `action=start` отвечает ошибкой («Integrated
-  terminals are not available…»), `GET /api/workbench/terminals` всегда возвращает пустой список.
-- **Снимков файлов нет**: `changes` и `rewind-preview` возвращают пустой список и пометку
-  `File checkpoints are not available in Freehand.NET.`; `revert-files`, `put-back`, `undo`, `rewind`
-  отклоняются. Ветвление разговора (`branch`) работает и копирует файлы снимков, если они есть.
-- **Подсказка следующего сообщения выключена**: `/api/sessions/{id}/suggestion` отвечает `status: "disabled"`.
-- **Вход и провайдеры**: `/api/login` поддерживает `chatgpt`, `copilot` (сначала согласие на файл вместо
-  связки ключей, затем код устройства; `POST` с `allow_plaintext: true` подтверждает согласие),
-  `google`/`vertex` (loopback OAuth, ADC-файл) и ключи API; `logout` для `copilot` удаляет вход runtime.
-  `WebHub.ResolveChatClient` создаёт Anthropic-клиент для `anthropic`, Copilot-клиент для `copilot`,
-  Google Vertex-клиенты (Gemini Chat Completions / Claude Messages с токеном ADC) при `auth: google`,
-  Responses — для `openai-responses` и Chat Completions для остальных. Пресеты подключений включают
-  `copilot`, `vertex` и `vertex-claude` с `places`/`address`/`signin`; обнаружение моделей Vertex не
-  выполняет (ID модели вводится вручную), а для Copilot берёт список у официального runtime.
-  `limits-install` по-прежнему отвечает «not available».
-- **MCP**: настройка серверов в Settings и `/api/mcp` работает, но список инструментов сервера через
-  `/api/mcp/{name}/tools` не отдаётся (502).
-- **Часть настроек Advanced сохраняется, но Web-сессией не применяется**: `model_options`, `request_extra`,
-  `service_tier`, `shell_environment_policy`, `retry_budget_s`, `unbounded_connection_retries`,
-  `stream_idle_timeout_ms`, `compaction` (в `AgentOptions` Web-контроллера передаются таймаут, окно контекста,
-  рассуждения, память; `Compaction` — нет).
-- **Состояние интерфейса**: `POST /api/workbench/state` пишет `<FREEHAND_HOME>/workbench-ui.json` (а не SQLite
-  `workbench.sqlite3`, как оригинал); `client`/`seq` проверяются на корректность, но ревизии не упорядочиваются
-  (побеждает последняя запись).
+- **Integrated terminal**: `POST /api/workbench/terminal` with `action: "start"` opens a ConPTY (Windows) or
+  `pty` (Unix) shell for the session's folder (optional starting command, up to 12 terminals per process; input,
+  resize and close actions); `GET /api/workbench/terminals` lists them. `hooks` and `bash` still run their own
+  commands; the terminal is an interactive session shell.
+- **File snapshots**: per-turn snapshots in `Freehand.Workbench.Snapshots`; `changes` and `rewind-preview` show
+  pending/rewind changes, and the `restore`/`undo`/`rewind` actions restore files. Branching (`branch`) copies
+  snapshot files when they exist. Snapshots do not cover `.gitignore`, files over 1 MB, dependencies/caches or
+  work outside the working directory (see [security.md](security.md)).
+- **Next-question suggestion**: `/api/sessions/{id}/suggestion` runs only when the session setting
+  `next_question` is `true`; otherwise it answers `status: "disabled"`. New sessions default to `next_question:
+  false`.
+- **Sign-in and providers**: `/api/login` supports `chatgpt`, `copilot` (first consent to plaintext storage, then
+  the device code; `POST` with `allow_plaintext: true` confirms consent), `google`/`vertex`/`vertex-claude`
+  (loopback OAuth, ADC file) and API keys; `logout` for `copilot` removes the runtime sign-in.
+  `WebHub.ResolveChatClient` creates an Anthropic client for `anthropic`, a Copilot client for `copilot`, Google
+  Vertex clients (Gemini Chat Completions / Claude Messages with an ADC token) for `auth: google`, Responses for
+  `openai-responses` and Chat Completions for the rest. Connection presets include `copilot`, `vertex` and
+  `vertex-claude` with `places`/`address`/`signin`; Vertex model discovery is not performed (the model ID is
+  entered manually), Copilot takes the model list from the official runtime.
+- **Plan limits**: `GET /api/workbench/limits` reads ChatGPT plan usage (Codex app-server RPC, cached);
+  `limits-install` installs the Codex CLI via npm.
+- **MCP**: server settings in Settings and `/api/mcp` work, and `GET /api/mcp/{name}/tools` returns the tool list.
+- **Advanced settings**: `request_extra`, `service_tier`, `max_output_tokens`, `compaction`, retry keys,
+  `stream_idle_timeout_ms`, `unbounded_connection_retries`, `image_max_bytes`, `model_options` and
+  `shell_environment_policy` are stored in `~/.freehand/config.json`; new sessions copy the per-session keys into
+  their `config.json`, where the core applies them (`shell_environment_policy` is read from the home config).
+  Live changes during a chat are supported for `model`, `reasoning_effort`, `progress_updates`, `next_question`.
+- **UI state**: `POST /api/workbench/state` writes `<FREEHAND_HOME>/workbench-ui.json` (not SQLite
+  `workbench.sqlite3` as in the original); `client`/`seq` are validated, but revisions are not ordered (the last
+  write wins).
+- **Page previews**: the Preview tab is an iframe to a person-supplied local URL; `Freehand.Preview` loopback
+  previews are served by the web API (`preview_url` in file-info results) for eligible files.
 
-## Проверка
+## Verification
 
 ```powershell
-node scripts/check-web.mjs          # статика wwwroot и node --check всех .js страницы
-dotnet test Freehand.slnx      # все тесты, включая WebServerTests
+node scripts/check-web.mjs          # static check of wwwroot and node --check for every page .js
+dotnet test Freehand.slnx           # all tests, including WebServerTests
 ```
 
-`WebServerTests` поднимают настоящий сервер на `127.0.0.1` со свободным портом, подставным `IChatClient` и
-временным `FREEHAND_HOME`: статика и токен, билеты, `ping`, доверие и сессия с SSE, очередь/прерывание,
-workbench (файлы, Git, скрипты, навыки, состояние), картинки/файлы/PDF, настройки/модели/корзина. Сквозные
-браузерные тесты оригинала (Chrome) в репозиторий порта не переносились; `desktop/` проверяет тот же протокол
-через `/api/ping`, `/api/shutdown`, `/api/workbench/state`.
+`WebServerTests` start a real server on `127.0.0.1` with a free port, a fake `IChatClient` and a temporary
+`FREEHAND_HOME`: static files and token, tickets, `ping`, trust and a session with SSE, queue/interrupt, workbench
+(files, Git, scripts, skills, state), images/files/PDF, settings/models/trash. Browser end-to-end tests of the
+original (Chrome) are not part of this port; `desktop/` checks the same protocol via `/api/ping`, `/api/shutdown`,
+`/api/workbench/state`.

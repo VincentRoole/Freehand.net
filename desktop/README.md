@@ -1,126 +1,130 @@
 # Freehand desktop (Electron)
 
-Окно вокруг локального `freehand-web` — сервера браузерного интерфейса из `src/Freehand.Web`.
-Оболочка не содержит логики агента: она находит исполняемый файл `freehand-web`, запускает его на свободном порту
-`127.0.0.1`, ждёт адрес страницы с одноразовым токеном и открывает его в окне Electron. Сессии, настройки и ключи
-те же, что у терминала и браузера, — в `~/.freehand` (`FREEHAND_HOME`).
+**English** | [中文](README.zh.md)
+
+A window around the local `freehand-web`, the browser-interface server from `src/Freehand.Web`. The shell contains
+no agent logic: it finds the `freehand-web` executable, starts it on a free port on `127.0.0.1`, waits for the page
+address with the one-time token and opens it in an Electron window. Sessions, settings and keys are the same as in
+the terminal and browser — in `~/.freehand` (`FREEHAND_HOME`).
 
 ```
-desktop app (Electron)  ──запускает──▶  freehand-web --port 0 --cwd <папка>  ──▶  http://127.0.0.1:<порт>/?token=…
+desktop app (Electron)  ──starts──▶  freehand-web --port 0 --cwd <folder>  ──▶  http://127.0.0.1:<port>/?token=…
         │                                       │
-        └──────── показывает страницу ◀─────────┘   src/Freehand.Web/wwwroot/ (та же страница, что в браузере)
+        └──────── shows the page ◀──────────────┘   src/Freehand.Web/wwwroot/ (same page as in the browser)
 ```
 
-## Отличия от оригинала
+## Differences from the original
 
-- **Сервер — C# `freehand-web`.** В оригинале оболочка вызывала `freehand web --background` и находила фоновый
-  сервер через `~/.freehand/web.json`; у `freehand-web` такого режима нет (он работает на переднем плане и не пишет
-  `web.json`). Поэтому `main.js` запускает `freehand-web --port 0 --cwd <папка>`, читает строку
-  `Freehand web is running: http://127.0.0.1:<порт>/?token=…` и сам владеет процессом: при выходе из приложения
-  сервер останавливается через `POST /api/shutdown` (а при отказе — принудительно). Запущенные ходы при закрытии
-  окна завершаются вместе с сервером; сессии и черновики остаются на диске.
-- **Нет Python и PyInstaller.** В оригинале `scripts/bundle-cli.sh` собирал frozen-CLI PyInstaller и клал его в
-  `Resources/freehand/`. Здесь `npm run publish:web` (`scripts/publish-web.js`) вызывает
+- **The server is the C# `freehand-web`.** In the original the shell ran `freehand web --background` and found the
+  background server through `~/.freehand/web.json`; the C# server now also has a daemon mode (`freehand-web --daemon`,
+  `web.json`, idle exit, `freehand-agents web --background`), but the desktop shell still launches
+  `freehand-web --port 0 --cwd <folder>` in the foreground, reads the line
+  `Freehand web is running: http://127.0.0.1:<port>/?token=…` and owns the process: when the app exits the server
+  is stopped through `POST /api/shutdown` (or forcibly). Turns running when the window closes end with the server;
+  sessions and drafts remain on disk.
+- **No Python and no PyInstaller.** The original's `scripts/bundle-cli.sh` built a frozen PyInstaller CLI and put it
+  in `Resources/freehand/`. Here `npm run publish:web` (`scripts/publish-web.js`) calls
   `dotnet publish ../src/Freehand.Web -c Release -r <rid> --self-contained true -o runtime/freehand-web`;
-  electron-builder кладёт эту папку в `Resources/freehand-web/`. Сборка требует .NET 11 SDK и пакеты runtime для
-  целевой платформы; в этом окружении она не выполнялась.
-- **Проверка обновлений настраивается и деградирует.** В `package.json` поля `freehandUpdateApi` (база GitHub API,
-  например `https://api.github.com/repos/<owner>/<repo>/releases`) и `freehandUpdateReleases` (база страниц релизов,
-  например `https://github.com/<owner>/<repo>/releases`) по умолчанию пусты. Их можно задать также переменными
-  `FREEHAND_UPDATE_API` и `FREEHAND_UPDATE_RELEASES`. Пока они пусты, **Help → Check for Updates…** отвечает
-  «Updates are not configured for this build», ничего не скачивая и не устанавливая. Если лента задана, но
-  `electron-updater` недоступен или загрузка не удалась, предлагается ручная загрузка установщика или страница
-  релиза. Канал (`freehandUpdateChannel`) и признак подписи macOS (`freehandMacSigned`) — как в оригинале.
-  Публикация релизов (`scripts/release-updates.js`) требует задать `freehandReleaseRepository` или
-  `FREEHAND_RELEASE_REPO`; в репозитории порта она не настроена.
-- **Окна и уведомления** перенесены без изменений: размер и место окна запоминаются в `state.json` Electron,
-  ссылки открываются в системном браузере, навигация за пределы страницы сервера запрещена, своя карточка
-  уведомления (`notice.js`, `notice.html`, `notice-sound.js`) показывает завершившийся в фоне ход и открывает его
-  сессию, `attention` ставит точку на значке Dock или мигает кнопкой в панели задач.
-- **Восстановление черновиков** (`recovery.js`) пишет изменения интерфейса, не дошедшие до сервера, в
-  `<userData>/draft-recovery.json` (0600, не больше 96 МБ) и повторяет их через `POST /api/workbench/state` после
-  перезапуска сервера. Ключи — `freehand.*`, `folded`, `next`, `noside`, как в оригинале и в `Workbench.UiKeys`.
-- **Режим разработки** (`development.js`): при запуске не из упакованной сборки страница берётся из
-  `src/Freehand.Web/wwwroot/` этого репозитория, а не из встроенной копии сервера; API, вход и поток событий
-  остаются у сервера.
-- **Меню и горячие клавиши** — те же: File (New Session, Open Folder…, Go Anywhere…, Settings…), Edit (Find…,
-  Find Next/Previous), View (панели рабочей области Files/Git/Terminal/Inbox/Service Health, Toggle Sidebar,
-  масштаб), Help (Service Health & Recovery, Check for Updates…). Страница слушает команды меню через
-  `window.freehandDesktop.onCommand`. Горячие клавиши можно менять через IPC `set-shortcuts` (как в оригинале).
+  electron-builder places that folder in `Resources/freehand-web/`. The build needs the .NET 11 SDK and runtime
+  packs for the target platform; it was not executed in this environment.
+- **Update checks are configurable and degrade gracefully.** In `package.json` the fields `freehandUpdateApi`
+  (GitHub API base, e.g. `https://api.github.com/repos/<owner>/<repo>/releases`) and `freehandUpdateReleases`
+  (release page base, e.g. `https://github.com/<owner>/<repo>/releases`) are empty by default. They can also be
+  set with `FREEHAND_UPDATE_API` and `FREEHAND_UPDATE_RELEASES`. While empty, **Help → Check for Updates…** answers
+  "Updates are not configured for this build" without downloading or installing anything. If a feed is configured
+  but `electron-updater` is unavailable or the download fails, the user is offered a manual installer download or
+  the release page. The channel (`freehandUpdateChannel`) and the macOS signing flag (`freehandMacSigned`) match
+  the original. Publishing releases (`scripts/release-updates.js`) requires `freehandReleaseRepository` or
+  `FREEHAND_RELEASE_REPO`; it is not configured in this repository.
+- **Windows and notifications** are ported unchanged: window size and position are stored in Electron's
+  `state.json`, links open in the system browser, navigation outside the server page is blocked; the shell's own
+  notification card (`notice.js`, `notice.html`, `notice-sound.js`) shows a turn that finished in the background
+  and opens its session; `attention` sets a Dock dot or flashes the taskbar button.
+- **Draft recovery** (`recovery.js`) writes UI changes that did not reach the server into
+  `<userData>/draft-recovery.json` (0600, at most 96 MB) and replays them through `POST /api/workbench/state` after
+  the server restarts. Keys: `freehand.*`, `folded`, `next`, `noside`, as in the original and `Workbench.UiKeys`.
+- **Development mode** (`development.js`): when launched from an unpackaged build, the page is taken from this
+  repository's `src/Freehand.Web/wwwroot/` rather than the server's embedded copy; API, sign-in and the event stream
+  stay with the server.
+- **Menus and shortcuts** are the same: File (New Session, Open Folder…, Go Anywhere…, Settings…), Edit (Find…,
+  Find Next/Previous), View (Files/Git/Terminal/Inbox/Service Health panels, Toggle Sidebar, zoom), Help (Service
+  Health & Recovery, Check for Updates…). The page listens for menu commands through
+  `window.freehandDesktop.onCommand`. Shortcuts can be changed through the `set-shortcuts` IPC (as in the original).
 
-## Запуск из исходников
+## Running from source
 
-Нужны Node 22.12 или новее, .NET 11 SDK и собранный `freehand-web`.
+Requires Node 22.12 or newer, the .NET 11 SDK and a built `freehand-web`.
 
 ```powershell
-# из корня репозитория
+# from the repository root
 dotnet build Freehand.slnx
 
 cd desktop
 npm install
-npm start          # FREEHAND_WEB_BIN=/path/to/freehand-web npm start — указать конкретный файл
-npm run check      # статическая проверка без Electron и node_modules
-npm run smoke      # загрузить страницу в скрытом окне, напечатать одну строку JSON, выйти
+npm start          # FREEHAND_WEB_BIN=/path/to/freehand-web npm start — pick a specific binary
+npm run check      # static check without Electron and node_modules
+npm run smoke      # load the page in a hidden window, print one JSON line, exit
 ```
 
-`main.js` ищет `freehand-web` (`freehand-web.exe` на Windows) в таком порядке:
+`main.js` looks for `freehand-web` (`freehand-web.exe` on Windows) in this order:
 
-1. переменные `FREEHAND_WEB_BIN`, затем `FREEHAND_BIN`;
-2. вывод сборки рядом с репозиторием: `src/Freehand.Web/bin/{Release,Debug}/<tfm>/freehand-web[.exe]`
-   (и `publish/` внутри них), затем `desktop/runtime/freehand-web/`;
-3. `Resources/freehand-web/` упакованного приложения (`process.resourcesPath`);
-4. путь, выбранный когда-то в диалоге восстановления (`state.json`, поле `cli`);
-5. `PATH` и обычные места установки (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`).
+1. `FREEHAND_WEB_BIN`, then `FREEHAND_BIN`;
+2. build output next to the repository: `src/Freehand.Web/bin/{Release,Debug}/<tfm>/freehand-web[.exe]` (and
+   `publish/` inside them), then `desktop/runtime/freehand-web/`;
+3. `Resources/freehand-web/` of the packaged app (`process.resourcesPath`);
+4. the path once chosen in the recovery dialog (`state.json`, field `cli`);
+5. `PATH` and common install locations (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`).
 
-Если сервер не стартовал, диалог предлагает повторить, выбрать файл, открыть папку данных, показать подсказку по
-сборке или выйти. Пока окно открыто, `keepServer` раз в минуту проверяет `GET /api/ping` (с Bearer-токеном) и после
-двух неудач перезапускает сервер; `restart-service` и Settings → Service Health делают то же по требованию.
-Поле `stale` из ответа будущего фонового режима оболочка понимает, но `freehand-web` сейчас его не возвращает.
+If the server did not start, the dialog offers to retry, choose a file, open the data folder, show build advice or
+quit. While the window is open, `keepServer` checks `GET /api/ping` (with the Bearer token) once a minute and
+restarts the server after two failures; `restart-service` and Settings → Service Health do the same on demand. The
+shell accepts the `stale` field of the daemon `ensure` response if it appears, but `freehand-web` itself does not
+return it from `/api/ping`.
 
-`FREEHAND_DESKTOP_SHOT=/путь/к/окну.png npm run smoke` (или переменная перед `node scripts/run-electron.js
---smoke`) дополнительно сохраняет снимок окна.
+`FREEHAND_DESKTOP_SHOT=/path/to/window.png npm run smoke` (or the variable before `node scripts/run-electron.js
+--smoke`) additionally saves a window screenshot.
 
-## Проверка
+## Verification
 
 ```powershell
-npm run check      # файлы, package.json, node --check всех .js, хеши значков
+npm run check      # files, package.json, node --check for every .js, icon hashes
 ```
 
-`npm run check` не требует Electron и `node_modules`. `npm start`, `npm run smoke` и `npm run dist` требуют
-установленных npm-зависимостей и графической сессии; в окружении, где готовился порт, Electron не устанавливался,
-поэтому запуск окна, уведомления, восстановление и упаковка **не проверены** — проверены только синтаксис
-(`node --check`) и логика `updates.js`/`recovery.js` в Node.
+`npm run check` needs no Electron and no `node_modules`. `npm start`, `npm run smoke` and `npm run dist` need
+installed npm dependencies and a graphical session; in the environment where the port was prepared Electron was not
+installed, so the window, notifications, recovery and packaging were **not verified** — only `node --check`
+syntax and the `updates.js`/`recovery.js` logic in Node were checked.
 
-## Сборка приложения и установщиков
+## Building the app and installers
 
 ```bash
-npm run app        # dotnet publish freehand-web + распакованное приложение Electron (scripts/dev-app.js)
-npm run dist       # dotnet publish freehand-web + electron-builder: dmg/zip на macOS, AppImage/deb/rpm на Linux
+npm run app        # dotnet publish freehand-web + unpacked Electron app (scripts/dev-app.js)
+npm run dist       # dotnet publish freehand-web + electron-builder: dmg/zip on macOS, AppImage/deb/rpm on Linux
 ```
 
-`npm run app` — отладочная сборка: на macOS она подписывается ad-hoc и отключает hardened runtime, чтобы загрузились
-фреймворки Electron; распространять её как подписанный релиз нельзя. `npm run dist` оставляет hardened runtime и
-нотаризацию. Для подписи и нотаризации macOS нужны учётные данные Apple Developer ID; Windows-сборка в
-`package.json` описана только значком (`build.win.icon`), установщик и обновления для Windows не настраивались.
+`npm run app` is a debug build: on macOS it is ad-hoc signed and disables the hardened runtime so Electron
+frameworks load; it must not be distributed as a signed release. `npm run dist` keeps the hardened runtime and
+notarization. Signing and notarization on macOS need Apple Developer ID credentials; the Windows build in
+`package.json` only has an icon (`build.win.icon`), the installer and updates for Windows were not configured.
 
-`build/icon.png` и `build/icon-mac.png` взяты из оригинала (MIT, `microsoft/FreeHand`) и соответствуют
-`src/Freehand.Web/wwwroot/favicon.svg`; хеши в `build/icons.json` пересчитаны под путь порта. Скрипт оригинала
-`render-icons.py` (Python + Pillow/resvg) не переносился — при смене значка его можно отрисовать любым способом и
-обновить `icons.json`.
+`build/icon.png` and `build/icon-mac.png` come from the original (MIT, `microsoft/FreeHand`) and match
+`src/Freehand.Web/wwwroot/favicon.svg`; the hashes in `build/icons.json` were recalculated for the port's path. The
+original `render-icons.py` script (Python + Pillow/resvg) was not ported — if the icon changes, render it any way
+and update `icons.json`.
 
-## Файлы
+## Files
 
-| Файл | Назначение |
+| File | Purpose |
 |---|---|
-| `main.js` | окно, запуск и перезапуск `freehand-web`, меню, IPC, уведомления, обновления |
-| `preload.js` | мост `window.freehandDesktop` (папка, сохранение, уведомления, команды меню, миниатюры) |
-| `recovery.js` | write-ahead копия черновиков и настроек интерфейса на время недоступности сервера |
-| `updates.js` | поиск релизов, установка обновлений, ручная загрузка; без настроенной ленты — отказ без действий |
-| `notice.js`, `notice.html`, `notice-preload.js`, `notice-sound.js` | своя карточка уведомления о завершившемся ходе |
-| `development.js` | подмена файлов страницы на `src/Freehand.Web/wwwroot/` в режиме разработки |
-| `scripts/check.js` | статическая проверка без Electron |
-| `scripts/run-electron.js` | запуск Electron из Node, `--smoke` выставляет `FREEHAND_DESKTOP_SMOKE=1` |
-| `scripts/publish-web.js` | `dotnet publish` самодостаточного `freehand-web` в `runtime/freehand-web/` |
-| `scripts/dev-app.js` | отладочная сборка electron-builder (`freehandDevelopment=true`) |
-| `scripts/release-updates.js` | слияние и публикация артефактов релиза (репозиторий не настроен) |
-| `build/` | значки, `entitlements.mac.plist`, хеши `icons.json` |
+| `main.js` | window, starting/restarting `freehand-web`, menus, IPC, notifications, updates |
+| `preload.js` | `window.freehandDesktop` bridge (folder, save, notifications, menu commands, thumbnails) |
+| `recovery.js` | write-ahead copy of drafts and UI settings while the server is unavailable |
+| `updates.js` | release lookup, update install, manual download; without a configured feed — no-op refusal |
+| `notice.js`, `notice.html`, `notice-preload.js`, `notice-sound.js` | the shell's own notification card for a finished turn |
+| `development.js` | serving page files from `src/Freehand.Web/wwwroot/` in development mode |
+| `scripts/check.js` | static check without Electron |
+| `scripts/run-electron.js` | launching Electron from Node, `--smoke` sets `FREEHAND_DESKTOP_SMOKE=1` |
+| `scripts/publish-web.js` | `dotnet publish` of a self-contained `freehand-web` into `runtime/freehand-web/` |
+| `scripts/dev-app.js` | debug electron-builder build (`freehandDevelopment=true`) |
+| `scripts/release-updates.js` | merging and publishing release artifacts (repository not configured) |
+| `build/` | icons, `entitlements.mac.plist`, `icons.json` hashes |
