@@ -4,7 +4,7 @@ using Freehand.Core;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Данные для отрисовки нижнего статус-бара OpenCode TUI.</summary>
+/// <summary>用于绘制 OpenCode TUI 底部状态栏的数据。</summary>
 public sealed record StatusBarState(
     string ProviderName,
     string ModelId,
@@ -15,13 +15,13 @@ public sealed record StatusBarState(
     int McpTotalCount,
     int SkillCount);
 
-/// <summary>Форматирование нижнего статус-бара со статистикой токенов, моделью и подсказками.</summary>
+/// <summary>格式化底部状态栏，包含 token 统计、模型和提示信息。</summary>
 public static class StatusBar
 {
     private const string Reset = "\x1b[0m";
     private const string HintText = " Alt+D голос  |  Ctrl+P / Ctrl+M модель  |  /help  |  /voice  |  /clear  |  Ctrl+C стоп";
 
-    /// <summary>Компактное форматирование числа токенов: <c>850</c>, <c>12.4k</c>, <c>1.25M</c>.</summary>
+    /// <summary>紧凑格式化 token 数量：<c>850</c>、<c>12.4k</c>、<c>1.25M</c>。</summary>
     public static string FormatTokens(long count)
     {
         if (count >= 1_000_000)
@@ -37,7 +37,7 @@ public static class StatusBar
         return count.ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Формирует текстовую строку статистики токенов и состояния без ANSI-кодов.</summary>
+    /// <summary>生成不含 ANSI 码的 token 统计和状态文本字符串。</summary>
     public static string FormatStatusPlain(StatusBarState state, int width)
     {
         var usage = state.Usage;
@@ -92,10 +92,10 @@ public static class StatusBar
         return Fit(sb.ToString(), width);
     }
 
-    /// <summary>Формирует ANSI-строку верхнего ряда статус-бара с цветовой индикацией контекста.</summary>
-    /// <param name="state">Состояние статус-бара.</param>
-    /// <param name="width">Ширина терминала.</param>
-    /// <param name="palette">Палитра терминала; <see langword="null"/> — тёмная.</param>
+    /// <summary>生成状态栏顶行的 ANSI 字符串，并用颜色指示上下文。</summary>
+    /// <param name="state">状态栏状态。</param>
+    /// <param name="width">终端宽度。</param>
+    /// <param name="palette">终端调色板；<see langword="null"/> 表示深色。</param>
     public static string FormatStatusAnsi(StatusBarState state, int width, ThemePalette? palette = null)
     {
         var p = palette ?? ThemePalette.Dark;
@@ -137,21 +137,21 @@ public static class StatusBar
         return bgBar + fgModel + modelPart + fgDim + " | " + ctxColor + ctxPart + fgText + restPart + Reset;
     }
 
-    /// <summary>Формирует нижнюю строку подсказок горячих клавиш.</summary>
+    /// <summary>生成底部快捷键提示行。</summary>
     public static string FormatHintsPlain(int width) => Fit(HintText, width);
 
-    /// <summary>Формирует ANSI-строку подсказок горячих клавиш.</summary>
-    /// <param name="width">Ширина терминала.</param>
-    /// <param name="palette">Палитра терминала; <see langword="null"/> — тёмная.</param>
+    /// <summary>生成快捷键提示的 ANSI 字符串。</summary>
+    /// <param name="width">终端宽度。</param>
+    /// <param name="palette">终端调色板；<see langword="null"/> 表示深色。</param>
     public static string FormatHintsAnsi(int width, ThemePalette? palette = null)
     {
         var p = palette ?? ThemePalette.Dark;
         return p.Background("band") + p.Ansi("dim") + FormatHintsPlain(width) + Reset;
     }
 
-    /// <summary>Сколько ячеек занимает полоса контекста в подвале такой ширины (0 — места нет; порт <c>meter.bar_width</c>).</summary>
-    /// <param name="columns">Ширина терминала в колонках.</param>
-    /// <param name="kind">Вид: <c>line</c> (тонкая линия), <c>wide</c> (длиннее) или <c>block</c> (сплошная).</param>
+    /// <summary>在指定宽度的底栏中，上下文条占用多少单元格（0 表示没有空间；移植自 <c>meter.bar_width</c>）。</summary>
+    /// <param name="columns">以列数表示的终端宽度。</param>
+    /// <param name="kind">样式：<c>line</c>（细线）、<c>wide</c>（更长）或 <c>block</c>（实心块）。</param>
     public static int ContextBarWidth(int columns, string kind = "line")
     {
         if (columns < 72)
@@ -168,12 +168,12 @@ public static class StatusBar
     }
 
     /// <summary>
-    /// Полоса заполнения окна контекста как текст: <c>line</c>/<c>wide</c> — целые ячейки <c>━</c> и <c>─</c>,
-    /// <c>block</c> — восьмые доли <c>▏▎▍▌▋▊▉█</c>; затем пробел и процент (как <c>meter.footer</c>).
+    /// 以文本形式表示的上下文窗口填充条：<c>line</c>/<c>wide</c> 使用整单元格 <c>━</c> 和 <c>─</c>，
+    /// <c>block</c> 使用八分之一刻度 <c>▏▎▍▌▋▊▉█</c>；后跟空格和百分比（与 <c>meter.footer</c> 相同）。
     /// </summary>
-    /// <param name="level">Доля окна 0..1.</param>
-    /// <param name="columns">Ширина терминала.</param>
-    /// <param name="kind">Вид полосы.</param>
+    /// <param name="level">窗口占比 0..1。</param>
+    /// <param name="columns">终端宽度。</param>
+    /// <param name="kind">条的样式。</param>
     public static string FormatContextBar(double level, int columns, string kind = "line")
     {
         var n = ContextBarWidth(columns, kind);
@@ -207,10 +207,10 @@ public static class StatusBar
         return cells + " " + percent + "%";
     }
 
-    /// <summary>ANSI-полоса контекста: заполнение цветом акцента, трек и процент — тусклые.</summary>
-    /// <param name="level">Доля окна 0..1.</param>
-    /// <param name="columns">Ширина терминала.</param>
-    /// <param name="kind">Вид полосы.</param>
+    /// <summary>ANSI 上下文条：填充部分使用强调色，轨道和百分比使用暗色。</summary>
+    /// <param name="level">窗口占比 0..1。</param>
+    /// <param name="columns">终端宽度。</param>
+    /// <param name="kind">条的样式。</param>
     public static string FormatContextBarAnsi(double level, int columns, string kind = "line", ThemePalette? palette = null)
     {
         var n = ContextBarWidth(columns, kind);
@@ -244,19 +244,19 @@ public static class StatusBar
     }
 
     /// <summary>
-    /// Строка результата правки контекста (как <c>meter.Slam.line</c>): ромб, кто правил, и счёт сообщений
-    /// «до → после».
+    /// 上下文编辑结果行（与 <c>meter.Slam.line</c> 相同）：菱形符号、执行编辑者，以及消息计数
+    /// 「之前 → 之后」。
     /// </summary>
-    /// <param name="messagesBefore">Сообщений до правки.</param>
-    /// <param name="messagesAfter">Сообщений после правки.</param>
-    /// <param name="byModel">Правила модель (<see langword="true"/>) или человек.</param>
+    /// <param name="messagesBefore">编辑前的消息数。</param>
+    /// <param name="messagesAfter">编辑后的消息数。</param>
+    /// <param name="byModel">由模型编辑（<see langword="true"/>）还是由人编辑。</param>
     public static string FormatContextEditLine(int messagesBefore, int messagesAfter, bool byModel = true) =>
         $"◆ {(byModel ? "Модель изменила свой контекст" : "Вы изменили контекст")} · {messagesBefore} → {messagesAfter} сообщений";
 
-    /// <summary>Нижняя строка подвала без ANSI: подсказки слева и полоса контекста справа, если есть окно и место.</summary>
-    /// <param name="state">Состояние статус-бара.</param>
-    /// <param name="width">Ширина терминала.</param>
-    /// <param name="kind">Вид полосы контекста.</param>
+    /// <summary>不含 ANSI 的底栏最底行：左侧为提示信息，右侧为上下文条（如有窗口且有空间时显示）。</summary>
+    /// <param name="state">状态栏状态。</param>
+    /// <param name="width">终端宽度。</param>
+    /// <param name="kind">上下文条的样式。</param>
     public static string FormatFooterPlain(StatusBarState state, int width, string kind = "wide")
     {
         var usage = state.Usage;
@@ -275,10 +275,10 @@ public static class StatusBar
         return Fit(HintText, width - bar.Length - 1) + " " + bar;
     }
 
-    /// <summary>Нижняя строка подвала с ANSI: подсказки слева и полоса контекста справа.</summary>
-    /// <param name="state">Состояние статус-бара.</param>
-    /// <param name="width">Ширина терминала.</param>
-    /// <param name="kind">Вид полосы контекста.</param>
+    /// <summary>带 ANSI 的底部状态栏：左侧为提示，右侧为上下文条。</summary>
+    /// <param name="state">状态栏状态。</param>
+    /// <param name="width">终端宽度。</param>
+    /// <param name="kind">上下文条的种类。</param>
     public static string FormatFooterAnsi(StatusBarState state, int width, string kind = "wide", ThemePalette? palette = null)
     {
         var p = palette ?? ThemePalette.Dark;

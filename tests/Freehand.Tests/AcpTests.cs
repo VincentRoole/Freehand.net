@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>ACP-сервер: протокол JSON-RPC, ходы, отмена, перезагрузка истории, картинки, сессионные MCP.</summary>
+/// <summary>ACP 服务器：JSON-RPC 协议、回合、取消、历史重载、图片、会话级 MCP。</summary>
 public sealed class AcpTests : IDisposable
 {
     private const string Png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";

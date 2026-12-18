@@ -17,8 +17,8 @@ using Xunit;
 namespace Freehand.Tests;
 
 /// <summary>
-/// Хуки AGENT-HOOKS-0.1 с заглушками в обоих режимах: каждая точка срабатывает и пишет блок, а задача, аргументы средства
-/// и его результат — побайтно те же, что без хуков.
+/// AGENT-HOOKS-0.1 钩子在两种模式下均使用占位实现：每个触发点都会触发并写入块，而任务、工具参数
+/// 及其结果与没有钩子时逐字节相同。
 /// </summary>
 public sealed class HookTests : IDisposable
 {
@@ -56,7 +56,7 @@ public sealed class HookTests : IDisposable
         return model;
     }
 
-    // Средство harness, запоминающее полученные аргументы; модель вызывает его и отвечает.
+    // harness 工具，记录收到的参数；模型调用它并作出响应。
     private (FreehandHarnessAgent Agent, FakeChatClient Model, List<string> Received) NewHarness(FreehandHooks? hooks)
     {
         var received = new List<string>();
@@ -148,7 +148,7 @@ public sealed class HookTests : IDisposable
 
         Assert.NotEmpty(this.HookLines());
         Assert.Equal(plain.Text, hooked.Text);
-        // Результат команды — без строки времени выполнения, которая меняется от запуска к запуску.
+        // 命令结果不含每次运行都会变化的时间行。
         static string Stable(FakeChatClient model) => System.Text.RegularExpressions.Regex.Replace(ToolResults(model), @"\d+\.\ds\]", "s]");
         Assert.Equal(Stable(plainModel), Stable(hookedModel));
         Assert.Equal(
@@ -171,13 +171,13 @@ public sealed class HookTests : IDisposable
         Assert.Equal(plain.Text, hooked.Text);
         Assert.Equal(plainReceived, hookedReceived);
         Assert.Equal(ToolResults(plainModel), ToolResults(hookedModel));
-        Assert.Contains("\\u044D\\u0445\\u043E:\\u0425\\u0423\\u041A:3", ToolResults(hookedModel), StringComparison.Ordinal);   // «эхо:ХУК:3»
+        Assert.Contains("\\u044D\\u0445\\u043E:\\u0425\\u0423\\u041A:3", ToolResults(hookedModel), StringComparison.Ordinal);   // 「echo:HOOK:3」
     }
 
     [Fact]
     public async Task StubOutputFailure_DoesNotInterruptTask()
     {
-        // Вывод заглушки падает на каждой точке: без перехвата в заглушке пакет при принуждении счёл бы это запретом host_error.
+        // 占位实现在每个触发点上抛出异常：如果不在占位实现中进行拦截，强制执行下的包会将其视为 host_error 禁止。
         var hooks = new HookStubs(this.NewJournal(), _ => throw new IOException("консоль недоступна"), enforce: true).Hooks;
         var (harness, _, received) = this.NewHarness(hooks);
         using var scope = harness;
@@ -199,7 +199,7 @@ public sealed class HookTests : IDisposable
         var journal = this.NewJournal();
 
         var byDefault = FreehandSettings.Load(directory, new Dictionary<string, string?>(), new Hashtable()).Settings;
-        // --no-hooks задаёт именно этот ключ.
+        // --no-hooks 设置的正是这个键。
         var byArgument = FreehandSettings.Load(directory, new Dictionary<string, string?> { ["Hooks:Enabled"] = "false" }, new Hashtable()).Settings;
         var bySetting = FreehandSettings.Load(directory, new Dictionary<string, string?>(), new Hashtable { ["FREEHAND_Hooks__Enabled"] = "false" }).Settings;
 
@@ -230,7 +230,7 @@ public sealed class HookTests : IDisposable
 
         Assert.Equal(0, code);
         Assert.Equal("готово" + Environment.NewLine, stdout.ToString());
-        Assert.Equal(Points.Length + 2, this.HookLines().Count);   // две пары точек модели
+        Assert.Equal(Points.Length + 2, this.HookLines().Count);   // 两对模型触发点
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed class HookTests : IDisposable
         Assert.Contains("***", blocks, StringComparison.Ordinal);
     }
 
-    // Хуки с разрешающими обработчиками на всех точках, кроме заданных; строки о неприменённом — в warnings.
+    // 除指定点之外所有点都使用允许的处理器；关于未应用的记录写入 warnings。
     private static FreehandHooks Custom(
         bool enforce, ConcurrentQueue<string> warnings, params (InterceptionPoint At, Func<AgentContext, CancellationToken, ValueTask<Verdict>> Handler)[] overrides) =>
         new(
@@ -290,7 +290,7 @@ public sealed class HookTests : IDisposable
         static string Stable(FakeChatClient model) => System.Text.RegularExpressions.Regex.Replace(ToolResults(model), @"\d+\.\ds\]", "s]");
         Assert.Equal(plain.Text, hooked.Text);
         Assert.Equal(Stable(plainModel), Stable(hookedModel));
-        Assert.Contains("\\u0425\\u0423\\u041A", Stable(hookedModel), StringComparison.Ordinal);   // «ХУК», не подмена
+        Assert.Contains("\\u0425\\u0423\\u041A", Stable(hookedModel), StringComparison.Ordinal);   // 「HOOK」，而非替换
         Assert.Equal(plainH.Text, hookedH.Text);
         Assert.Equal(plainReceived, hookedReceived);
         Assert.Equal(ToolResults(plainHarnessModel), ToolResults(hookedHarnessModel));
@@ -343,7 +343,7 @@ public sealed class HookTests : IDisposable
                 order.Add(text);
                 if (text == "раз")
                 {
-                    // Модель ждёт этого сигнала, чтобы закончить поток: с буферизацией до конца потока он не придёт.
+                    // 模型等待此信号以结束流：由于缓冲到流结束，信号不会到来。
                     model.Gate.Release();
                 }
             }
@@ -364,7 +364,7 @@ public sealed class HookTests : IDisposable
             Hooks = Custom(true, new ConcurrentQueue<string>()),
         });
 
-        // Буфер держит первое обновление до конца потока, а поток ждёт, пока потребитель его увидит.
+        // 缓冲区将第一次更新保留到流结束，而流会等待消费者看到它。
         await Assert.ThrowsAsync<TimeoutException>(async () =>
         {
             await foreach (var update in agent.RunStreamingAsync("скажи", cancellationToken: TestContext.Current.CancellationToken))
@@ -401,7 +401,7 @@ public sealed class HookTests : IDisposable
     public async Task UserCancellation_PassesThroughHooks(bool enforce)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        // Пользователь нажал Ctrl+C, пока работало средство: хук это видит, но отмену не глотает.
+        // 用户在工具运行期间按下了 Ctrl+C：钩子能看到它，但不会吞掉取消操作。
         var hooks = Custom(enforce, new ConcurrentQueue<string>(), (InterceptionPoint.PostToolCall, (_, _) =>
         {
             cts.Cancel();
@@ -437,7 +437,7 @@ public sealed class HookTests : IDisposable
         public Node? Self { get; set; }
     }
 
-    // Средство с результатом-циклом: System.Text.Json его не сериализует, а подставная модель принимает как есть.
+    // 返回结果为循环引用的工具：System.Text.Json 无法序列化它，而替身模型则原样接受。
     private sealed class CyclicTool : AIFunction
     {
         public override string Name => "cyclic_tool";
@@ -452,7 +452,7 @@ public sealed class HookTests : IDisposable
         }
     }
 
-    // Стриминговая модель: первое обновление, затем ждёт, пока потребитель его увидит, и только потом заканчивает поток.
+    // 流式模型：先发出第一次更新，然后等待消费者看到它，之后才结束流。
     private sealed class GatedStreamingClient : IChatClient
     {
         public SemaphoreSlim Gate { get; } = new(0);

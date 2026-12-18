@@ -10,7 +10,7 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Команды <c>models</c> и <c>check</c> (порт <c>cli.py: cmd_models, cmd_check</c>).</summary>
+/// <summary>命令 <c>models</c> 和 <c>check</c>（移植自 <c>cli.py: cmd_models, cmd_check</c>）。</summary>
 public static class ModelsCommands
 {
     private const string CheckTask =
@@ -23,9 +23,9 @@ public static class ModelsCommands
         WriteIndented = true,
     };
 
-    /// <summary>Команда <c>models [--provider ИМЯ] [--sync] [--catalog-url URL]</c>.</summary>
-    /// <param name="args">Аргументы после <c>models</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>models [--provider 名称] [--sync] [--catalog-url URL]</c>。</summary>
+    /// <param name="args">跟在 <c>models</c> 后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static int Models(IReadOnlyList<string> args, CommandContext context)
     {
         string? provider = null;
@@ -51,7 +51,7 @@ public static class ModelsCommands
 
         if (sync)
         {
-            // Сетевой каталог models.dev в порте не запрашивается: синхронизация берёт встроенный снимок каталога.
+            // 移植版不请求 models.dev 的网络目录：同步使用内置的目录快照。
             var bundled = ModelMetadata.Bundled();
             if (bundled.Count == 0)
             {
@@ -148,9 +148,9 @@ public static class ModelsCommands
         }
     }
 
-    /// <summary>Команда <c>check</c>: живая проверка подключения крошечным прогоном агента.</summary>
-    /// <param name="args">Аргументы после <c>check</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>check</c>：通过微型代理试运行进行实时连接检查。</summary>
+    /// <param name="args">跟在 <c>check</c> 后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static async Task<int> CheckAsync(IReadOnlyList<string> args, CommandContext context)
     {
         string? service = null, provider = null, baseUrl = null, keyEnv = null, model = null;
@@ -335,7 +335,7 @@ public static class ModelsCommands
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // временный каталог может остаться — не повод для сбоя
+                // 临时目录可能残留——这不算失败
             }
         }
 

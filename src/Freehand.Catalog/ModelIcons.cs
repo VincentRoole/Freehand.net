@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Catalog;
 
-/// <summary>Индекс брендовых иконок моделей: модель → изготовитель, семейство → изготовитель, модель → семейство и SVG.</summary>
+/// <summary>模型品牌图标索引：模型 → 制造商、系列 → 制造商、模型 → 系列以及 SVG。</summary>
 public sealed class ModelIconIndex
 {
     internal ModelIconIndex(
@@ -26,31 +26,31 @@ public sealed class ModelIconIndex
         this.Svg = svg;
     }
 
-    /// <summary>Версия набора иконок из снимка.</summary>
+    /// <summary>快照中图标集的版本。</summary>
     public string Version { get; }
 
-    /// <summary>Имена доступных иконок (отсортированы).</summary>
+    /// <summary>可用图标的名称（已排序）。</summary>
     public IReadOnlyList<string> Icons { get; }
 
-    /// <summary>Модель (нормализованное имя) → изготовитель.</summary>
+    /// <summary>模型（规范化名称）→ 制造商。</summary>
     public IReadOnlyDictionary<string, string> Models { get; }
 
-    /// <summary>Семейство → изготовитель.</summary>
+    /// <summary>系列 → 制造商。</summary>
     public IReadOnlyDictionary<string, string> Families { get; }
 
-    /// <summary>Модель → семейство.</summary>
+    /// <summary>模型 → 系列。</summary>
     public IReadOnlyDictionary<string, string> FamilyOf { get; }
 
-    /// <summary>Первые слова семейств, которые могут быть брендами в имени модели.</summary>
+    /// <summary>可能作为模型名称中品牌的系列首词。</summary>
     public IReadOnlyList<string> Heads { get; }
 
-    /// <summary>Имя иконки → SVG-текст.</summary>
+    /// <summary>图标名称 → SVG 文本。</summary>
     public IReadOnlyDictionary<string, string> Svg { get; }
 }
 
 /// <summary>
-/// Брендовые иконки моделей (порт <c>modelicons.py</c>): семейство модели важнее её изготовителя, имя, которого
-/// каталог не знает, получает иконку по слову-бренду. Индекс и SVG встроены в сборку, сеть не используется.
+/// 各模型的品牌图标（<c>modelicons.py</c> 的移植）：模型所属系列比其制造商更重要，
+/// 目录不认识的名称会按品牌词获取图标。索引与 SVG 内嵌于程序集中，不使用网络。
 /// </summary>
 public static class ModelIcons
 {
@@ -64,12 +64,12 @@ public static class ModelIcons
     private static readonly Lazy<ModelIconIndex> BundledIndex = new(LoadBundled);
     private static readonly Lazy<string> BundledLicense = new(LoadLicense);
 
-    /// <summary>Нормализует имя: нижний регистр, слова через <c>-</c>.</summary>
+    /// <summary>规范化名称：小写，单词以 <c>-</c> 分隔。</summary>
     public static string Norm(string? name) =>
         string.Join("-", Regex.Split((name ?? string.Empty).ToLowerInvariant(), "[^a-z0-9]+")
             .Where(word => word.Length > 0));
 
-    /// <summary>Собственное имя модели без даты, <c>latest</c> и <c>:free</c>, которые добавляет сервис.</summary>
+    /// <summary>去掉服务附加的日期、<c>latest</c> 和 <c>:free</c> 后的模型本名。</summary>
     public static string Base(string? name)
     {
         var raw = (name ?? string.Empty);
@@ -96,8 +96,8 @@ public static class ModelIcons
     }
 
     /// <summary>
-    /// Строит индекс по каталогу провайдеров и списку имён иконок. Голосование: слово перед именем модели у шлюза
-    /// важнее собственного имени провайдера, а семейство модели — её изготовителя.
+    /// 根据提供者目录和图标名称列表构建索引。投票规则：网关名称中位于模型名之前的词
+    /// 优先于提供者本名，而模型所属系列优先于其制造商。
     /// </summary>
     public static ModelIconIndex Build(JsonNode? catalog, IEnumerable<string> icons, string version)
     {
@@ -192,13 +192,13 @@ public static class ModelIcons
             new Dictionary<string, string>(StringComparer.Ordinal));
     }
 
-    /// <summary>Встроенный индекс из <c>model-icons.json</c>; при отсутствии снимка — пустой.</summary>
+    /// <summary>内嵌于 <c>model-icons.json</c> 的索引；若没有快照则为空。</summary>
     public static ModelIconIndex Index() => BundledIndex.Value;
 
-    /// <summary>Текст лицензии и атрибуции встроенных иконок.</summary>
+    /// <summary>内嵌图标的许可证与署名文本。</summary>
     public static string LicenseText() => BundledLicense.Value;
 
-    /// <summary>Имя иконки для модели или <c>""</c>, если ни один источник модель не знает.</summary>
+    /// <summary>模型的图标名称；若没有任何来源认识该模型，则返回 <c>""</c>。</summary>
     public static string IconFor(string? model, ModelIconIndex? data = null)
     {
         data ??= Index();
@@ -305,7 +305,7 @@ public static class ModelIcons
         return string.Empty;
     }
 
-    /// <summary>Иконки для набора имён моделей одним словарём.</summary>
+    /// <summary>用一个字典获取一组模型名称的图标。</summary>
     public static Dictionary<string, string> IconsFor(IEnumerable<string> names)
     {
         var data = Index();
@@ -318,7 +318,7 @@ public static class ModelIcons
         return result;
     }
 
-    /// <summary>SVG встроенной иконки в UTF-8 или <see langword="null"/> для недопустимого имени.</summary>
+    /// <summary>UTF-8 编码的内嵌图标 SVG；名称无效时返回 <see langword="null"/>。</summary>
     public static byte[]? Svg(string? slug)
     {
         if (slug is null || !SlugPattern.IsMatch(slug))

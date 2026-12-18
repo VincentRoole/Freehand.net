@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Переносимые настройки провайдеров: лимиты, service_tier, request_extra, имена моделей.</summary>
+/// <summary>可移植的提供商设置：限制、service_tier、request_extra、模型名称。</summary>
 public sealed class ProviderOptionsTests
 {
     [Fact]

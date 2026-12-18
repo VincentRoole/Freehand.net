@@ -7,10 +7,10 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Web;
 
-/// <summary>Создание, удаление, поиск и раскрытие команд сессий — третья часть центра сервера.</summary>
+/// <summary>会话的创建、删除、搜索与命令展开——服务器中心的第三部分。</summary>
 public sealed partial class WebHub
 {
-    /// <summary>Удаляет сессию: перемещает каталог в корзину Freehand (аналог Hub.remove).</summary>
+    /// <summary>删除会话：将目录移入 Freehand 回收站（类似 Hub.remove）。</summary>
     public void Remove(string sid)
     {
         var controller = this.Controller(sid);
@@ -36,7 +36,7 @@ public sealed partial class WebHub
         SessionStore.MoveToTrash(this.Home, controller.Dir);
     }
 
-    /// <summary>Создаёт новую сессию (с проверками доверия и работы Git) и открывает её контроллер.</summary>
+    /// <summary>创建新会话（含信任与 Git 工作检查）并打开其控制器。</summary>
     public SessionController Create(string? cwd, JsonObject? worktree = null)
     {
         try
@@ -77,7 +77,7 @@ public sealed partial class WebHub
         return this.Controller(Path.GetFileName(dir));
     }
 
-    /// <summary>Файлы папки, подходящие под то, что набрано после @ (аналог Hub.files).</summary>
+    /// <summary>文件夹中匹配 @ 之后所输入内容的文件（类似 Hub.files）。</summary>
     public List<string> Files(string cwd, string q)
     {
         List<string>? names = null;
@@ -137,7 +137,7 @@ public sealed partial class WebHub
             .ThenBy(n => n.Length).Take(30).ToList();
     }
 
-    /// <summary>Команды-сообщения для меню «/» (аналог Hub.commands).</summary>
+    /// <summary>用于 «/» 菜单的命令消息（类似 Hub.commands）。</summary>
     public JsonArray Commands(string? cwd, SessionController? controller)
     {
         var project = controller is not null
@@ -159,7 +159,7 @@ public sealed partial class WebHub
         return result;
     }
 
-    /// <summary>Раскрывает сообщение, начинающееся с команды /name (аналог Hub.expand).</summary>
+    /// <summary>展开以命令 /name 开头的消息（类似 Hub.expand）。</summary>
     public string Expand(SessionController controller, string text)
     {
         if (!text.TrimStart().StartsWith('/'))
@@ -171,7 +171,7 @@ public sealed partial class WebHub
         return SessionContext.Expand(this.Home, controller.Cwd, project, text, PageCommands) ?? text;
     }
 
-    /// <summary>Картинки сессии по именам для повторной отправки сообщения.</summary>
+    /// <summary>按名称获取会话的图片，用于重新发送消息。</summary>
     public List<(string Name, byte[] Data)> Pictures(SessionController controller, JsonArray? names)
     {
         var result = new List<(string, byte[])>();

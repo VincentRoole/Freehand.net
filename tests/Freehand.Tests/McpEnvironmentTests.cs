@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Окружение MCP-серверов: что видит человек в вопросе о доверии, что отбрасывается и что получает процесс.</summary>
+/// <summary>MCP 服务器的环境：人能看到的信任相关信息、哪些被丢弃、进程实际收到什么。</summary>
 public sealed class McpEnvironmentTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-mcp-env-").FullName;
@@ -21,7 +21,7 @@ public sealed class McpEnvironmentTests : IDisposable
 
     public void Dispose()
     {
-        // Дочерний процесс пустышки может ещё секунду держать свой рабочий каталог.
+        // 占位程序的子进程可能还会将其工作目录占用一秒钟。
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -65,7 +65,7 @@ public sealed class McpEnvironmentTests : IDisposable
 
         McpTrust.Resolve(null, this.work, this.home, false, q => { this.questions.Add(q); return false; }, (_, _) => { });
 
-        // Показано 200 символов исходного значения: ESC, «[2J», перевод строки, «line» и 191 «a».
+        // 显示了原始值的前 200 个字符：ESC、「[2J」、换行符、「line」和 191 个「a」。
         var question = Assert.Single(this.questions);
         Assert.Contains("    LONG = \\u001b[2J\\u000aline" + new string('a', 191) + "… (скрыто ещё 309 симв.)", question);
         Assert.DoesNotContain(new string('a', 192), question);

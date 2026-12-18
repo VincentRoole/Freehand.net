@@ -6,47 +6,47 @@ using Freehand.Core;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Подсказка дополнения ввода: что вставить и что показать в строке меню.</summary>
-/// <param name="Insert">Текст, который встаёт вместо набранного слова.</param>
-/// <param name="Display">Как показать в подсказке.</param>
-/// <param name="Description">Пояснение (описание команды, «папка» для каталога).</param>
+/// <summary>输入补全提示：插入什么以及在菜单行中显示什么。</summary>
+/// <param name="Insert">替换所输入单词的文本。</param>
+/// <param name="Display">在提示中如何显示。</param>
+/// <param name="Description">说明（命令描述，目录则为「文件夹」）。</param>
 public sealed record InputCompletion(string Insert, string Display, string Description = "");
 
 /// <summary>
-/// Что человек набирает в строке ввода (порт <c>freehand/inputs.py</c>): дополнение <c>/</c> и <c>@file</c>,
-/// пути картинок в сообщении, запуск своей команды <c>!command</c>.
+/// 人在输入行中键入的内容（<c>freehand/inputs.py</c> 的移植）：<c>/</c> 和 <c>@file</c> 的补全、
+/// 消息中的图片路径、运行自定义命令 <c>!command</c>。
 /// </summary>
 public static partial class Inputs
 {
     private static readonly string[] SkipDirectories =
         [".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache", "dist", "build", ".tox", ".next", "target"];
 
-    /// <summary>Сколько файлов индексируется для <c>@</c>.</summary>
+    /// <summary>为 <c>@</c> 索引多少个文件。</summary>
     public const int MaxFiles = 20_000;
 
     [GeneratedRegex(@"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules)/|\.py[co]$|\.DS_Store$")]
     private static partial Regex Generated();
 
-    /// <summary>Путь, который пишут инструменты, а не человек: такие файлы не предлагаются в <c>@</c> даже без <c>.gitignore</c>.</summary>
-    /// <param name="path">Путь через <c>/</c>.</param>
+    /// <summary>由工具而非人写入的路径：即使没有 <c>.gitignore</c>，此类文件也不会在 <c>@</c> 中被建议。</summary>
+    /// <param name="path">使用 <c>/</c> 的路径。</param>
     public static bool IsGenerated(string path) => Generated().IsMatch(path);
 
-    /// <summary>Каталог, который обход для <c>@</c> пропускает (зависимости, кэши сборки).</summary>
-    /// <param name="name">Имя каталога.</param>
+    /// <summary>为 <c>@</c> 进行遍历时跳过的目录（依赖项、构建缓存）。</summary>
+    /// <param name="name">目录名。</param>
     public static bool IsSkippedDirectory(string name) =>
         SkipDirectories.Contains(name, StringComparer.Ordinal);
 
-    // Без кавычек путь идёт до первого пробела, который разделил бы его в оболочке. Неразрывный пробел (macOS в именах
-    // снимков экрана) таким не считается.
+    // 不带引号时，路径在第一个空格处截断，该空格在 shell 中会将其分隔。不换行空格（macOS 截图名称中
+    // 出现的）不视为此类空格。
     [GeneratedRegex(
         "'([^']+?\\.(?:png|jpe?g|gif|webp))'|\"([^\"]+?\\.(?:png|jpe?g|gif|webp))\"|((?:[^\\s'\"\\\\]|[\\u00a0\\u202f]|\\\\.)+\\.(?:png|jpe?g|gif|webp))(?=$|[\\s,.;:)!?])",
         RegexOptions.IgnoreCase)]
     private static partial Regex ImagePattern();
 
-    /// <summary>Файл, названный <paramref name="raw"/>: от рабочего каталога, если путь не абсолютный. Имя снимка с обычным
-    /// пробелом перед AM/PM находит файл, записанный с узким неразрывным пробелом, и наоборот.</summary>
-    /// <param name="raw">Путь, как он набран.</param>
-    /// <param name="cwd">Рабочий каталог.</param>
+    /// <summary>名为 <paramref name="raw"/> 的文件：若路径不是绝对路径，则相对于工作目录。在 AM/PM 前带普通
+    /// 空格的截图名能找到以窄不换行空格写入的文件，反之亦然。</summary>
+    /// <param name="raw">输入的原始路径。</param>
+    /// <param name="cwd">工作目录。</param>
     public static string? Existing(string raw, string cwd)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -72,9 +72,9 @@ public static partial class Inputs
         return null;
     }
 
-    /// <summary>Путь к картинке в тексте сообщения, если весь текст — один путь (файл, перетащенный в терминал).</summary>
-    /// <param name="text">Текст сообщения.</param>
-    /// <param name="cwd">Рабочий каталог.</param>
+    /// <summary>消息文本中的图片路径，当整个文本就是一个路径（拖入终端的文件）时。</summary>
+    /// <param name="text">消息文本。</param>
+    /// <param name="cwd">工作目录。</param>
     public static string? ImagePath(string text, string cwd)
     {
         var raw = text.Trim();
@@ -94,7 +94,7 @@ public static partial class Inputs
 
     private static string? ImageFile(string raw, string cwd, bool shellEscaped)
     {
-        // Сначала буквальное имя: обратная косая черта может быть частью имени или разделителем пути Windows.
+        // 先按字面名称处理：反斜杠可能是名称的一部分，也可能是 Windows 路径分隔符。
         var literal = Existing(raw, cwd);
         if (literal is not null)
         {
@@ -114,13 +114,13 @@ public static partial class Inputs
     }
 
     /// <summary>
-    /// Картинки, названные путями в тексте: готовые байты и замечания о том, что не приложилось.
-    /// Повтор одного файла прикладывается один раз.
+    /// 文本中以路径命名的图片：准备好的字节以及关于未附加内容的说明。
+    /// 同一文件的重复只附加一次。
     /// </summary>
-    /// <param name="text">Текст сообщения.</param>
-    /// <param name="cwd">Рабочий каталог.</param>
-    /// <param name="maxBytes">Бюджет вложения (см. <see cref="ImageAttachments.Budget"/>).</param>
-    /// <param name="remaining">Сколько ещё картинок можно приложить к сообщению.</param>
+    /// <param name="text">消息文本。</param>
+    /// <param name="cwd">工作目录。</param>
+    /// <param name="maxBytes">附件预算（参见 <see cref="ImageAttachments.Budget"/>）。</param>
+    /// <param name="remaining">消息还能附加多少张图片。</param>
     public static (List<(string Path, byte[] Data)> Images, List<string> Problems) FindImages(
         string text, string cwd, int maxBytes, int remaining = ImageAttachments.ImagesMax)
     {
@@ -158,11 +158,11 @@ public static partial class Inputs
         return (images, problems);
     }
 
-    /// <summary>Запускает свою команду человека <c>!command</c> в его оболочке; вывод обрезается в середине.</summary>
-    /// <param name="command">Команда.</param>
-    /// <param name="cwd">Рабочий каталог.</param>
-    /// <param name="maxChars">Предел символов вывода.</param>
-    /// <param name="cancellationToken">Отмена — дерево процессов команды убивается.</param>
+    /// <summary>在用户的 shell 中运行其 <c>!command</c> 命令；输出会在中间截断。</summary>
+    /// <param name="command">命令。</param>
+    /// <param name="cwd">工作目录。</param>
+    /// <param name="maxChars">输出字符数上限。</param>
+    /// <param name="cancellationToken">取消 —— 命令的进程树会被杀死。</param>
     public static async Task<(int ExitCode, string Output)> RunShellAsync(
         string command, string cwd, int maxChars = 40_000, CancellationToken cancellationToken = default)
     {
@@ -179,11 +179,11 @@ public static partial class Inputs
         return (result.TimedOut ? -1 : result.ExitCode, text);
     }
 
-    /// <summary>Подсказки дополнения для текста до курсора: команды по <c>/</c> и файлы/папки проекта по <c>@</c>.</summary>
-    /// <param name="textBeforeCursor">Текст до курсора.</param>
-    /// <param name="commands">Команды с описаниями (ключ — с косой чертой).</param>
-    /// <param name="files">Индекс файлов проекта; <see langword="null"/> — только команды.</param>
-    /// <param name="limit">Сколько файлов показать.</param>
+    /// <summary>光标前文本的补全提示：按 <c>/</c> 补全命令，按 <c>@</c> 补全项目文件/文件夹。</summary>
+    /// <param name="textBeforeCursor">光标前的文本。</param>
+    /// <param name="commands">带描述的命令（键带斜杠）。</param>
+    /// <param name="files">项目文件索引；<see langword="null"/> 表示仅命令。</param>
+    /// <param name="limit">显示多少个文件。</param>
     public static List<InputCompletion> Complete(
         string textBeforeCursor, IReadOnlyDictionary<string, string> commands, FileIndex? files, int limit = 30)
     {
@@ -211,8 +211,8 @@ public static partial class Inputs
 }
 
 /// <summary>
-/// Файлы проекта для дополнения по <c>@</c>: <c>git ls-files</c> (отслеживаемые и новые, без игнорируемых) в репозитории,
-/// иначе обход с пропуском скрытых и зависимостных каталогов. Обновляется не чаще раза в 15 секунд.
+/// 用于 <c>@</c> 补全的项目文件：仓库中使用 <c>git ls-files</c>（已跟踪和新增文件，不含被忽略的），
+/// 否则遍历目录并跳过隐藏目录和依赖目录。更新频率不超过每 15 秒一次。
 /// </summary>
 public sealed class FileIndex
 {
@@ -222,11 +222,11 @@ public sealed class FileIndex
     private List<string> directories = [];
     private long loadedAt;
 
-    /// <summary>Создаёт индекс файлов каталога.</summary>
-    /// <param name="root">Корень проекта.</param>
+    /// <summary>创建目录的文件索引。</summary>
+    /// <param name="root">项目根目录。</param>
     public FileIndex(string root) => this.root = Path.GetFullPath(root);
 
-    /// <summary>Файлы проекта (пути через <c>/</c>), не больше <see cref="Inputs.MaxFiles"/>.</summary>
+    /// <summary>项目文件（路径使用 <c>/</c>），不超过 <see cref="Inputs.MaxFiles"/> 个。</summary>
     public IReadOnlyList<string> List()
     {
         lock (this.gate)
@@ -251,9 +251,9 @@ public sealed class FileIndex
         }
     }
 
-    /// <summary>Лучшие совпадения с запросом: начало пути, начало имени, имя содержит, путь содержит, буквы по порядку.</summary>
-    /// <param name="query">Текст после <c>@</c>.</param>
-    /// <param name="limit">Сколько вернуть.</param>
+    /// <summary>与查询的最佳匹配：路径开头、名称开头、名称包含、路径包含、字母按顺序。</summary>
+    /// <param name="query"><c>@</c> 之后的文本。</param>
+    /// <param name="limit">返回多少条。</param>
     public List<string> Matches(string query, int limit = 30)
     {
         var q = query.ToLowerInvariant();
@@ -342,13 +342,13 @@ public sealed class FileIndex
                 }
                 catch (InvalidOperationException)
                 {
-                    // процесс уже завершился
+                    // 进程已经结束
                 }
             }
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
-            // git недоступен — остаётся обход каталогов
+            // git 不可用 —— 只能继续遍历目录
         }
 
         var found = new List<string>();

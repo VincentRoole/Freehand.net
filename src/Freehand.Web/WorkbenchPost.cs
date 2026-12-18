@@ -4,14 +4,14 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
-/// <summary>Действия изменения рабочей панели: POST /api/workbench/{action}.</summary>
+/// <summary>工作面板的修改操作：POST /api/workbench/{action}。</summary>
 public sealed partial class Workbench
 {
-    /// <summary>Выполняет действие изменения панели (аналог Workbench.post).</summary>
+    /// <summary>执行工作面板修改操作（类似 Workbench.post）。</summary>
     public JsonObject Post(string action, JsonObject data)
     {
-        // Действия без общей блокировки панели: проверка связи может идти секунды, а состояние и настройки
-        // обязаны отвечать, пока она идёт (workbench.py: Workbench.post).
+        // 不使用公共面板锁的操作：连接检查可能耗时数秒，而状态和设置
+        // 必须在其进行期间能够响应（workbench.py: Workbench.post）。
         if (action == "connection-models")
         {
             return this.ConnectionModels(data);

@@ -6,9 +6,9 @@ using System.Text.RegularExpressions;
 namespace Freehand.Core;
 
 /// <summary>
-/// Политика окружения команд оболочки (<c>shell_environment_policy</c> из config.json, порт <c>runtime/shellenv.py</c>).
-/// По умолчанию наследуются все переменные; <see cref="IgnoreDefaultExcludes"/> = false убирает <c>*KEY*</c>,
-/// <c>*SECRET*</c> и <c>*TOKEN*</c>, затем действуют <see cref="Exclude"/>, <see cref="IncludeOnly"/> и <see cref="Set"/>.
+/// shell 命令的环境策略（config.json 中的 <c>shell_environment_policy</c>，移植自 <c>runtime/shellenv.py</c>）。
+/// 默认继承所有变量；<see cref="IgnoreDefaultExcludes"/> = false 会移除 <c>*KEY*</c>、
+/// <c>*SECRET*</c> 和 <c>*TOKEN*</c>，随后依次应用 <see cref="Exclude"/>、<see cref="IncludeOnly"/> 和 <see cref="Set"/>。
 /// </summary>
 public sealed class ShellEnvironmentPolicy
 {
@@ -20,22 +20,22 @@ public sealed class ShellEnvironmentPolicy
 
     private static readonly string[] DefaultExcludes = ["*KEY*", "*SECRET*", "*TOKEN*"];
 
-    /// <summary><c>all</c> (по умолчанию), <c>core</c> или <c>none</c>.</summary>
+    /// <summary><c>all</c>（默认）、<c>core</c> 或 <c>none</c>。</summary>
     public string Inherit { get; init; } = "all";
 
-    /// <summary>Оставлять ли переменные с <c>KEY</c>/<c>SECRET</c>/<c>TOKEN</c>; по умолчанию да.</summary>
+    /// <summary>是否保留包含 <c>KEY</c>/<c>SECRET</c>/<c>TOKEN</c> 的变量；默认保留。</summary>
     public bool IgnoreDefaultExcludes { get; init; } = true;
 
-    /// <summary>Маски переменных, которые исключаются из окружения.</summary>
+    /// <summary>从环境中排除的变量匹配模式。</summary>
     public IReadOnlyList<string> Exclude { get; init; } = [];
 
-    /// <summary>Маски переменных, которые остаются (если список не пуст).</summary>
+    /// <summary>保留的变量掩码（如果列表非空）。</summary>
     public IReadOnlyList<string> IncludeOnly { get; init; } = [];
 
-    /// <summary>Переменные, которые задаются команде дополнительно.</summary>
+    /// <summary>额外传递给命令的环境变量。</summary>
     public IReadOnlyDictionary<string, string> Set { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>Разбирает объект <c>shell_environment_policy</c>; не объект или пустой — <see langword="null"/> (без фильтра).</summary>
+    /// <summary>解析 <c>shell_environment_policy</c> 对象；非对象或为空 — 返回 <see langword="null"/>（不过滤）。</summary>
     public static ShellEnvironmentPolicy? Parse(JsonNode? node)
     {
         if (node is not JsonObject obj || obj.Count == 0)
@@ -91,7 +91,7 @@ public sealed class ShellEnvironmentPolicy
         };
     }
 
-    /// <summary>Фильтрует окружение по политике (как <c>filter_env</c> оригинала).</summary>
+    /// <summary>按策略过滤环境（类似于原版的 <c>filter_env</c>）。</summary>
     public Dictionary<string, string> Apply(IReadOnlyDictionary<string, string> environment)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;

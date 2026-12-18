@@ -3,13 +3,13 @@ using System.Diagnostics;
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Картинка из буфера обмена как PNG (порт <c>freehand/inputs.py: clipboard_image</c>): macOS — через <c>osascript</c>
-/// (PNG или TIFF с переводом через <c>sips</c>), Linux — <c>wl-paste</c> на Wayland или <c>xclip</c> на X11.
-/// На Windows картинка буфера снимается через Windows PowerShell; нет картинки или инструмента — <see langword="null"/>.
+/// 将剪贴板中的图片转换为 PNG（移植自 <c>freehand/inputs.py: clipboard_image</c>）：macOS 通过 <c>osascript</c>
+/// （PNG 或 TIFF 并借助 <c>sips</c> 转换），Linux 上 Wayland 使用 <c>wl-paste</c>，X11 使用 <c>xclip</c>。
+/// 在 Windows 上通过 Windows PowerShell 获取剪贴板图片；若无图片或缺少工具则返回 <see langword="null"/>。
 /// </summary>
 public static class ClipboardImage
 {
-    /// <summary>Читает картинку из буфера обмена; <see langword="null"/>, если картинки нет или прочитать не удалось.</summary>
+    /// <summary>读取剪贴板中的图片；若无图片或读取失败则返回 <see langword="null"/>。</summary>
     public static byte[]? TryReadPng()
     {
         try
@@ -48,7 +48,7 @@ public static class ClipboardImage
                     }
                     catch (IOException)
                     {
-                        // временный каталог уберёт система
+                        // 临时目录会由系统清理
                     }
                 }
 
@@ -99,7 +99,7 @@ public static class ClipboardImage
                     }
                     catch (IOException)
                     {
-                        // файл остался во временном каталоге
+                        // 文件留在了临时目录中
                     }
                 }
             }
@@ -112,7 +112,7 @@ public static class ClipboardImage
         return null;
     }
 
-    /// <summary>Запуск внешней программы с таймаутом; вывод — текст UTF-8, обрезанный по первому NUL не нужен.</summary>
+    /// <summary>运行外部程序并设置超时；输出为 UTF-8 文本，按第一个 NUL 截断即可，无需多余处理。</summary>
     internal static (int ExitCode, string Output) Run(string file, IReadOnlyList<string> args, int timeoutMs)
     {
         var result = RunRaw(file, args, timeoutMs, text: true);
@@ -162,7 +162,7 @@ public static class ClipboardImage
             }
             catch (InvalidOperationException)
             {
-                // процесс уже завершился
+                // 进程已结束
             }
 
             return (-1, null);

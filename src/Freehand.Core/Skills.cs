@@ -6,15 +6,15 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Core;
 
-/// <summary>Описание найденного или сохранённого навыка (формат SKILL.md).</summary>
-/// <param name="Name">Короткое имя навыка (slug).</param>
-/// <param name="Description">Краткое описание, когда применять навык.</param>
-/// <param name="FilePath">Полный путь к файлу навыка.</param>
-/// <param name="Directory">Каталог навыка (включая подкаталог <c>scripts/</c> с программами).</param>
-/// <param name="Category">Категория для индексации (например, <c>data</c>, <c>media</c>, <c>automation</c>, <c>pipeline</c>).</param>
-/// <param name="Tags">Теги для поиска по индексу.</param>
-/// <param name="Chain">Последовательность навыков/инструментов, комбинируемых в цепочку.</param>
-/// <param name="Entrypoint">Точная команда запуска для повторного воспроизведения навыка.</param>
+/// <summary>找到或保存的技能描述（SKILL.md 格式）。</summary>
+/// <param name="Name">技能短名称（slug）。</param>
+/// <param name="Description">何时应用该技能的简要说明。</param>
+/// <param name="FilePath">技能文件的完整路径。</param>
+/// <param name="Directory">技能目录（包括包含程序的 <c>scripts/</c> 子目录）。</param>
+/// <param name="Category">用于索引的类别（例如 <c>data</c>、<c>media</c>、<c>automation</c>、<c>pipeline</c>）。</param>
+/// <param name="Tags">用于索引搜索的标签。</param>
+/// <param name="Chain">组合成链的技能/工具序列。</param>
+/// <param name="Entrypoint">用于重现技能的确切启动命令。</param>
 public sealed record SkillDefinition(
     string Name,
     string Description,
@@ -25,7 +25,7 @@ public sealed record SkillDefinition(
     IReadOnlyList<string>? Chain = null,
     string? Entrypoint = null);
 
-/// <summary>Запись структурированного индекса навыков (<c>index.json</c>).</summary>
+/// <summary>结构化技能索引记录（<c>index.json</c>）。</summary>
 public sealed record SkillIndexEntry(
     string Name,
     string Description,
@@ -38,16 +38,16 @@ public sealed record SkillIndexEntry(
     DateTimeOffset UpdatedAtUtc);
 
 /// <summary>
-/// Реестр навыков (стандарт SKILL.md + индекс <c>index.json</c>): находит навыки в каталогах проекта и пользователя,
-/// формирует каталог для системного промпта и предоставляет инструменты <c>search_skills</c>, <c>load_skill</c> и <c>save_skill</c>
-/// для саморазвития агента (создание инструментов, композиция цепочек и сохранение успешных программ как навыков).
+/// 技能注册表（SKILL.md 标准 + <c>index.json</c> 索引）：在项目和用户目录中查找技能，
+/// 为系统提示词构建技能目录，并提供 <c>search_skills</c>、<c>load_skill</c> 和 <c>save_skill</c> 工具
+/// 以支持智能体的自我发展（创建工具、组合链条以及将成功的程序保存为技能）。
 /// </summary>
 public sealed class SkillRegistry
 {
     /// <summary>
-    /// Базовая концепция саморазвития для системных инструкций (используется в <c>HarnessAgent</c> и хосте):
-    /// при нехватке возможностей агент ищет существующий навык, создаёт программу или устанавливает бесплатную утилиту,
-    /// комбинирует инструменты в цепочки и сохраняет успешные решения как индексированные навыки.
+    /// 用于系统指令的自我发展基本概念（在 <c>HarnessAgent</c> 和宿主中使用）：
+    /// 当能力不足时，智能体会查找现有技能、创建程序或安装免费工具，
+    /// 将工具组合成链，并将成功的解决方案保存为已索引的技能。
     /// </summary>
     public const string CapabilityExpansionPrompt = """
         Self-Expanding Capabilities and Skill Crystallization:
@@ -74,7 +74,7 @@ public sealed class SkillRegistry
     private readonly string? projectSkillsRoot;
     private readonly string? globalSkillsRoot;
 
-    /// <summary>Создаёт реестр из готового списка навыков.</summary>
+    /// <summary>从现成的技能列表创建注册表。</summary>
     public SkillRegistry(
         IEnumerable<SkillDefinition> skills,
         string? projectSkillsRoot = null,
@@ -93,7 +93,7 @@ public sealed class SkillRegistry
         }
     }
 
-    /// <summary>Все найденные и сохранённые навыки в порядке приоритета.</summary>
+    /// <summary>按优先级顺序排列的所有找到和保存的技能。</summary>
     public IReadOnlyList<SkillDefinition> Skills
     {
         get
@@ -105,16 +105,16 @@ public sealed class SkillRegistry
         }
     }
 
-    /// <summary>Каталог навыков проекта (<c>&lt;workdir&gt;/.freehand/skills</c>), если известен.</summary>
+    /// <summary>项目技能目录（<c>&lt;workdir&gt;/.freehand/skills</c>），如果已知。</summary>
     public string? ProjectSkillsRoot => this.projectSkillsRoot;
 
-    /// <summary>Глобальный каталог навыков (<c>~/.freehand/skills</c>), если известен.</summary>
+    /// <summary>全局技能目录（<c>~/.freehand/skills</c>），如果已知。</summary>
     public string? GlobalSkillsRoot => this.globalSkillsRoot;
 
     /// <summary>
-    /// Ищет навыки в стандартных каталогах проекта (<c>.freehand/skills</c>, <c>.claude/skills</c>,
-    /// <c>.agents/skills</c>), глобальных каталогах (<c>freehandHome/skills</c>, <c>~/.agents/skills</c>)
-    /// и дополнительных путях. Локальные навыки имеют приоритет над глобальными.
+    /// 在项目标准目录（<c>.freehand/skills</c>、<c>.claude/skills</c>、
+    /// <c>.agents/skills</c>）、全局目录（<c>freehandHome/skills</c>、<c>~/.agents/skills</c>）
+    /// 以及附加路径中查找技能。本地技能优先于全局技能。
     /// </summary>
     public static SkillRegistry Discover(
         string workingDirectory,
@@ -165,7 +165,7 @@ public sealed class SkillRegistry
                 continue;
             }
 
-            // 1. Подкаталоги со стандартным SKILL.md
+            // 1. 包含标准 SKILL.md 的子目录
             IEnumerable<string> subDirs;
             try
             {
@@ -190,7 +190,7 @@ public sealed class SkillRegistry
                 }
             }
 
-            // 2. Прямые *.md файлы в корне каталога навыков (если у них есть frontmatter)
+            // 2. 技能目录根下的直接 *.md 文件（如果它们包含 frontmatter）
             IEnumerable<string> topFiles;
             try
             {
@@ -213,7 +213,7 @@ public sealed class SkillRegistry
         return new SkillRegistry(found, projectRoot, globalRoot);
     }
 
-    /// <summary>Находит навык по имени без учёта регистра.</summary>
+    /// <summary>按名称查找技能，不区分大小写。</summary>
     public bool TryGet(string name, out SkillDefinition? skill)
     {
         lock (this.gate)
@@ -222,7 +222,7 @@ public sealed class SkillRegistry
         }
     }
 
-    /// <summary>Ищет навыки по ключевым словам, категории и/или тегу в индексе реестра.</summary>
+    /// <summary>在注册表索引中按关键词、类别和/或标签搜索技能。</summary>
     public IReadOnlyList<SkillDefinition> Search(string? query = null, string? category = null, string? tag = null)
     {
         var all = this.Skills;
@@ -303,8 +303,8 @@ public sealed class SkillRegistry
     }
 
     /// <summary>
-    /// Сохраняет успешную программу или цепочку инструментов как структурированный навык (<c>SKILL.md</c> + опциональный скрипт),
-    /// немедленно добавляет его в оперативный реестр и обновляет индекс <c>index.json</c>.
+    /// 将成功的程序或工具链保存为结构化技能（<c>SKILL.md</c> + 可选脚本），
+    /// 立即将其加入运行时注册表并更新 <c>index.json</c> 索引。
     /// </summary>
     public SkillDefinition SaveSkill(
         string name,
@@ -441,7 +441,7 @@ public sealed class SkillRegistry
         return definition;
     }
 
-    /// <summary>Перезаписывает файл структурированного индекса <c>index.json</c> в указанном корневом каталоге навыков.</summary>
+    /// <summary>重写指定技能根目录下的结构化索引文件 <c>index.json</c>。</summary>
     public string WriteIndex(string rootDirectory)
     {
         var fullRoot = Path.GetFullPath(rootDirectory);
@@ -473,7 +473,7 @@ public sealed class SkillRegistry
         return indexPath;
     }
 
-    /// <summary>Читает тело инструкций навыка (без YAML frontmatter).</summary>
+    /// <summary>读取技能的指令正文（不含 YAML frontmatter）。</summary>
     public static string ReadBody(SkillDefinition skill)
     {
         var content = File.ReadAllText(skill.FilePath, Encoding.UTF8);
@@ -492,8 +492,8 @@ public sealed class SkillRegistry
     }
 
     /// <summary>
-    /// Формирует компактную секцию системного промпта со списком навыков (progressive disclosure).
-    /// Возвращает <see langword="null"/>, если навыков нет.
+    /// 构建包含技能列表的紧凑系统提示词部分（progressive disclosure）。
+    /// 如果没有技能，返回 <see langword="null"/>。
     /// </summary>
     public string? BuildSystemPromptSection()
     {
@@ -535,11 +535,11 @@ public sealed class SkillRegistry
         return sb.ToString().TrimEnd();
     }
 
-    /// <summary>Создаёт полный набор инструментов навыков для модели: <c>load_skill</c>, <c>search_skills</c>, <c>save_skill</c>.</summary>
+    /// <summary>为模型创建完整的技能工具集：<c>load_skill</c>、<c>search_skills</c>、<c>save_skill</c>。</summary>
     public IReadOnlyList<AIFunction> CreateTools() =>
         [this.CreateLoadTool(), this.CreateSearchTool(), this.CreateSaveTool()];
 
-    /// <summary>Создаёт инструмент <c>load_skill</c> для загрузки полных инструкций и путей к скриптам навыка.</summary>
+    /// <summary>创建工具 <c>load_skill</c>，用于加载技能的完整指令和脚本路径。</summary>
     public AIFunction CreateLoadTool() => AIFunctionFactory.Create(
         ([Description("Exact name of the skill to load from the available skills index.")] string name) =>
         {
@@ -601,7 +601,7 @@ public sealed class SkillRegistry
         name: "load_skill",
         description: "Load the full replay instructions, chain metadata, entrypoint, and saved scripts of an indexed skill by its exact name.");
 
-    /// <summary>Создаёт инструмент <c>search_skills</c> для поиска по индексу навыков.</summary>
+    /// <summary>创建工具 <c>search_skills</c>，用于在技能索引中搜索。</summary>
     public AIFunction CreateSearchTool() => AIFunctionFactory.Create(
         (
             [Description("Optional keywords to search across skill names, descriptions, tags, categories, and chains.")] string? query = null,
@@ -648,7 +648,7 @@ public sealed class SkillRegistry
         name: "search_skills",
         description: "Search the indexed skills catalog by keywords, category, or tag to discover reusable programs and skill chains.");
 
-    /// <summary>Создаёт инструмент <c>save_skill</c> для кристаллизации успешных программ и цепочек инструментов в индексированный навык.</summary>
+    /// <summary>创建工具 <c>save_skill</c>，用于将成功的程序和工具链固化为已索引的技能。</summary>
     public AIFunction CreateSaveTool() => AIFunctionFactory.Create(
         (
             [Description("Short unique skill slug (lowercase letters, digits, hyphens, e.g. 'pdf-to-markdown').")] string name,
@@ -769,7 +769,7 @@ public sealed class SkillRegistry
                     var key = line[..colon].Trim();
                     var value = line[(colon + 1)..].Trim();
 
-                    // Многострочный YAML-блок (| или >)
+                    // 多行 YAML 块（| 或 >）
                     if (value is "|" or ">" or "|-" or ">-")
                     {
                         var block = new List<string>();

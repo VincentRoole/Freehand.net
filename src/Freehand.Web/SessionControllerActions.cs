@@ -8,10 +8,10 @@ using SnapshotError = Freehand.Workbench.SnapshotException;
 
 namespace Freehand.Web;
 
-/// <summary>Настройки сессии, свои команды, контекст, ветвление и файлы ответа.</summary>
+/// <summary>会话设置：自定义命令、上下文、分支和响应文件。</summary>
 public sealed partial class SessionController
 {
-    /// <summary>Выполняет команду человека (!command) в рабочем каталоге (аналог Controller.shell).</summary>
+    /// <summary>在工作目录中执行人工命令（!command）（类似 Controller.shell）。</summary>
     public JsonObject RunShell(string command, bool share = true)
     {
         command = command.Trim();
@@ -83,7 +83,7 @@ public sealed partial class SessionController
 
             if (busy)
             {
-                // Идёт ход: ядро доставит вывод на следующем шаге модели (как queue_message в оригинале).
+                // 回合进行中：核心将在下一次模型步骤中送达输出（类似原版中的 queue_message）。
                 try
                 {
                     this.agent.QueueMessage(text);
@@ -97,8 +97,8 @@ public sealed partial class SessionController
             {
                 try
                 {
-                    // Журнал ведёт Web: запись до AddUserContext, чтобы ядро не забрало journal.jsonl себе
-                    // (CoreOwnsJournal смотрит на непустой файл), и контекст без хода модели.
+                    // 日志由 Web 维护：在 AddUserContext 之前写入，以免核心将 journal.jsonl 据为己有
+                    //（CoreOwnsJournal 会检查文件是否非空），并避免上下文中缺少模型回合。
                     SessionJournal.Append(this.Dir, WebJson.Obj(
                         ("ts", WebJson.Now()), ("turn", this.baseTurn + this.agent.Usage.Turn),
                         ("kind", "user"), ("text", text), ("context_only", true), ("images", 0)));
@@ -106,7 +106,7 @@ public sealed partial class SessionController
                 }
                 catch (SessionBusyException)
                 {
-                    // другой процесс ведёт ход этой сессии — его транскрипт сейчас не нам писать
+                    // 另一个进程正在处理该会话的回合——此刻不应由我们写入其转录
                     shared = false;
                 }
             }
@@ -119,7 +119,7 @@ public sealed partial class SessionController
         return payload;
     }
 
-    /// <summary>Меняет модель, усилие или переключатель сессии; во время хода — откладывает до конца.</summary>
+    /// <summary>更改模型、努力程度或会话开关；回合进行中则推迟到回合结束。</summary>
     public void Configure(string key, JsonNode? value)
     {
         if (key == "reasoning_effort")
@@ -180,7 +180,7 @@ public sealed partial class SessionController
         this.ApplyConfig(key, value);
     }
 
-    /// <summary>Применяет настройку к конфигу сессии и живому агенту (напрямую, без ожидания конца хода).</summary>
+    /// <summary>将设置应用到会话配置和运行中的代理（直接生效，无需等待回合结束）。</summary>
     public void ApplyConfig(string key, JsonNode? value)
     {
         if (key == "model" && value is JsonValue mv && mv.TryGetValue<string>(out var model) && model.Length > 0)
@@ -238,7 +238,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Транскрипт модели по элементам для просмотра (аналог Controller.context).</summary>
+    /// <summary>按元素查看的模型对话记录（类似 Controller.context）。</summary>
     public JsonObject Context()
     {
         var rows = new List<JsonObject>();
@@ -356,7 +356,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Новая сессия-ветка разговора до конца хода сообщения n (control.branch).</summary>
+    /// <summary>到消息 n 轮次结束为止的新会话分支（control.branch）。</summary>
     public string Branch(int n)
     {
         if (this.Busy)
@@ -482,7 +482,7 @@ public sealed partial class SessionController
             ? string.Join(" ", message.Contents.OfType<TextContent>().Select(c => c.Text))
             : string.Empty;
 
-    /// <summary>Где транскрипт возвращается к сообщению: до его элемента; null — правка контекста удалила его.</summary>
+    /// <summary>对话记录返回到的消息位置：到该消息的某个元素之前；null — 编辑上下文已将其删除。</summary>
     private int? CutPoint(JsonObject? record, string text, int nth)
     {
         IReadOnlyList<ChatMessage> items = this.agent.Messages.Count > 0 ? this.agent.Messages : this.TranscriptFromDisk();
@@ -530,7 +530,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Картинка из ответа модели (![...](path)): только из рабочего каталога, сессии или temp.</summary>
+    /// <summary>模型回复中的图片（![...](path)）：仅限来自工作目录、会话或 temp。</summary>
     public (byte[] Data, string Kind) ImageFile(string raw)
     {
         var workdir = Path.GetFullPath(WebJson.GetString(this.config, "workdir") is { Length: > 0 } wd ? wd : this.Cwd);
@@ -603,7 +603,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Изменения файлов между снимками или с последнего сообщения (control.changes).</summary>
+    /// <summary>快照之间或自上一条消息以来的文件变更（control.changes）。</summary>
     public JsonObject Changes(string? commit, string? to)
     {
         this.Idle();
@@ -640,7 +640,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Что вернёт откат файлов к сообщению n, без изменений на диске (control.rewind_preview).</summary>
+    /// <summary>将文件回滚到消息 n 会返回什么，但不更改磁盘内容（control.rewind_preview）。</summary>
     public JsonObject RewindPreview(int n)
     {
         this.Idle();
@@ -679,7 +679,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Возвращает файлы к состоянию до последнего сообщения (control.undo).</summary>
+    /// <summary>将文件恢复到上一条消息之前的状态（control.undo）。</summary>
     public JsonObject Undo()
     {
         this.Idle();
@@ -725,7 +725,7 @@ public sealed partial class SessionController
         return WebJson.Obj(("label", last.Label), ("files", ChangesJson(done)));
     }
 
-    /// <summary>Возвращает часть файлов к состоянию до последнего сообщения (control.revert_files).</summary>
+    /// <summary>将部分文件恢复到上一条消息之前的状态（control.revert_files）。</summary>
     public JsonObject RevertFiles(IReadOnlyList<string> paths)
     {
         this.Idle();
@@ -761,7 +761,7 @@ public sealed partial class SessionController
         return WebJson.Obj(("label", last.Label), ("files", ChangesJson(done)));
     }
 
-    /// <summary>Возвращает правки человека, которые перезаписал откат с force (control.put_back).</summary>
+    /// <summary>找回被带 force 的回滚覆盖的人为编辑（control.put_back）。</summary>
     public JsonObject PutBack()
     {
         this.Idle();
@@ -790,7 +790,7 @@ public sealed partial class SessionController
         return WebJson.Obj(("files", ChangesJson(done)));
     }
 
-    /// <summary>Откат разговора и (или) файлов к сообщению n (control.rewind).</summary>
+    /// <summary>将对话和（或）文件回滚到消息 n（control.rewind）。</summary>
     public JsonObject Rewind(int n, string what, bool force)
     {
         this.Idle();
@@ -893,7 +893,7 @@ public sealed partial class SessionController
         this.agent = this.BuildAgent();
     }
 
-    /// <summary>Ожидание конца хода: если модель работает — отказ (аналог Controller.idle).</summary>
+    /// <summary>等待轮次结束：如果模型正在工作则拒绝（类似 Controller.idle）。</summary>
     public void Idle()
     {
         if (this.Busy)
@@ -902,7 +902,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Предсказание следующего сообщения для завершённого хода (control.suggest).</summary>
+    /// <summary>为已完成的轮次预测下一条消息（control.suggest）。</summary>
     public JsonObject Suggest(string turn, bool cancel)
     {
         lock (this.gate)
@@ -915,7 +915,7 @@ public sealed partial class SessionController
 
             if (cancel)
             {
-                // Отмена до запроса тоже расходует ход: ключ сохраняется как cancelled.
+                // 在请求之前取消也会消耗一个轮次：键会被保存为 cancelled。
                 this.suggestions.Cancel(turn);
                 return WebJson.Obj(("turn", turn), ("status", "cancelled"), ("text", ""));
             }

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Остаток тарифа ChatGPT через app-server Codex: подставной RPC и настоящий процесс-заглушка.</summary>
+/// <summary>通过 Codex 的 app-server 查询 ChatGPT 套餐余量：替身 RPC 与真实的占位进程。</summary>
 public sealed class LimitsTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-limits-").FullName;
@@ -170,7 +170,7 @@ public sealed class LimitsTests : IDisposable
         var script = Path.Combine(this.root, OperatingSystem.IsWindows() ? "codex.cmd" : "codex");
         if (OperatingSystem.IsWindows())
         {
-            // cmd.exe set /p теряет строки, пришедшие с конвейера подряд, — читаем через PowerShell.
+            // cmd.exe 的 set /p 会丢失从管道连续到来的行，—— 因此改用 PowerShell 读取。
             var server = Path.Combine(this.root, "codex-rpc.ps1");
             File.WriteAllText(server, """
                 $in = [Console]::In

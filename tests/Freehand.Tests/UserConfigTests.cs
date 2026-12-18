@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>config.json и политика окружения: разбор ключей, ошибки, запись, отображение на AgentOptions.</summary>
+/// <summary>config.json 与环境策略：解析键、错误、写入、映射到 AgentOptions。</summary>
 public sealed class UserConfigTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-config-").FullName;

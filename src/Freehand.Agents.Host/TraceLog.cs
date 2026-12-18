@@ -5,24 +5,24 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Чтение и пересборка лога вызовов модели <c>trace/&lt;id&gt;</c> (порт <c>runtime/calltrace.py: Reader</c>).</summary>
+/// <summary>读取并重建模型调用日志 <c>trace/&lt;id&gt;</c>（移植自 <c>runtime/calltrace.py: Reader</c>）。</summary>
 internal sealed class TraceLog
 {
     private readonly Dictionary<string, JsonNode?> blobs = new(StringComparer.Ordinal);
     private readonly Dictionary<int, List<JsonNode?>> items = [];
     private readonly Dictionary<int, JsonObject> requests = [];
 
-    /// <summary>Записи запросов в порядке файла.</summary>
+    /// <summary>按文件顺序排列的请求记录。</summary>
     public List<JsonObject> Requests { get; } = [];
 
-    /// <summary>Ответы по номеру запроса.</summary>
+    /// <summary>按请求编号排列的响应。</summary>
     public Dictionary<int, List<JsonObject>> Responses { get; } = [];
 
-    /// <summary>Записи правок контекста.</summary>
+    /// <summary>上下文编辑记录。</summary>
     public List<JsonObject> Edits { get; } = [];
 
-    /// <summary>Читает <c>blobs.jsonl</c> и <c>requests.jsonl</c> каталога trace; нет файлов — пустой лог.</summary>
-    /// <param name="directory">Каталог trace сессии.</param>
+    /// <summary>读取 trace 目录的 <c>blobs.jsonl</c> 和 <c>requests.jsonl</c>；文件不存在则为空日志。</summary>
+    /// <param name="directory">会话的 trace 目录。</param>
     public static TraceLog Read(string directory)
     {
         var log = new TraceLog();
@@ -37,7 +37,7 @@ internal sealed class TraceLog
             }
             catch (System.Text.Json.JsonException)
             {
-                // битая строка лога пропускается
+                // 损坏的日志行会被跳过
             }
         }
 
@@ -103,8 +103,8 @@ internal sealed class TraceLog
         return log;
     }
 
-    /// <summary>Тело запроса, каким его отправили: рамка с восстановленным списком элементов.</summary>
-    /// <param name="n">Номер запроса.</param>
+    /// <summary>按原样发送的请求体：包含恢复后元素列表的框架。</summary>
+    /// <param name="n">请求编号。</param>
     public JsonObject Body(int n)
     {
         var record = this.requests[n];
@@ -123,8 +123,8 @@ internal sealed class TraceLog
         return frame;
     }
 
-    /// <summary>Совпадает ли пересобранный запрос с записанным хешем <c>sha</c>.</summary>
-    /// <param name="n">Номер запроса.</param>
+    /// <summary>重建的请求是否与记录的 <c>sha</c> 哈希一致。</summary>
+    /// <param name="n">请求编号。</param>
     public bool Check(int n)
     {
         var record = this.requests[n];
@@ -132,7 +132,7 @@ internal sealed class TraceLog
         var key = WebValue.String(record, "key");
         if (record["cache_points"] is JsonArray points && points.Count > 0 && body[key] is JsonArray list)
         {
-            // Точки кэша возвращаются на последний блок содержимого элементов, как в calltrace.mark_cache_points.
+            // 缓存点返回到最后一个元素内容块，与 calltrace.mark_cache_points 相同。
             var copy = new JsonArray();
             foreach (var item in list)
             {
@@ -156,8 +156,8 @@ internal sealed class TraceLog
         return hash == WebValue.String(record, "sha");
     }
 
-    /// <summary>Красивый JSON с отступом в один пробел (как <c>json.dumps(..., indent=1, ensure_ascii=False)</c>).</summary>
-    /// <param name="node">Узел.</param>
+    /// <summary>缩进为一个空格的美化 JSON（如同 <c>json.dumps(..., indent=1, ensure_ascii=False)</c>）。</summary>
+    /// <param name="node">节点。</param>
     public static string Pretty(JsonNode? node) => PythonJson(node, indent: 1, ensureAscii: false);
 
     private static string PythonJson(JsonNode? node, int? indent, bool ensureAscii)
@@ -303,9 +303,9 @@ internal sealed class TraceLog
         }
     }
 
-    /// <summary>Целое поле записи; строковое число тоже принимается.</summary>
-    /// <param name="obj">Запись.</param>
-    /// <param name="key">Поле.</param>
+    /// <summary>记录的整数字段；字符串形式的数字也被接受。</summary>
+    /// <param name="obj">记录。</param>
+    /// <param name="key">字段。</param>
     public static int Int(JsonObject? obj, string key)
     {
         if (obj?[key] is JsonValue value)
@@ -334,18 +334,18 @@ internal sealed class TraceLog
         return 0;
     }
 
-    /// <summary>Строковое поле записи.</summary>
-    /// <param name="obj">Запись.</param>
-    /// <param name="key">Поле.</param>
+    /// <summary>记录的字符串字段。</summary>
+    /// <param name="obj">记录。</param>
+    /// <param name="key">字段。</param>
     public static string String(JsonObject? obj, string key) => WebValue.String(obj, key);
 
-    /// <summary>Истинно ли булево поле записи.</summary>
-    /// <param name="obj">Запись.</param>
-    /// <param name="key">Поле.</param>
+    /// <summary>记录的布尔字段是否为真。</summary>
+    /// <param name="obj">记录。</param>
+    /// <param name="key">字段。</param>
     public static bool Bool(JsonObject? obj, string key) => obj?[key] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
 
-    /// <summary>Длина массива в поле записи (0, если не массив).</summary>
-    /// <param name="obj">Запись.</param>
-    /// <param name="key">Поле.</param>
+    /// <summary>记录字段中数组的长度（非数组则为 0）。</summary>
+    /// <param name="obj">记录。</param>
+    /// <param name="key">字段。</param>
     public static int Count(JsonObject? obj, string key) => obj?[key] is JsonArray array ? array.Count : 0;
 }

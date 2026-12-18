@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>session.json и config.json: чтение/запись, значения по умолчанию, проверка и применение при старте агента.</summary>
+/// <summary>session.json 和 config.json：读取/写入、默认值、检查及代理启动时的应用。</summary>
 public sealed class Round2SessionFilesTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-files-" + Guid.NewGuid().ToString("N"));

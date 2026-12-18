@@ -4,13 +4,13 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Anthropic;
 
-/// <summary>Точки кэша Anthropic: где кончались последние запросы (порт providers.py:1296-1324, 1522-1524).</summary>
+/// <summary>Anthropic 缓存点：最近请求的结束位置（移植自 providers.py:1296-1324, 1522-1524）。</summary>
 internal static class AnthropicCache
 {
-    // Предел API на запрос вместе с верхнеуровневой автоматической точкой.
+    // 每个请求的 API 上限，连同顶层的自动断点。
     private const int Breakpoints = 4;
 
-    /// <summary>Индексы сообщений, на последнем блоке которых ставится явный <c>cache_control</c>.</summary>
+    /// <summary>消息的索引，在其最后一个块上设置显式 <c>cache_control</c>。</summary>
     public static List<int> Points(IReadOnlyList<ChatMessage> messages, IReadOnlyList<int> ends)
     {
         var used = messages.Sum(message => message.Contents.Count(content => HasCacheControl(content)));
@@ -38,7 +38,7 @@ internal static class AnthropicCache
         return points;
     }
 
-    /// <summary>Копия сообщений с <c>cache_control</c> на последнем блоке выбранных сообщений.</summary>
+    /// <summary>消息的副本，在所选消息的最后一个块上带有 <c>cache_control</c>。</summary>
     public static List<ChatMessage> Apply(IReadOnlyList<ChatMessage> messages, IReadOnlyList<int> points)
     {
         var result = new List<ChatMessage>(messages.Count);

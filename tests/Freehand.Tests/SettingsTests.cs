@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Настройки программы <c>freehand-agents</c>: источники, приоритет, выбор провайдера, лимиты.</summary>
+/// <summary><c>freehand-agents</c> 的程序设置：来源、优先级、提供程序选择、限制。</summary>
 public sealed class SettingsTests : IDisposable
 {
     private const string LocalModel = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M";
@@ -51,7 +51,7 @@ public sealed class SettingsTests : IDisposable
         Assert.True(selection.ModelListed);
         Assert.Equal(65536, options.ContextWindow);
         Assert.Equal(16384, options.ChatOptions!.MaxOutputTokens);
-        Assert.Equal("no-key", selection.Connection.ApiKey);   // локальный сервер: пустой ключ — не ошибка
+        Assert.Equal("no-key", selection.Connection.ApiKey);   // 本地服务器：空密钥不算错误
     }
 
     [Fact]
@@ -69,10 +69,10 @@ public sealed class SettingsTests : IDisposable
 
         var selection = this.Load(new() { ["Model"] = "arg-model" }, environment).Resolve();
 
-        Assert.Equal("local-ai", selection.Name);                                    // пустая переменная не затирает файл
-        Assert.Equal("no-key", selection.Connection.ApiKey);                         // ключ подключения — не на чужой адрес
-        Assert.Equal("http://env.example/", selection.Connection.BaseUrl!.ToString()); // окружение перекрывает Local
-        Assert.Equal("arg-model", selection.Connection.Model);                       // аргумент перекрывает всё
+        Assert.Equal("local-ai", selection.Name);                                    // 空的环境变量不会覆盖文件
+        Assert.Equal("no-key", selection.Connection.ApiKey);                         // 连接密钥不会发到别人的地址
+        Assert.Equal("http://env.example/", selection.Connection.BaseUrl!.ToString()); // 环境变量优先于 Local
+        Assert.Equal("arg-model", selection.Connection.Model);                       // 命令行参数优先于一切
         Assert.False(selection.ModelListed);
         Assert.Null(selection.ContextLimit);
     }
@@ -81,7 +81,7 @@ public sealed class SettingsTests : IDisposable
     [InlineData("openai", "FREEHAND_APIKEY", "env-key")]
     [InlineData("openai", "FREEHAND_API_KEY", "env-key")]
     [InlineData("local-ai", "FREEHAND_Providers__local-ai__ApiKey", "env-key")]
-    [InlineData("local-ai", "FREEHAND_APIKEY", "no-key")]   // общий ключ не уходит на свой endpoint подключения
+    [InlineData("local-ai", "FREEHAND_APIKEY", "no-key")]   // 通用密钥不会发到自己的连接 endpoint
     public void Load_ApiKeyFromEnvironment(string provider, string variable, string expected)
     {
         var selection = this.Load(new() { ["Provider"] = provider }, new() { [variable] = "env-key" }).Resolve();
@@ -90,8 +90,8 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, "no-key")]        // ключ из файла не уходит на перекрытый адрес
-    [InlineData("env-key", "env-key")]  // ключ и адрес, заданные извне, — пара
+    [InlineData(null, "no-key")]        // 文件中的密钥不会发到被覆盖的地址
+    [InlineData("env-key", "env-key")]  // 从外部指定的密钥和地址——一对
     public void Resolve_OverriddenBaseUrl_GetsOnlyExternalKey(string? externalKey, string expected)
     {
         var environment = new Hashtable { ["FREEHAND_BASE_URL"] = "http://other.example", ["FREEHAND_APIKEY"] = externalKey };
@@ -134,7 +134,7 @@ public sealed class SettingsTests : IDisposable
         var local = this.Load(environment: environment).Resolve();
 
         Assert.Equal("openai-env-key", cloud.Connection.ApiKey);
-        Assert.Equal("no-key", local.Connection.ApiKey);   // ключ OpenAI не уходит на локальный сервер
+        Assert.Equal("no-key", local.Connection.ApiKey);   // OpenAI 密钥不会发送到本地服务器
     }
 
     [Theory]
@@ -186,7 +186,7 @@ public sealed class SettingsTests : IDisposable
     [Fact]
     public void CommittedAppSettings_DefaultToLocalModelWithUserLimits_AndHaveNoKeys()
     {
-        // appsettings.json копируется рядом с тестами из хост-программы.
+        // appsettings.json 会从宿主程序复制到测试目录旁边。
         var committed = Directory.CreateTempSubdirectory("freehand-committed-").FullName;
         File.Copy(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), Path.Combine(committed, "appsettings.json"));
         try

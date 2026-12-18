@@ -5,25 +5,25 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Web;
 
-/// <summary>Сохранённый результат предсказания следующего сообщения (suggestions.py).</summary>
-/// <param name="Turn">Ключ завершённого хода.</param>
-/// <param name="Status">pending, ready, empty, cancelled или failed.</param>
-/// <param name="Text">Предсказанное сообщение или пустая строка.</param>
+/// <summary>已保存的下一条消息预测结果（suggestions.py）。</summary>
+/// <param name="Turn">已完成回合的键。</param>
+/// <param name="Status">pending、ready、empty、cancelled 或 failed。</param>
+/// <param name="Text">预测的消息或空字符串。</param>
 public sealed record SuggestionState(
     [property: JsonPropertyName("turn")] string Turn,
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("text")] string Text);
 
-/// <summary>Одна фоновая попытка предсказания на ход вне транскрипта агента; не чаще раза в ход.</summary>
+/// <summary>每回合一次的后台预测尝试，独立于代理转录；每回合至多一次。</summary>
 public sealed class SuggestionBox
 {
-    /// <summary>Таймаут одного предсказания, секунд.</summary>
+    /// <summary>单次预测的超时时间，单位为秒。</summary>
     public const int TimeoutSeconds = 15;
 
-    /// <summary>Предел символов контекста, отправляемого модели.</summary>
+    /// <summary>发送给模型的上下文字符数上限。</summary>
     public const int MaxContextChars = 10_000;
 
-    /// <summary>Системный промпт предсказания (дословно из оригинала).</summary>
+    /// <summary>预测的系统提示词（与原版完全一致）。</summary>
     public const string Prompt = """
         Predict the person's next message from the conversation below. Return ONLY that message, in their
         language and voice, in 2–12 words (at most 160 characters). Suggest the natural next step they are likely to type,
@@ -38,7 +38,7 @@ public sealed class SuggestionBox
     private SuggestionState? saved;
     private CancellationTokenSource? stop;
 
-    /// <summary>Открывает состояние из файла; незавершённая попытка после перезапуска считается отменённой.</summary>
+    /// <summary>从文件打开状态；重启后未完成的尝试视为已取消。</summary>
     public SuggestionBox(string path)
     {
         this.path = path;
@@ -49,7 +49,7 @@ public sealed class SuggestionBox
         }
     }
 
-    /// <summary>Последнее сохранённое состояние.</summary>
+    /// <summary>最近保存的状态。</summary>
     public SuggestionState? Saved
     {
         get
@@ -61,7 +61,7 @@ public sealed class SuggestionBox
         }
     }
 
-    /// <summary>Очищает ответ модели: кавычки по краям снимаются, длинное или похожее на разметку — пусто.</summary>
+    /// <summary>清理模型响应：去除首尾引号，过长或类似标记语言的内容视为空。</summary>
     public static string Clean(string? text)
     {
         var clean = (text ?? string.Empty).Trim().Trim('"', '“', '”', '「', '」');
@@ -76,7 +76,7 @@ public sealed class SuggestionBox
         return clean;
     }
 
-    /// <summary>Контекст: только открытый текст человека и модели, последние 8 сообщений по 3000 символов, JSON ≤ 10000.</summary>
+    /// <summary>上下文：仅包含人类和模型的纯文本，最近 8 条消息、每条 3000 字符，JSON ≤ 10000。</summary>
     public static string Context(IEnumerable<(string Role, string Text)> entries)
     {
         var recent = entries
@@ -106,7 +106,7 @@ public sealed class SuggestionBox
         return "[]";
     }
 
-    /// <summary>Отменяет текущую попытку; отмена тоже расходует ход.</summary>
+    /// <summary>取消当前尝试；取消同样消耗一个回合。</summary>
     public void Cancel(string? turn = null)
     {
         lock (this.gate)
@@ -127,7 +127,7 @@ public sealed class SuggestionBox
         }
     }
 
-    /// <summary>Просит предсказание для хода; повторный запрос того же хода возвращает сохранённое без нового запроса.</summary>
+    /// <summary>请求为某一回合进行预测；对同一回合的重复请求将返回已保存的结果，而不会发起新请求。</summary>
     public SuggestionState Request(
         string turn, Func<IChatClient> clientFactory, IEnumerable<(string Role, string Text)> entries,
         Action<SuggestionState> publish)

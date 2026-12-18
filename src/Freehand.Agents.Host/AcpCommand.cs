@@ -4,16 +4,16 @@ using Freehand.Core;
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Подкоманда <c>acp</c>: ACP v1 поверх stdio (порт <c>cli.py: cmd_acp</c>). Модель, ключ и лимиты берутся из
-/// настроек хоста (<see cref="FreehandSettings"/>), запасные варианты — <c>--provider</c>, <c>--model</c>,
-/// <c>--base-url</c>. На stdout идёт только JSON-RPC ACP.
+/// <c>acp</c> 子命令：在 stdio 上的 ACP v1（移植自 <c>cli.py: cmd_acp</c>）。模型、密钥和限制取自
+/// 主机设置（<see cref="FreehandSettings"/>），备选项为 <c>--provider</c>、<c>--model</c>、
+/// <c>--base-url</c>。stdout 上只输出 ACP 的 JSON-RPC。
 /// </summary>
 public static class AcpCommand
 {
-    /// <summary>Разбирает аргументы <c>acp</c> и собирает настройки ACP-сервера.</summary>
-    /// <param name="args">Аргументы после <c>acp</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
-    /// <param name="error">Куда сообщить об ошибке разбора; <see langword="null"/> — исключение <see cref="ArgumentException"/>.</param>
+    /// <summary>解析 <c>acp</c> 参数并组装 ACP 服务器设置。</summary>
+    /// <param name="args">跟在 <c>acp</c> 之后的参数。</param>
+    /// <param name="context">启动上下文。</param>
+    /// <param name="error">解析错误的报告目标；<see langword="null"/> 时抛出 <see cref="ArgumentException"/> 异常。</param>
     public static AcpServerOptions? BuildOptions(IReadOnlyList<string> args, CommandContext context, TextWriter? error)
     {
         string? provider = null, model = null, baseUrl = null, thinking = null;
@@ -111,7 +111,7 @@ public static class AcpCommand
                 catch (ArgumentException ex) when (ex.Message.Contains("ключ API", StringComparison.Ordinal)
                                                    || ex.Message.Contains("не задана модель", StringComparison.Ordinal))
                 {
-                    // Нет ключа или модели — ACP отвечает «Authentication required…» на ход, а сессию открыть даёт.
+                    // 没有密钥或模型时，ACP 会在回合中回复「需要身份验证……」，但允许打开会话。
                     throw new AcpAuthenticationException();
                 }
 
@@ -141,9 +141,9 @@ public static class AcpCommand
         };
     }
 
-    /// <summary>Команда <c>acp</c>: запускает ACP на stdio до EOF или отмены.</summary>
-    /// <param name="args">Аргументы после <c>acp</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary><c>acp</c> 命令：在 stdio 上运行 ACP，直到 EOF 或取消。</summary>
+    /// <param name="args">跟在 <c>acp</c> 之后的参数。</param>
+    /// <param name="context">启动上下文。</param>
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CommandContext context)
     {
         AcpServerOptions? options;
@@ -197,5 +197,5 @@ public static class AcpCommand
     }
 }
 
-/// <summary>Запрошена справка <c>acp --help</c> — не ошибка.</summary>
+/// <summary>请求了 <c>acp --help</c> 帮助——并非错误。</summary>
 public sealed class AcpHelpRequestedException : Exception;

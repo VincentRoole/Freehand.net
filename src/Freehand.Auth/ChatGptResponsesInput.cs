@@ -8,7 +8,7 @@ using OpenAI.Responses;
 
 namespace Freehand.Auth;
 
-/// <summary>Дополнительные настройки запроса ChatGPT из <see cref="ChatOptions.AdditionalProperties"/>.</summary>
+/// <summary>来自 <see cref="ChatOptions.AdditionalProperties"/> 的 ChatGPT 请求额外设置。</summary>
 internal static class ChatGptOptions
 {
     public static object? Get(AdditionalPropertiesDictionary? properties, string key) =>
@@ -197,7 +197,7 @@ internal static class ChatGptOptions
     public static string HeaderId(string sessionId) => Guid.TryParse(sessionId, out var id) ? id.ToString("D") : sessionId;
 }
 
-/// <summary>Преобразование истории Microsoft.Extensions.AI в элементы входа Responses API для входа ChatGPT.</summary>
+/// <summary>将 Microsoft.Extensions.AI 的历史记录转换为用于 ChatGPT 登录的 Responses API 输入元素。</summary>
 internal static class ChatGptResponsesInput
 {
     public static List<ResponseItem> Build(IEnumerable<ChatMessage> messages, out string? instructions)

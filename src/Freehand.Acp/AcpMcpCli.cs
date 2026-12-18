@@ -5,12 +5,12 @@ using System.Text.Json.Nodes;
 namespace Freehand.Acp;
 
 /// <summary>
-/// Команды <c>mcp</c>, которыми модель через оболочку достигает сессионные MCP-серверы ACP (порт части
-/// <c>cmd_mcp</c> оригинала для <c>tools</c> и <c>call</c>). Сессия — из переменной <c>FREEHAND_SESSION</c>.
+/// <c>mcp</c> 命令，模型通过外壳借助它们访问 ACP 会话 MCP 服务器（对应原版中供 <c>tools</c> 和
+/// <c>call</c> 使用的 <c>cmd_mcp</c> 部分）。会话取自变量 <c>FREEHAND_SESSION</c>。
 /// </summary>
 public static class AcpMcpCli
 {
-    /// <summary>Выполняет <c>tools &lt;сервер&gt; [инструмент]</c>, <c>call &lt;сервер&gt; &lt;инструмент&gt; [JSON|-]</c> или <c>list</c>.</summary>
+    /// <summary>执行 <c>tools &lt;服务器&gt; [工具]</c>、<c>call &lt;服务器&gt; &lt;工具&gt; [JSON|-]</c> 或 <c>list</c>。</summary>
     public static async Task<int> RunAsync(
         string[] args, TextReader input, TextWriter output, TextWriter error,
         string? sessionDirectory = null, CancellationToken cancellationToken = default)

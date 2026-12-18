@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Вход Google Cloud без Python: ADC authorized_user, service_account, метаданные GCE, refresh и OAuth loopback.</summary>
+/// <summary>无需 Python 的 Google Cloud 登录：ADC authorized_user、service_account、GCE 元数据、refresh 和 OAuth loopback。</summary>
 public sealed class GoogleAuthTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-google-").FullName;
@@ -274,7 +274,7 @@ public sealed class GoogleAuthTests : IDisposable
         Assert.Equal("refresh-1", saved["refresh_token"]!.GetValue<string>());
         Assert.Equal("https://oauth2.test/token", saved["token_uri"]!.GetValue<string>());
 
-        // Сохранённый файл читается обычным путём ADC и обновляет токен по refresh_token.
+        // 保存的文件通过常规 ADC 路径读取，并使用 refresh_token 刷新令牌。
         var tokenCalls = 0;
         var refreshHandler = new StubHandler((request, body) =>
         {
@@ -314,7 +314,7 @@ public sealed class GoogleAuthTests : IDisposable
                     }
                     catch (HttpRequestException)
                     {
-                        // страница ошибки приходит с 400 — для теста важен сам callback
+                        // 错误页面随 400 返回——测试只关心回调本身
                     }
                 }, token);
             },

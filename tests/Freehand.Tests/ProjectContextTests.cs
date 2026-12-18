@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Блок &lt;context&gt; первого сообщения, AGENTS.md и запомненное доверие к папке.</summary>
+/// <summary>首条消息的 &lt;context&gt; 块、AGENTS.md 以及已记住的文件夹信任状态。</summary>
 public sealed class ProjectContextTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-context-" + Guid.NewGuid().ToString("N"));

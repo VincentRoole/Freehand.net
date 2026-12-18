@@ -8,16 +8,16 @@ using System.Text.RegularExpressions;
 namespace Freehand.Core;
 
 /// <summary>
-/// Сбой запроса к модели: HTTP-статус (0 — ответа не было) и тело ответа. Исключение этого типа могут бросать
-/// клиенты модели и тесты; агент сам создает его после исчерпания повторов.
+/// 模型请求失败：HTTP 状态码（0 表示没有响应）以及响应体。模型客户端和测试可以抛出此类型的异常；
+/// 智能体在重试耗尽后自行创建它。
 /// </summary>
 public sealed class ModelRequestException : Exception
 {
-    /// <summary>Создает ошибку запроса.</summary>
-    /// <param name="status">HTTP-статус; 0 — соединение не дало ответа.</param>
-    /// <param name="body">Тело ответа или описание сетевой ошибки.</param>
-    /// <param name="retryAfter">Задержка из заголовка Retry-After, если есть.</param>
-    /// <param name="retriedSeconds">Сколько секунд уже потрачено на повторы.</param>
+    /// <summary>创建请求错误。</summary>
+    /// <param name="status">HTTP 状态码；0 表示连接未返回响应。</param>
+    /// <param name="body">响应体或网络错误描述。</param>
+    /// <param name="retryAfter">来自 Retry-After 标头的延迟（如有）。</param>
+    /// <param name="retriedSeconds">重试已消耗的秒数。</param>
     public ModelRequestException(int status, string body, TimeSpan? retryAfter = null, double retriedSeconds = 0)
         : base(status > 0 ? $"HTTP {status}: {Shorten(body)}" : Shorten(body))
     {
@@ -28,19 +28,19 @@ public sealed class ModelRequestException : Exception
         this.Code = ModelErrors.ErrorCode(this.Body);
     }
 
-    /// <summary>HTTP-статус; 0 — ответа нет (сеть или соединение).</summary>
+    /// <summary>HTTP 状态码；0 表示没有响应（网络或连接问题）。</summary>
     public int Status { get; }
 
-    /// <summary>Тело ответа сервиса или словесное описание сетевой ошибки.</summary>
+    /// <summary>服务的响应体或网络错误的文字描述。</summary>
     public string Body { get; }
 
-    /// <summary>Задержка из Retry-After.</summary>
+    /// <summary>来自 Retry-After 的延迟。</summary>
     public TimeSpan? RetryAfter { get; }
 
-    /// <summary>Сколько секунд потрачено на повторы до этой ошибки.</summary>
+    /// <summary>在此错误之前重试已消耗的秒数。</summary>
     public double RetriedSeconds { get; }
 
-    /// <summary>Код ошибки из тела ответа (<c>error.code</c>, <c>error.type</c>), если есть.</summary>
+    /// <summary>响应体中的错误代码（<c>error.code</c>、<c>error.type</c>），如有。</summary>
     public string? Code { get; }
 
     private static string Shorten(string? body)
@@ -50,10 +50,10 @@ public sealed class ModelRequestException : Exception
     }
 }
 
-/// <summary>Ошибка модели, не подлежащая повтору: так выглядит ответ API после перевода в слова.</summary>
+/// <summary>不可重试的模型错误：即 API 响应被翻译成文字后的样子。</summary>
 public sealed class AgentRunException(string message) : Exception(message);
 
-/// <summary>Разбор ошибок API: статус и тело из исключений разных клиентов, текст ошибки для человека.</summary>
+/// <summary>解析 API 错误：来自不同客户端异常的状态码和响应体，以及面向人类的错误文本。</summary>
 internal static class ModelErrors
 {
     private static readonly HashSet<string> NonRetryableCodes = new(StringComparer.Ordinal)
@@ -79,11 +79,11 @@ internal static class ModelErrors
     private static readonly Regex EditSchemaWordsRegex = new(
         @"\b(?:missing field|invalid type|unknown variant|unknown field)\b", RegexOptions.IgnoreCase);
 
-    /// <summary>Код ошибки, повтор которого ничего не изменит.</summary>
+    /// <summary>重试不会带来任何改变的错误代码。</summary>
     public static bool IsNonRetryable(ModelRequestException exception) =>
         exception.Code is { } code && NonRetryableCodes.Contains(code);
 
-    /// <summary>Код ошибки из тела ответа JSON.</summary>
+    /// <summary>JSON 响应体中的错误代码。</summary>
     public static string? ErrorCode(string body)
     {
         if (string.IsNullOrWhiteSpace(body))
@@ -124,13 +124,13 @@ internal static class ModelErrors
         }
         catch (JsonException)
         {
-            // тело не JSON — кода нет
+            // 响应体不是 JSON —— 没有错误代码
         }
 
         return null;
     }
 
-    /// <summary>Вытаскивает статус, тело и Retry-After из исключения клиента модели.</summary>
+    /// <summary>从模型客户端的异常中提取状态码、响应体和 Retry-After。</summary>
     public static bool TryParse(Exception exception, out ModelErrorInfo info)
     {
         if (exception is ModelRequestException model)
@@ -211,7 +211,7 @@ internal static class ModelErrors
             }
             catch (Exception ex) when (ex is System.Reflection.TargetInvocationException or IOException or InvalidOperationException)
             {
-                // тело или заголовки не прочитались — остается сообщение исключения
+                // 响应体或标头无法读取 —— 保留异常消息
             }
 
             info = new ModelErrorInfo(status ?? 0, body, retryAfter);
@@ -235,7 +235,7 @@ internal static class ModelErrors
             : null;
     }
 
-    /// <summary>Сетевая ошибка (не HTTP-ответ): обрыв, отказ соединения, таймаут.</summary>
+    /// <summary>网络错误（非 HTTP 响应）：断连、连接被拒、超时。</summary>
     public static bool IsNetworkError(Exception exception)
     {
         if (exception is ModelRequestException)
@@ -245,7 +245,7 @@ internal static class ModelErrors
 
         if (exception is OperationCanceledException)
         {
-            return true;   // таймаут клиента, а не отмена пользователем
+            return true;   // 客户端超时，而非用户取消
         }
 
         for (var current = exception; current is not null; current = current.InnerException)
@@ -263,8 +263,8 @@ internal static class ModelErrors
     }
 
     /// <summary>
-    /// Потеря соединения (порт <c>connection_failure</c>): отказ, неизвестный адрес, недоступная сеть или узел.
-    /// Таймауты сюда не входят — у них ограниченный бюджет повторов потока.
+    /// 连接丢失（端口 <c>connection_failure</c>）：连接被拒、地址未知、网络或节点不可达。
+    /// 超时不在此列 —— 超时有有限的重试预算。
     /// </summary>
     public static bool IsConnectionFailure(Exception exception)
     {
@@ -289,7 +289,7 @@ internal static class ModelErrors
         return false;
     }
 
-    /// <summary>Отказ соединения: сервер на адресе не слушает.</summary>
+    /// <summary>连接被拒：该地址上的服务器未监听。</summary>
     public static bool IsConnectionRefused(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)
@@ -314,14 +314,14 @@ internal static class ModelErrors
         || message.Contains("errno 111", StringComparison.OrdinalIgnoreCase)
         || message.Contains("errno 61", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Адрес на этой машине: localhost, 127.x, ::1, 0.0.0.0.</summary>
+    /// <summary>本机地址：localhost、127.x、::1、0.0.0.0。</summary>
     public static bool IsLocalAddress(Uri? baseUrl)
     {
         var host = baseUrl?.Host.ToLowerInvariant() ?? string.Empty;
         return host is "localhost" or "::1" or "0.0.0.0" or "[::1]" || host.StartsWith("127.", StringComparison.Ordinal);
     }
 
-    /// <summary>Словесное описание сетевой ошибки (часть порта <c>_connection_problem</c>).</summary>
+    /// <summary>网络错误的文字描述（<c>_connection_problem</c> 端口的一部分）。</summary>
     public static string ConnectionProblem(Exception exception)
     {
         if (IsConnectionRefused(exception))
@@ -353,7 +353,7 @@ internal static class ModelErrors
         return string.IsNullOrWhiteSpace(exception.Message) ? "no answer" : exception.Message;
     }
 
-    /// <summary>Текст ошибки сервиса из тела ответа (JSON, HTML или как пришло, обрезанный).</summary>
+    /// <summary>响应体中服务错误的文本（JSON、HTML 或原始内容，已截断）。</summary>
     public static string ErrorDetail(string body)
     {
         var text = (body ?? string.Empty).Trim();
@@ -393,7 +393,7 @@ internal static class ModelErrors
         }
         catch (JsonException)
         {
-            // не JSON — разбираем как текст ниже
+            // 不是 JSON —— 按下方文本方式解析
         }
 
         var title = Regex.Match(text, "<title>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
@@ -429,7 +429,7 @@ internal static class ModelErrors
             }
             catch (JsonException)
             {
-                // не разобралось — остается исходное сообщение
+                // 解析失败 —— 保留原始消息
             }
         }
 
@@ -437,7 +437,7 @@ internal static class ModelErrors
         return collapsed.Length > 400 ? collapsed[..400] : collapsed;
     }
 
-    /// <summary>Правка контекста, которую отверг API: 400, схема 422 или ошибка проверки в потоке.</summary>
+    /// <summary>被 API 拒绝的上下文编辑：400、422 schema 或流式校验错误。</summary>
     public static bool RejectsTranscriptEdit(ModelRequestException exception)
     {
         if (exception.Status == 400)
@@ -461,10 +461,10 @@ internal static class ModelErrors
                || UnpairedRegex.IsMatch(detail);
     }
 
-    /// <summary>Ошибка API о вызове средства без результата.</summary>
+    /// <summary>API 报出的工具调用无结果错误。</summary>
     public static bool IsUnpaired(ModelRequestException exception) => UnpairedRegex.IsMatch(exception.Body);
 
-    /// <summary>Ошибка API словами, по которым человек может что-то сделать (порт <c>failure_text</c>).</summary>
+    /// <summary>以文字形式给出的 API 错误，用户可以据此采取行动（<c>failure_text</c> 端口）。</summary>
     public static string FailureText(ModelRequestException exception, AgentOptions options)
     {
         var host = options.ApiBase?.Host ?? "the service";
@@ -531,5 +531,5 @@ internal static class ModelErrors
     }
 }
 
-/// <summary>Разобранная ошибка клиента модели: статус, тело и Retry-After.</summary>
+/// <summary>解析后的模型客户端错误：状态码、响应体和 Retry-After。</summary>
 internal sealed record ModelErrorInfo(int Status, string Body, TimeSpan? RetryAfter);

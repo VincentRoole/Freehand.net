@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Двухуровневая память MEMORY.md: вложение в первое сообщение сессии, лимит, выключение, настройки.</summary>
+/// <summary>双层 MEMORY.md 记忆：附加到会话的第一条消息、限制、关闭、设置。</summary>
 public sealed class MemoryTests : IDisposable
 {
     private static readonly string ShellName = Shell.Detect().Name;
@@ -61,10 +61,10 @@ public sealed class MemoryTests : IDisposable
     private static int MemoryMessages(IEnumerable<ChatMessage> messages) =>
         messages.Count(m => Normalized(m).Contains("<memory level=", StringComparison.Ordinal));
 
-    /// <summary>Текст сообщения, в котором случайная граница сессии заменена на <c>memory</c>.</summary>
+    /// <summary>消息文本，其中随机的会话边界被替换为 <c>memory</c>。</summary>
     private static string Normalized(ChatMessage message) => Regex.Replace(message.Text, "memory-[0-9a-f]{16}", "memory");
 
-    /// <summary>Случайная граница блоков памяти из вводной строки сообщения.</summary>
+    /// <summary>从消息引导行中得出的随机的记忆块边界。</summary>
     private static string Tag(ChatMessage message) =>
         Regex.Match(message.Text, @"closing </(memory-[0-9a-f]{16})>").Groups[1].Value;
 
@@ -85,7 +85,7 @@ public sealed class MemoryTests : IDisposable
         Assert.Contains($"<memory level=\"global\" path=\"{this.GlobalPath}\">\nглобальный факт\n</memory>", Normalized(memory));
         Assert.Contains($"<memory level=\"project\" path=\"{this.ProjectPath}\">\nпроектный факт\n</memory>", Normalized(memory));
         Assert.Equal("задача", messages[2].Text);
-        // память — данные в сообщении, а не системный промпт; промпт называет только пути
+        // 记忆——是消息中的数据，而非系统提示词；提示词只给出路径
         Assert.DoesNotContain("глобальный факт", messages[0].Text);
         Assert.Contains(this.GlobalPath, agent.SystemPrompt);
         Assert.Contains(this.ProjectPath, agent.SystemPrompt);
@@ -103,7 +103,7 @@ public sealed class MemoryTests : IDisposable
         var memory = Normalized(this.model.Requests[0].Messages[1]);
         Assert.Contains($"<memory level=\"global\" path=\"{this.GlobalPath}\">\n(empty: the file does not exist yet", memory);
         Assert.Contains($"<memory level=\"project\" path=\"{this.ProjectPath}\">\n(empty: the file does not exist yet", memory);
-        Assert.False(File.Exists(this.ProjectPath));   // ядро память не создаёт — её пишет модель
+        Assert.False(File.Exists(this.ProjectPath));   // 内核不创建记忆——记忆由模型写入
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class MemoryTests : IDisposable
 
         await agent.RunAsync("раз", TestContext.Current.CancellationToken);
         await agent.RunAsync("два", TestContext.Current.CancellationToken);
-        this.WriteMemory("изменённый факт", null);   // продолжение берёт память из контекста, а не перечитывает файл
+        this.WriteMemory("изменённый факт", null);   // 续写时从上下文中获取记忆，而不重新读取文件
         await new Agent(this.model, this.Options()).RunAsync("три", TestContext.Current.CancellationToken);
 
         Assert.All(this.model.Requests, r => Assert.Equal(1, MemoryMessages(r.Messages)));
@@ -280,8 +280,8 @@ public sealed class MemoryTests : IDisposable
         var message = this.model.Requests[0].Messages[1];
         var tag = Tag(message);
         Assert.Matches("^memory-[0-9a-f]{16}$", tag);
-        // закрывающая метка — ровно одна на уровень (два уровня), и стоит после тела, а не на поддельной строке файла;
-        // ещё раз она названа только во вводной строке
+        // 结束标记——每层恰好一个（共两层），位于正文之后，而非文件的伪造行上；
+        // 它只在引导行中被提到一次
         var blocks = message.Text[(message.Text.IndexOf('\n') + 1)..];
         Assert.Equal(2, Regex.Matches(blocks, Regex.Escape($"</{tag}>")).Count);
         var block = Regex.Match(
@@ -290,7 +290,7 @@ public sealed class MemoryTests : IDisposable
         Assert.Equal(forged, block.Groups["body"].Value);
         Assert.EndsWith($"после\n</{tag}>", message.Text);
 
-        // граница своя у каждой сессии
+        // 每个会话有自己的边界
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
         await new Agent(this.model, this.Options("session-2")).RunAsync("задача", TestContext.Current.CancellationToken);
         Assert.NotEqual(tag, Tag(this.model.Requests[1].Messages[1]));
@@ -299,7 +299,7 @@ public sealed class MemoryTests : IDisposable
     [Fact]
     public async Task ProjectMemoryBehindLink_IsNotRead_AndTargetDoesNotReachModel()
     {
-        // цель ссылки — «чужой» файл с секретом вне каталога проекта
+        // 链接的目标——项目目录之外的「别人的」含密文件
         var secret = Path.Combine(this.root, "secret");
         Directory.CreateDirectory(secret);
         File.WriteAllText(Path.Combine(secret, FreehandPaths.MemoryFileName), "СЕКРЕТНОЕ СОДЕРЖИМОЕ");
@@ -312,7 +312,7 @@ public sealed class MemoryTests : IDisposable
         }
         catch (IOException) when (OperatingSystem.IsWindows())
         {
-            // без прав на символические ссылки — точка соединения (junction): её можно создать без прав администратора
+            // 无需符号链接权限——连接点（junction）：无需管理员权限即可创建
             using var mklink = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, secret])
             {
                 RedirectStandardOutput = true,
@@ -326,7 +326,7 @@ public sealed class MemoryTests : IDisposable
         try
         {
             Assert.NotNull(new DirectoryInfo(link).LinkTarget);
-            Assert.Equal("СЕКРЕТНОЕ СОДЕРЖИМОЕ", File.ReadAllText(this.ProjectPath));   // ссылка рабочая
+            Assert.Equal("СЕКРЕТНОЕ СОДЕРЖИМОЕ", File.ReadAllText(this.ProjectPath));   // 链接可用
             var agent = new Agent(this.model, this.Options());
             this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
@@ -341,16 +341,16 @@ public sealed class MemoryTests : IDisposable
         }
         finally
         {
-            Directory.Delete(link);   // удаляется сама ссылка, цель остаётся
+            Directory.Delete(link);   // 删除的是链接本身，目标保持不变
         }
     }
 
     [Fact]
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]   // на других ОС тест пропускается первой строкой
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]   // 在其他操作系统上，该测试会在第一行被跳过
     public async Task HugeFile_IsNotReadPastTheLimit()
     {
-        // Доказательство чтением: всё после первого мегабайта заблокировано другим дескриптором (LockFileEx).
-        // Попытка дочитать файл до конца упала бы ошибкой ввода-вывода, и вместо начала файла пришло бы «could not be read».
+        // 通过读取验证：第一个兆字节之后的所有内容都被另一个句柄锁定（LockFileEx）。
+        // 尝试读完整个文件会因输入输出错误而失败，并且返回的不是文件开头，而是“could not be read”。
         Assert.SkipUnless(OperatingSystem.IsWindows(), "обязательная блокировка диапазона файла есть только на Windows");
         Directory.CreateDirectory(Path.GetDirectoryName(this.ProjectPath)!);
         const long size = 64L * 1024 * 1024;

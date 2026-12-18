@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.OpenAI;
 
-/// <summary>Особенности Chat Completions у разных совместимых сервисов (порт providers.py:738-793, 1024-1026).</summary>
+/// <summary>不同兼容服务的 Chat Completions 特性（移植自 providers.py:738-793, 1024-1026）。</summary>
 internal static class ChatVendor
 {
     private static readonly string[] InterleavedHosts =
@@ -20,8 +20,8 @@ internal static class ChatVendor
     ];
 
     /// <summary>
-    /// Модели Mistral и их родственники: для них идентификаторы вызовов инструментов приводятся к короткому виду
-    /// (<c>_mistral_id</c> в оригинале). <paramref name="host"/> и <paramref name="slug"/> уже в нижнем регистре.
+    /// Mistral 模型及其同源模型：对它们，工具调用的标识符会被转换为短格式
+    /// （原版中的 <c>_mistral_id</c>）。<paramref name="host"/> 和 <paramref name="slug"/> 已经是小写。
     /// </summary>
     public static bool IsMistral(string host, string slug) =>
         host.EndsWith("mistral.ai", StringComparison.Ordinal) ||
@@ -29,7 +29,7 @@ internal static class ChatVendor
 
     private static readonly string[] MistralSlugs = ["mistral", "codestral", "devstral", "ministral", "pixtral"];
 
-    /// <summary>Поле предела выходных токенов Chat Completions: <c>max_completion_tokens</c> или <c>max_tokens</c>.</summary>
+    /// <summary>Chat Completions 的输出 token 上限字段：<c>max_completion_tokens</c> 或 <c>max_tokens</c>。</summary>
     public static string MaxTokensField(string slug, string? forced = null)
     {
         var value = forced?.Trim().ToLowerInvariant();
@@ -45,8 +45,8 @@ internal static class ChatVendor
             return "max_completion_tokens";
         }
 
-        // Совместимость с прежним поведением порта: модели OpenAI gpt-4* и неизвестные имена
-        // продолжают получать max_completion_tokens; известные сторонние семейства — max_tokens, как в оригинале.
+        // 与原移植行为保持兼容：OpenAI gpt-4* 模型和未知名称
+        // 继续使用 max_completion_tokens；已知的第三方系列使用 max_tokens，与原版一致。
         if (slug.StartsWith("gpt-4", StringComparison.Ordinal) || !IsOtherVendorSlug(slug))
         {
             return "max_completion_tokens";
@@ -63,7 +63,7 @@ internal static class ChatVendor
             "doubao", "baichuan", "hunyuan", "command",
         }.Any(prefix => slug.StartsWith(prefix, StringComparison.Ordinal));
 
-    /// <summary>Имя модели без пути и суффикса <c>@</c>, в нижнем регистре.</summary>
+    /// <summary>不带路径和 <c>@</c> 后缀的模型名称，小写。</summary>
     public static string Slug(string rawModelLower)
     {
         var slash = rawModelLower.LastIndexOf('/');
@@ -72,7 +72,7 @@ internal static class ChatVendor
         return at >= 0 ? last[..at] : last;
     }
 
-    /// <summary>Нужно ли возвращать прежние рассуждения в запросе и заполнять пустое поле при вызовах средств.</summary>
+    /// <summary>是否需要在请求中返回原有的推理内容，并在工具调用时填充空字段。</summary>
     public static (bool Send, bool FillEmpty) SendsReasoning(
         string setting, string host, string slug, bool hasReasoningDetails)
     {
@@ -95,7 +95,7 @@ internal static class ChatVendor
         return (interleaved || host.Contains("openrouter.ai", StringComparison.Ordinal), fillEmpty);
     }
 
-    /// <summary>Поля усилия рассуждения под конкретный сервис; <paramref name="effort"/> уже нормализован.</summary>
+    /// <summary>特定服务的推理力度字段；<paramref name="effort"/> 已经标准化。</summary>
     public static List<(string Name, byte[] Utf8Json)> EffortFields(string effort, string host, string slug)
     {
         var fields = new List<(string Name, byte[] Utf8Json)>();
@@ -295,13 +295,13 @@ internal static class ChatVendor
         return fields;
     }
 
-    /// <summary>Модель Anthropic через OpenRouter: OpenRouter принимает точки кэша <c>cache_control</c>.</summary>
+    /// <summary>通过 OpenRouter 的 Anthropic 模型：OpenRouter 接受缓存点 <c>cache_control</c>。</summary>
     public static bool IsAnthropicOnOpenRouter(string host, string rawModelLower, string slug) =>
         host.Contains("openrouter.ai", StringComparison.Ordinal) &&
         (rawModelLower.Contains("anthropic/", StringComparison.Ordinal) ||
          slug.StartsWith("claude-", StringComparison.Ordinal));
 
-    /// <summary>Обычный ключ <see cref="JsonObject"/> в байты JSON.</summary>
+    /// <summary>将普通的 <see cref="JsonObject"/> 键转换为 JSON 字节。</summary>
     public static byte[] ObjectBytes(params (string Key, object? Value)[] properties)
     {
         var node = new JsonObject();

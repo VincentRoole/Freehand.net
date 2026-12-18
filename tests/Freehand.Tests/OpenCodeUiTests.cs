@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Статус-бар OpenCode и каталог моделей для переключения на лету.</summary>
+/// <summary>OpenCode 状态栏与模型目录，用于即时切换。</summary>
 public sealed class OpenCodeUiTests : IDisposable
 {
     private readonly string directory = Directory.CreateTempSubdirectory("freehand-ui-").FullName;

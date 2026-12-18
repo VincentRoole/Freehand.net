@@ -7,8 +7,8 @@ using System.Text.Json.Nodes;
 namespace Freehand.Core;
 
 /// <summary>
-/// Журнал сессии: <c>log/journal.jsonl</c> (все события), <c>log/harness.log</c> (строки хода) и <c>log/result.md</c>
-/// (итог последнего завершённого хода) — порт журналирования <c>runtime/agent.py</c>.
+/// 会话日志：<c>log/journal.jsonl</c>（所有事件）、<c>log/harness.log</c>（进度行）以及 <c>log/result.md</c>
+///（最近一次已完成回合的结果）——<c>runtime/agent.py</c> 日志功能的移植。
 /// </summary>
 internal sealed class SessionLog
 {
@@ -32,17 +32,17 @@ internal sealed class SessionLog
         this.logDirectory = Path.GetFullPath(Path.Combine(sessionDirectory, "log"));
         Directory.CreateDirectory(this.logDirectory);
         this.journalPath = Path.Combine(this.logDirectory, "journal.jsonl");
-        // Веб и ACP ведут journal.jsonl сами; маркер не даёт ядру дублировать их записи в той же сессии.
+        // Web 和 ACP 自行维护 journal.jsonl；此标记防止内核在同一会话中重复记录它们的条目。
         this.journalMarkerPath = Path.Combine(
             Path.GetDirectoryName(this.logDirectory) ?? sessionDirectory, ".state", "journal.core");
         this.harnessPath = Path.Combine(this.logDirectory, "harness.log");
         this.resultPath = Path.Combine(this.logDirectory, "result.md");
     }
 
-    /// <summary>Номер текущего хода для поля <c>turn</c> записей журнала.</summary>
+    /// <summary>日志记录中 <c>turn</c> 字段的当前回合编号。</summary>
     public int Turn { get; set; }
 
-    /// <summary>Дописывает событие <paramref name="kind"/> в <c>journal.jsonl</c>.</summary>
+    /// <summary>将事件 <paramref name="kind"/> 追加写入 <c>journal.jsonl</c>。</summary>
     public void Journal(string kind, JsonObject? fields = null)
     {
         lock (this.gate)
@@ -81,7 +81,7 @@ internal sealed class SessionLog
 
             if (File.Exists(this.journalPath) && new FileInfo(this.journalPath).Length > 0)
             {
-                // журнал уже ведёт внешний интерфейс (Web/ACP) — не дублируем записи
+                // 日志已由外部接口（Web/ACP）负责——不重复记录
                 return false;
             }
 
@@ -95,14 +95,14 @@ internal sealed class SessionLog
         }
     }
 
-    /// <summary>Дописывает строку с местным временем в <c>harness.log</c>.</summary>
+    /// <summary>将带本地时间的行追加写入 <c>harness.log</c>。</summary>
     public void Log(string message)
     {
         var line = this.time.GetLocalNow().ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " " + message;
         this.Append(this.harnessPath, line + "\n");
     }
 
-    /// <summary>Пишет итог хода в <c>log/result.md</c>.</summary>
+    /// <summary>将回合结果写入 <c>log/result.md</c>。</summary>
     public void WriteResult(string status, string summary)
     {
         var path = this.resultPath;
@@ -124,7 +124,7 @@ internal sealed class SessionLog
             }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
             {
-                // временный файл — не повод прерывать ход
+                // 临时文件——不是中断回合的理由
             }
         }
     }
@@ -141,16 +141,16 @@ internal sealed class SessionLog
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // журнал — не повод прерывать ход
+                // 日志——不是中断回合的理由
             }
         }
     }
 }
 
-/// <summary>Другая копия Freehand уже выполняет ход в этом каталоге сессии.</summary>
+/// <summary>另一个 Freehand 副本已在此会话目录中执行回合。</summary>
 public sealed class SessionBusyException(string message) : Exception(message);
 
-/// <summary>Межпроцессная блокировка каталога сессии (<c>.state/session.lock</c>, порт <c>fcntl.flock</c>).</summary>
+/// <summary>会话目录的进程间锁（<c>.state/session.lock</c>，基于 <c>fcntl.flock</c>）。</summary>
 internal sealed class SessionLock : IDisposable
 {
     private FileStream? stream;
@@ -160,7 +160,7 @@ internal sealed class SessionLock : IDisposable
         this.stream = stream;
     }
 
-    /// <summary>Берёт неблокирующую блокировку; если сессию уже держит другой процесс — <see cref="SessionBusyException"/>.</summary>
+    /// <summary>获取非阻塞锁；如果会话已被其他进程持有，则抛出 <see cref="SessionBusyException"/>。</summary>
     public static SessionLock Acquire(string sessionDirectory)
     {
         var stateDirectory = Path.Combine(sessionDirectory, ".state");

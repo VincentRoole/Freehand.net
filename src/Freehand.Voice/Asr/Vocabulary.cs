@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Freehand.Voice.Asr;
 
-/// <summary>Словарь токенов GigaAM RNN-T (SentencePiece с маркером пробела <c>▁</c>).</summary>
+/// <summary>GigaAM RNN-T 的词表（带空格标记 <c>▁</c> 的 SentencePiece）。</summary>
 public sealed class Vocabulary
 {
     private const string BlankToken = "<blk>";

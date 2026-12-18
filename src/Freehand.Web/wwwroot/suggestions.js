@@ -1,4 +1,4 @@
-/* Suggestions are not drafts. Only accepting one writes to the editor; nothing here ever sends a message. */
+/* 建议不是草稿。只有采纳一条建议才会写入编辑器；这里绝不发送消息。 */
 (() => {
   const hint = $("next-question"), words = $("next-question-text");
   const placeholder = input.placeholder;
@@ -33,7 +33,7 @@
     if (!job || job.dismissed) return;
     job.dismissed = true;
     clearTimeout(job.timer);
-    // The turn key also covers cancellation arriving before the request on the server.
+    // 轮次键也涵盖了取消操作先于请求到达服务器的情况。
     if (job.requested) api(`/api/sessions/${job.session}/suggestion`, {turn: job.turn, cancel: true}).catch(() => {});
   };
   const sync = () => {

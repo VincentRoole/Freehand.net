@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
-/// <summary>Маршруты POST: сообщения, настройки, вход, MCP, действия сессий и рабочей панели.</summary>
+/// <summary>POST 路由：消息、设置、登录、MCP、会话和工作面板的操作。</summary>
 public sealed partial class WebServer
 {
     private static readonly Regex McpName = new("^[A-Za-z0-9][A-Za-z0-9_.-]*$", RegexOptions.Compiled);

@@ -7,14 +7,14 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Anthropic;
 
-/// <summary>Чтение дополнительных настроек запроса из <see cref="ChatOptions.AdditionalProperties"/>.</summary>
+/// <summary>从 <see cref="ChatOptions.AdditionalProperties"/> 中读取额外的请求设置。</summary>
 internal static class ProviderOptions
 {
-    /// <summary>Значение настройки по имени или <see langword="null"/>.</summary>
+    /// <summary>按名称获取设置值，或返回 <see langword="null"/>。</summary>
     public static object? Get(AdditionalPropertiesDictionary? properties, string key) =>
         properties is not null && properties.TryGetValue(key, out var value) ? value : null;
 
-    /// <summary>Строковое представление значения настройки.</summary>
+    /// <summary>设置值的字符串表示。</summary>
     public static string? AsString(object? value) => value switch
     {
         null => null,
@@ -25,11 +25,11 @@ internal static class ProviderOptions
         _ => Convert.ToString(value, CultureInfo.InvariantCulture),
     };
 
-    /// <summary>Строковая настройка по имени.</summary>
+    /// <summary>按名称获取字符串设置。</summary>
     public static string? GetString(AdditionalPropertiesDictionary? properties, string key) =>
         AsString(Get(properties, key));
 
-    /// <summary>Логическая настройка по имени.</summary>
+    /// <summary>按名称获取布尔设置。</summary>
     public static bool? GetBool(AdditionalPropertiesDictionary? properties, string key)
     {
         var value = Get(properties, key);
@@ -48,7 +48,7 @@ internal static class ProviderOptions
         };
     }
 
-    /// <summary>Целочисленная настройка по имени.</summary>
+    /// <summary>按名称获取整数设置。</summary>
     public static int? GetInt(AdditionalPropertiesDictionary? properties, string key)
     {
         var value = Get(properties, key);
@@ -63,7 +63,7 @@ internal static class ProviderOptions
         };
     }
 
-    /// <summary>Отображение «префикс → значение» из словаря или JSON-объекта.</summary>
+    /// <summary>从字典或 JSON 对象生成「前缀 → 值」的映射。</summary>
     public static IReadOnlyDictionary<string, string>? GetStringMap(AdditionalPropertiesDictionary? properties, string key)
     {
         var value = Get(properties, key);
@@ -117,7 +117,7 @@ internal static class ProviderOptions
         }
     }
 
-    /// <summary>Усилие рассуждения из настроек или <see cref="ReasoningOptions"/>; <see langword="null"/> — не задано.</summary>
+    /// <summary>从设置或 <see cref="ReasoningOptions"/> 中获取推理力度；<see langword="null"/> 表示未设置。</summary>
     public static string? ResolveReasoningEffort(ChatOptions? options)
     {
         var text = options?.AdditionalProperties is { } properties
@@ -139,13 +139,13 @@ internal static class ProviderOptions
         };
     }
 
-    /// <summary>Сообщение — заметка harness (порт <c>append_note</c>).</summary>
+    /// <summary>消息 —— harness 的备注（<c>append_note</c> 的移植）。</summary>
     public static bool IsNote(ChatMessage message) =>
         message.AdditionalProperties is { } properties &&
         properties.TryGetValue("freehand:note", out var value) &&
         value is bool flag && flag;
 
-    /// <summary>Приводит усилие к нижнему регистру; <c>off</c> — синоним <c>none</c>.</summary>
+    /// <summary>将力度转换为小写；<c>off</c> 是 <c>none</c> 的同义词。</summary>
     public static string NormalizeEffort(string effort)
     {
         var value = effort.Trim().ToLowerInvariant();
@@ -153,13 +153,13 @@ internal static class ProviderOptions
     }
 }
 
-/// <summary>Состояние одного HTTP-вызова провайдера: «Retry-After» ответа.</summary>
+/// <summary>单个提供商 HTTP 调用的状态：响应的「Retry-After」。</summary>
 internal sealed class ProviderCallState
 {
-    /// <summary>Задержка из <c>Retry-After</c> ответа, если сервер её прислал.</summary>
+    /// <summary>若服务器发送了响应的 <c>Retry-After</c>，则返回其中的延迟时间。</summary>
     public TimeSpan? RetryAfter { get; private set; }
 
-    /// <summary>Запоминает заголовки ответа до того, как SDK закроет ответ.</summary>
+    /// <summary>在 SDK 关闭响应之前记录响应头。</summary>
     public void Capture(HttpResponseMessage response)
     {
         var retry = response.Headers.RetryAfter;
@@ -181,12 +181,12 @@ internal sealed class ProviderCallState
     }
 }
 
-/// <summary>Текущее состояние вызова для обработчика HTTP (асинхронно-локальное).</summary>
+/// <summary>供 HTTP 处理程序使用的当前调用状态（异步本地）。</summary>
 internal static class ProviderCallContext
 {
     private static readonly AsyncLocal<ProviderCallState?> CurrentState = new();
 
-    /// <summary>Состояние вызова в текущем асинхронном потоке.</summary>
+    /// <summary>当前异步流中的调用状态。</summary>
     public static ProviderCallState? Current
     {
         get => CurrentState.Value;
@@ -194,7 +194,7 @@ internal static class ProviderCallContext
     }
 }
 
-/// <summary>Обработчик HTTP: запоминает «Retry-After» ответа.</summary>
+/// <summary>HTTP 处理程序：记录响应的「Retry-After」。</summary>
 internal sealed class ProviderHttpHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
 {
     /// <inheritdoc/>
@@ -208,10 +208,10 @@ internal sealed class ProviderHttpHandler(HttpMessageHandler inner) : Delegating
     }
 }
 
-/// <summary>Транспорт и имена моделей провайдера Anthropic.</summary>
+/// <summary>Anthropic 提供商的传输方式和模型名称。</summary>
 internal static class ProviderTransport
 {
-    /// <summary>Обработчик с отключённым прокси для локальных адресов (как у оригинала).</summary>
+    /// <summary>对本地地址禁用代理的处理程序（与原实现一致）。</summary>
     public static HttpMessageHandler CreateInnerHandler(Uri? baseUrl)
     {
         var handler = new HttpClientHandler();
@@ -223,14 +223,14 @@ internal static class ProviderTransport
         return handler;
     }
 
-    /// <summary>Имя модели Claude внутри префикса шлюза (<c>my-gw-claude-opus-5-5</c> → <c>claude-opus-5-5</c>).</summary>
+    /// <summary>网关前缀内的 Claude 模型名称（<c>my-gw-claude-opus-5-5</c> → <c>claude-opus-5-5</c>）。</summary>
     public static string ClaudeName(string model)
     {
         var index = model.IndexOf("claude-", StringComparison.Ordinal);
         return index >= 0 ? model[index..] : model;
     }
 
-    /// <summary>Модели, принимающие системные сообщения внутри диалога (оригинал <c>takes_system</c>).</summary>
+    /// <summary>接受在对话内发送系统消息的模型（对应原版 <c>takes_system</c>）。</summary>
     public static bool TakesSystem(string model)
     {
         var name = ClaudeName(model).ToLowerInvariant();
@@ -251,7 +251,7 @@ internal static class ProviderTransport
             name, @"^claude-(?:opus|sonnet|haiku|fable)-(?:[6-9]|\d{2,})");
     }
 
-    /// <summary>Модели без адаптивного мышления (оригинал NO_ADAPTIVE_THINKING).</summary>
+    /// <summary>不支持自适应思考的模型（原文 NO_ADAPTIVE_THINKING）。</summary>
     public static bool IsOldModel(string model)
     {
         var name = ClaudeName(model).ToLowerInvariant();
@@ -264,7 +264,7 @@ internal static class ProviderTransport
                name.StartsWith("claude-3", StringComparison.Ordinal);
     }
 
-    /// <summary>Преобразование имени модели с учётом карты <c>accounts</c> (deployment в оригинале).</summary>
+    /// <summary>根据 <c>accounts</c> 映射转换模型名称（原文为 deployment）。</summary>
     public static string Deployment(string model, IReadOnlyDictionary<string, string>? accounts)
     {
         if (accounts is not null)
@@ -282,7 +282,7 @@ internal static class ProviderTransport
         return model;
     }
 
-    /// <summary>Сетевой статус или 0, если ответа не было.</summary>
+    /// <summary>网络状态；若无响应则为 0。</summary>
     public static HttpStatusCode ToStatus(int status) => status >= 100 && status <= 599
         ? (HttpStatusCode)status
         : (HttpStatusCode)0;

@@ -1,4 +1,4 @@
-/* Neutral surfaces and a consistent reading column keep attention on the conversation. */
+/* 中性的表面颜色和一致的阅读栏宽让注意力集中在对话上。 */
 :root {
   --bg: #ffffff; --side: #f7f7f8; --raised: #ffffff; --ink: #18181b; --soft: #3f3f46; --muted: #71717a;
   --faint: #a1a1aa; --hair: #e4e4e7; --hover: rgba(24, 24, 27, .05); --press: rgba(24, 24, 27, .09);
@@ -42,7 +42,7 @@
 }
 
 * { box-sizing: border-box; }
-/* a field in use: the darker border focus needs to be seen (3:1 against an unfocused one), and a soft halo */
+/* 正在使用的字段：需要看清较深的边框聚焦效果（与未聚焦状态对比达到 3:1），以及柔和的光晕 */
 :root { --ring: 0 0 0 3px color-mix(in srgb, var(--faint) 24%, transparent);
   --chevron: url("data:image/svg+xml,\
 %3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' \
@@ -84,7 +84,7 @@ kbd { font: 11px/1 var(--mono); color: var(--faint); }
 svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round;
         stroke-linejoin: round; flex: none; }
 
-/* ---- controls ---- */
+/* ---- 控件 ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px;
        border-radius: 8px; border: 1px solid var(--hair); background: var(--raised); font-size: 13px;
        font-weight: 500; line-height: 1.4; white-space: nowrap; transition: background .12s, border-color .12s; }
@@ -114,23 +114,23 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #send.empty, #send.empty:hover { opacity: .28; cursor: default; }
 .grow { flex: 1; }
 
-/* ---- layout ---- */
+/* ---- 布局 ---- */
 #app { display: grid; grid-template-columns: 264px minmax(0, 1fr); height: 100%; }
 #app.drawer { grid-template-columns: 264px minmax(0, 1fr) minmax(380px, 42%); }
 #side { background: var(--side); border-right: 1px solid var(--hair); padding: 16px 12px 12px; display: flex;
         flex-direction: column; gap: 8px; min-height: 0; }
 .drag { display: none; }
-/* in the desktop app on macOS there is no title bar: the window's buttons sit over the sidebar, and the top edges
-   of the page are what the window is dragged by */
+/* 在 macOS 的桌面应用中没有标题栏：窗口按钮位于侧边栏上方，页面的顶部边缘
+   是拖动窗口的位置 */
 .desktop.mac #side { padding-top: 46px; }
 .desktop.mac .drag { display: block; position: absolute; top: 0; left: 0; width: 264px; height: 40px;
                      -webkit-app-region: drag; }
 .desktop.mac #head, .desktop.mac #drawer > header { -webkit-app-region: drag; }
 .desktop.mac #head button, .desktop.mac #head h1, .desktop.mac #drawer > header button {
   -webkit-app-region: no-drag; }
-/* what opens over the page is clicked, not dragged by. The window's drag regions are worked out from the page
-   under a dialog or a menu, and win over it: Settings' close button, over the header in a window 800 points tall,
-   moved the window instead of closing. While one is open, the edges are not drag regions at all. */
+/* 覆盖在页面上的内容是用于点击的，而不是拖动的。窗口的拖动区域是根据对话框或菜单下方的页面
+   计算的，并且会优先于页面：设置窗口的关闭按钮，位于高 800 点的窗口的页眉上方，
+   结果是移动了窗口而不是关闭。当有覆盖层打开时，这些边缘完全不是拖动区域。 */
 .desktop.mac dialog, .desktop.mac .pop, .desktop.mac #toasts, .desktop.mac #scrim { -webkit-app-region: no-drag; }
 .desktop.mac:has(dialog[open]) :is(#head, #drawer > header, .drag),
 .desktop.mac:has(body > .pop) :is(#head, #drawer > header, .drag) { -webkit-app-region: no-drag; }
@@ -153,12 +153,12 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
   text-align: center; background: var(--press); color: var(--ink); font-variant-numeric: tabular-nums; }
 .nav-action .badge[hidden] { display: none; }
 .nav-action.quiet-nav:not([aria-current]) { color: var(--muted); }
-/* Activity's count: the bare number, no pill, so it reads first and the colours stay a hint beside it */
+/* 活动计数：仅显示裸数字，不加药丸形背景，使其先被读到，颜色只作为旁边的提示 */
 #inbox .badge { min-width: 18px; height: 18px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-weight: 500;
   line-height: 18px; background: none; }
-/* Activity while something works: the trace in the logo's colours, flowing along it, and a dot in the same colours
-   before the count, breathing as a recording light does; with only finished conversations waiting to be read, the
-   dot is green and still, as their dots in the sidebar */
+/* 有任务运行时的活动：以 logo 的颜色描摹轨迹，沿其流动，并在计数前放置一个同色的圆点，
+   像录音指示灯一样呼吸闪烁；当只有已完成的会话等待阅读时，
+   圆点为绿色且静止，与侧边栏中的圆点一致 */
 #inbox.live .i path { stroke: url(#activity-flow); stroke-width: 1.9; }
 #inbox:is(.live, .unread) .badge { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 0; }
 #inbox:is(.live, .unread) .badge::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%;
@@ -166,8 +166,8 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #inbox.live .badge::before { background: linear-gradient(135deg, #ff8a2a, #ff4d8d, #7a4dff, #3a78ff);
   animation: activity-breathe 1.6s ease-in-out infinite; }
 @keyframes activity-breathe { 50% { transform: scale(.7); opacity: .55; } }
-/* The sections give no box of their own, so each heading sticks within the whole list: stacked at the top or the
-   bottom, by --above and --below, while its list is out of sight. */
+/* 各分区本身不带边框，因此每个标题在整个列表内保持吸顶或吸底状态：
+   通过 --above 和 --below 控制，在其列表不可见时生效。 */
 #sessions > section { display: contents; }
 #sessions > section[hidden] { display: none; }
 .side-head { position: sticky; z-index: 2; top: calc(var(--above, 0) * 30px); bottom: calc(var(--below, 0) * 30px);
@@ -189,7 +189,7 @@ section.folded > :not(.side-head, .side-mark) { display: none; }
 .side-tools { display: flex; align-items: center; flex: none; gap: 0; }
 .side-head .icon, .proj-head .icon { width: 24px; height: 24px; }
 #sessions { flex: 1; overflow-y: auto; margin: -4px -4px 0; padding: 0 4px; min-height: 0; }
-/* the room under the list, as an element: a padding would hold the headings stuck at the bottom off its edge */
+/* 列表下方的空间，作为一个元素：若用 padding，吸底的标题会被推离边缘 */
 #sessions::after { content: ""; display: block; height: 8px; }
 .proj { margin-bottom: 6px; }
 .proj-head { position: relative; display: flex; align-items: center; gap: 5px; padding: 5px 8px 5px 5px;
@@ -207,8 +207,8 @@ section.folded > :not(.side-head, .side-mark) { display: none; }
 .proj .all:hover:not(:disabled), #conversation-list .all:hover:not(:disabled) { color: var(--ink); }
 #sessions .row { position: relative; display: flex; align-items: baseline; gap: 8px; padding: 5px 8px 5px 24px;
                  border-radius: 8px; cursor: pointer; }
-/* a conversation's row keeps room on its left for its dot (working, finished), as a project's rows do: the dot
-   sat on the first letters of the title */
+/* 会话的行像项目的行一样，在左侧为其圆点（运行中、已完成）留出空间：
+   否则圆点会压在标题的首字母上 */
 #session-search > .row:not(.project), #conversation-list .row { padding-left: 24px; }
 #conversation-list .none, #conversation-list .all { padding-left: 24px; }
 #project-list > .none { padding-left: 10px; }
@@ -221,7 +221,7 @@ section.folded > :not(.side-head, .side-mark) { display: none; }
                        color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 #sessions .row .x { position: absolute; right: 3px; top: 3px; width: 24px; height: 24px; display: none; }
 #sessions .row:hover .x, #sessions .row:focus-within .x, #sessions .row .x.open { display: inline-flex; }
-@media (hover: none) {                                 /* a phone: the menu of a session not open is in reach */
+@media (hover: none) {                                 /* 手机端：未打开会话的菜单仍可触达 */
   #sessions .row .x { display: inline-flex; position: static; flex: none; }
   #sessions .row .meta { display: none; }
 }
@@ -286,7 +286,7 @@ main { position: relative; display: flex; flex-direction: column; min-width: 0; 
 #latest { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + 10px);
           box-shadow: var(--shadow); z-index: 2; }
 
-/* ---- find in the conversation (the desktop app's ⌘F: Electron has none of its own) ---- */
+/* ---- 在会话中查找（桌面应用的 ⌘F：Electron 本身没有此功能） ---- */
 #findbar { position: absolute; top: 52px; right: 16px; z-index: 5; display: flex; align-items: center; gap: 4px;
            padding: 4px 6px; background: var(--raised); border: 1px solid var(--hair);
            border-radius: 10px; box-shadow: var(--shadow); max-width: calc(100% - 32px); }
@@ -298,7 +298,7 @@ main { position: relative; display: flex; flex-direction: column; min-width: 0; 
 ::highlight(find) { background: color-mix(in srgb, var(--amber) 35%, transparent); color: inherit; }
 ::highlight(find-here) { background: var(--amber); color: #000; }
 
-/* ---- welcome ---- */
+/* ---- 欢迎 ---- */
 .welcome { padding: 24px 0 0; text-align: center; color: var(--muted); }
 .welcome-title { margin: 0 0 12px; font-size: clamp(24px, 2.4vw, 32px); line-height: 1.25;
   font-weight: 550; letter-spacing: -.7px; color: var(--ink); }
@@ -311,7 +311,7 @@ main { position: relative; display: flex; flex-direction: column; min-width: 0; 
 .welcome .where .i:last-child { width: 13px; height: 13px; transform: rotate(90deg); color: var(--faint); }
 main:has(#log > .welcome) #log { flex: 0 1 auto; margin-top: auto; padding-bottom: 24px; }
 main:has(#log > .welcome) #dock { margin-bottom: auto; }
-/* a new person's first page: the services in two columns, each with its brand, a line above and one below */
+/* 新用户的首页：服务分两列展示，每项带品牌标识，上下一行各一 */
 .setup { margin: 28px auto 0; max-width: 520px; text-align: left; color: var(--ink); }
 .setup .setup-lede { margin: 0 0 14px; text-align: center; font-size: 14px; color: var(--soft); }
 .setup .setup-note { margin: 14px 0 0; text-align: center; font-size: 12px; color: var(--faint); }
@@ -330,7 +330,7 @@ main:has(#log > .welcome) #dock { margin-bottom: auto; }
 .setup .svc-mark .i { width: 20px; height: 20px; color: var(--muted); }
 @media (max-width: 560px) { .setup-tiles { grid-template-columns: minmax(0, 1fr); } }
 
-/* ---- the conversation ---- */
+/* ---- 会话 ---- */
 .you { position: relative; margin-top: 28px; margin-bottom: 30px; padding: 10px 14px; background: var(--side);
        border: 1px solid var(--hair); border-radius: 12px; font-size: 14.5px; white-space: pre-wrap;
        overflow-wrap: anywhere; }
@@ -378,7 +378,7 @@ main:has(#log > .welcome) #dock { margin-bottom: auto; }
             margin-right: 8px; vertical-align: -1px; }
 .say .box.on { background: var(--ink); border-color: var(--ink); }
 .say blockquote { margin: 10px 0; padding-left: 14px; border-left: 2px solid var(--hair); color: var(--muted); }
-/* code in a sentence: a tint behind it, no box around it, so a reply full of names stays calm to read */
+/* 句中的代码：仅在背后加一层淡色底，不加边框，使充满名称的回复读起来依然平静 */
 .say :not(pre) > code, .step code { font: .88em/1.5 var(--mono); border-radius: 5px; padding: 1.5px 5px;
                                     background: color-mix(in srgb, var(--ink) 6.5%, transparent); }
 .file-link { display: inline; border-radius: 5px; }
@@ -396,7 +396,7 @@ main:has(#log > .welcome) #dock { margin-bottom: auto; }
 .say th { font-weight: 600; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .say hr { border: 0; border-top: 1px solid var(--hair); margin: 18px 0; }
 .say.finish { border-left: 2px solid var(--ok); padding-left: 14px; }
-/* what the model thought: read like what it says, a shade quieter */
+/* 模型的思考：像正文一样阅读，只是色调更柔和 */
 .say .copy-all { float: right; opacity: 0; font-size: 12px; color: var(--faint); margin-left: 8px; padding: 0 4px; }
 .say .copy-all:hover { color: var(--ink); }
 .say:hover .copy-all, .say .copy-all:focus-visible { opacity: 1; }
@@ -413,17 +413,17 @@ main:has(#log > .welcome) #dock { margin-bottom: auto; }
             font-size: 11.5px; color: var(--faint); min-height: 20px; }
 .code-bar button { font: inherit; color: inherit; opacity: 0; }
 .code:hover .code-bar button, .code-bar button:focus-visible { opacity: 1; }
-/* no pointer to hover with (a phone, a tablet): the copy buttons stay in sight */
+/* 没有可悬停的指针（手机、平板）：复制按钮保持可见 */
 @media (hover: none) { .code-bar button, .say .copy-all, .you .acts { opacity: 1; } }
 .code-bar button:hover { color: var(--ink); }
 .code pre { margin: 0; padding: 4px 14px 12px; overflow-x: auto; font: 12.5px/1.6 var(--mono); }
-/* Token roles share one palette in replies, previews and diffs; both themes keep prose and comments readable. */
+/* Token 角色在回复、预览和 diff 中共用一套配色；两种主题下正文与注释均保持可读。 */
 .t-c { color: var(--muted); font-style: italic; }
 .t-s { color: var(--syntax-string); } .t-n { color: var(--syntax-number); }
 .t-k { color: var(--syntax-keyword); } .t-f { color: var(--syntax-function); }
 .t-t, .t-a { color: var(--syntax-type); } .t-p { color: var(--muted); }
 
-/* The browser lays out MathML; overflow stays inside the formula on narrow screens. */
+/* 由浏览器排版 MathML；窄屏时溢出部分保持在公式内部。 */
 .math { font-size: 1.06em; white-space: nowrap; }
 .math math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", math; }
 .math.display { display: block; text-align: center; margin: 16px 0; font-size: 1.15em; white-space: normal;
@@ -433,7 +433,7 @@ main:has(#log > .welcome) #dock { margin-bottom: auto; }
 .math mtd { padding: .2em .4em; }
 .math .m-aligned > mtr > mtd { padding: .2em .15em; }
 .math .m-left { text-align: left; }
-/* Chromium lays a cell's math out as a block, which only the -webkit- value moves; the first line is for the rest */
+/* Chromium 将单元格中的数学公式按块排版，只有 -webkit- 值能改变这一点；第一行供其余浏览器使用 */
 .math .m-right { text-align: right; text-align: -webkit-right; }
 .math .m-center { text-align: center; }
 .math .m-rule-l { border-left: 1px solid currentColor; } .math .m-rule-r { border-right: 1px solid currentColor; }
@@ -448,7 +448,7 @@ main:has(#log > .welcome) #dock { margin-bottom: auto; }
 code.math.m-src { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: .88em; }
 code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; border-radius: 8px; }
 
-/* a turn that is over: what led to its answer, behind one line */
+/* 已结束的一轮对话：其答案的来龙去脉，收在一行之内 */
 .turn { margin-top: 12px; margin-bottom: 4px; }
 .turn > summary { list-style: none; cursor: pointer; font-size: 13px; color: var(--muted); padding: 2px 0;
                   display: flex; gap: 8px; align-items: center; width: max-content; max-width: 100%; }
@@ -458,7 +458,7 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .turn > summary:hover { color: var(--ink); }
 .turn > summary .n { color: var(--faint); font-variant-numeric: tabular-nums; }
 .turn > summary .n::before { content: "· "; }
-/* while it works: how long, right after the count */
+/* 运行中：耗时显示在计数之后 */
 .turn > summary .took { color: var(--faint); font-variant-numeric: tabular-nums; }
 .turn > summary .took::before { content: "· "; }
 .turn > summary .retry { color: var(--amber); }
@@ -474,10 +474,10 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .turn[open] { border-bottom: 1px solid var(--hair); padding-bottom: 10px; margin-bottom: 16px; }
 .turn > .body { max-height: min(320px, 50vh); overflow: auto; overscroll-behavior: contain;
                 scrollbar-width: thin; padding-right: 10px; }
-/* Work opens directly onto readable steps, not another command-count disclosure. */
+/* 工作内容直接呈现为可读的步骤，而不是又一个折叠的命令计数。 */
 .work.cmds > summary { display: none; }
 
-/* Commands hang on one thread whose dots line up with the text above them. */
+/* 命令挂在一个线程上，其圆点与上方的文本对齐。 */
 .work { position: relative; margin-top: 10px; margin-bottom: 10px; }
 .work > summary { list-style: none; cursor: pointer; font-size: 13px; color: var(--muted); padding: 2px 0;
                   display: flex; gap: 6px; align-items: center; width: max-content; max-width: 100%; }
@@ -489,11 +489,11 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .work.live:not(.cmds) > summary, .work.plain > summary { display: none; }
 .step { position: relative; margin: 2px 0; }
 .work > .step { padding-left: 18px; }
-/* whole pixels on both, so that the thread (3px in, 1px wide) runs through the dot's (7px) centre */
+/* 两者都取整数像素，使线程（缩进 3px，宽 1px）恰好穿过圆点（7px）的中心 */
 .step::before { content: ""; position: absolute; left: 0; top: 10px; width: 7px; height: 7px; border-radius: 50%;
                 background: var(--bg); border: 1.5px solid var(--faint); }
-/* the thread runs from one dot's lower edge to the next one's upper edge (2px of margin, then 10px), never through
-   a dot: a running one pulses and would show it */
+/* 线程从一个圆点的下边缘延伸到下一个圆点的上边缘（2px 的外边距，然后 10px），绝不穿过
+   圆点本身：运行中的圆点会脉动，否则会显露出来 */
 .work.cmds > .step:not(:last-child)::after { content: ""; position: absolute; left: 3px; width: 1px; top: 17px;
                                              bottom: -12px; background: var(--hair); }
 .step.failed::before { border-color: var(--red); background: var(--red); }
@@ -521,8 +521,8 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .step.shell::before { border-color: var(--ink); }
 .step .shared { font-size: 12px; color: var(--faint); }
 
-/* where the model edited its own context: a rule across the conversation, with the logo's colours at its ends.
-   What is above it, the model no longer has in full */
+/* 模型编辑自身上下文的位置：一条横贯对话的线段，两端带有 logo 的颜色。
+   线之上的内容，模型已不再完整拥有 */
 .ctx { display: flex; align-items: center; gap: 12px; margin-top: 16px; margin-bottom: 16px; font-size: 12px;
        color: var(--muted); }
 .ctx::before, .ctx::after { content: ""; flex: 1; min-width: 20px; height: 1px; opacity: .55; }
@@ -544,7 +544,7 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
                  text-decoration: underline; text-underline-offset: 2px; }
 .working { display: flex; align-items: baseline; gap: 8px; margin-top: 14px; font-size: 13px; color: var(--faint);
            font-variant-numeric: tabular-nums; }
-/* what is under way: a light passes over the words, then rests */
+/* 正在进行的工作：一道光扫过文字，然后停驻 */
 .shimmer { color: var(--muted); background: linear-gradient(100deg, var(--muted) 38%, var(--ink) 50%,
                                                              var(--muted) 62%) 0 0 / 200% 100%;
            -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
@@ -552,7 +552,7 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 @keyframes sweep { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @keyframes pulse { 50% { opacity: .35; } }
 
-/* ---- the composer ---- */
+/* ---- 输入区 ---- */
 #dock { position: relative; padding: 0 32px 18px; background: var(--bg); }
 #dock > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 #dock::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 22px; max-width: none;
@@ -564,8 +564,8 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
   box-shadow: 0 3px 14px rgba(0, 0, 0, .035); border: 1px solid var(--hair); container-type: inline-size;
   transition: border-color .15s; }
 #composer:focus-within { border-color: var(--faint); }
-/* files held over the window: the input is ringed in the logo's colours turning round it, as Activity's count is
-   while something works, and lit softly from behind, warm on the left and cool on the right as the context bar */
+/* 文件悬停在窗口上方：输入框被环绕旋转的 logo 色圆环包围，如同 Activity 的计数
+   在有任务运行时那样，并从背后透出柔和的光，左侧偏暖、右侧偏冷，与上下文进度条一致 */
 @property --drop-turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 #composer.drop, #composer.drop:focus-within { border-color: transparent;
   box-shadow: -18px 6px 36px -14px rgba(255, 106, 74, .45), 18px 6px 36px -14px rgba(58, 120, 255, .45),
@@ -617,13 +617,13 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 #thumbs .image-preview { display: block; width: 100%; height: 100%; padding: 4px; border: 1px solid var(--hair);
                         border-radius: 10px; background: var(--side); cursor: zoom-in; }
 #thumbs .image-preview:hover { border-color: var(--faint); }
-/* Keep the whole thumbnail visible without letting long filenames dictate the tile's size. */
+/* 保持整个缩略图可见，同时不让过长的文件名决定磁贴的大小。 */
 #thumbs .image-preview img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
 #thumbs .image-remove { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 6px;
                        background: var(--raised); border: 1px solid var(--hair); color: var(--muted); }
 #thumbs .image-remove:hover { color: var(--ink); border-color: var(--faint); }
 #thumbs .image-remove .i { width: 12px; height: 12px; }
-/* a text file that goes with the message */
+/* 随消息附带的文本文件 */
 #thumbs .file { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px;
                 border: 1px solid var(--hair); border-radius: 8px; background: var(--side); font-size: 12.5px;
                 color: var(--soft); max-width: 260px; align-self: flex-end; }
@@ -645,7 +645,7 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
                      white-space: nowrap; }
 .pop { position: fixed; z-index: 20; min-width: 200px; background: var(--raised); border: 1px solid var(--hair);
        border-radius: 10px; box-shadow: var(--shadow); padding: 5px; }
-/* Menus take focus for arrow navigation; only the actionable item needs a focus indicator. */
+/* 菜单获取焦点以便用方向键导航；只有可操作的项才需要焦点指示器。 */
 .pop:focus { outline: none; }
 .pop:not(.models) { max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto;
   overscroll-behavior: contain; }
@@ -656,7 +656,7 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .pop button.danger { color: var(--red); }
 .pop hr { border: 0; border-top: 1px solid var(--hair); margin: 4px 6px; }
 .pop .sub { font-size: 11.5px; color: var(--faint); padding: 4px 10px 2px; }
-/* Keep branch search and actions in reach while the full local branch list scrolls. */
+/* 在完整的本地分支列表滚动时，保持分支搜索和操作按钮始终在触手可及之处。 */
 .pop.branches-menu { width: min(380px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 4px;
                      overflow: hidden; }
 .pop.branches-menu > :not(.branch-list) { flex: none; }
@@ -666,7 +666,7 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
                                 background: var(--bg); }
 .pop.branches-menu .branch-list { min-height: 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 .pop.branches-menu .empty { color: var(--muted); font-size: 13px; padding: 10px; margin: 0; }
-/* the model chip's panel: a search, the models, the effort */
+/* 模型芯片的面板：一个搜索框、模型列表、推理力度 */
 .pop.models { width: min(412px, calc(100vw - 16px)); padding: 6px; display: flex; flex-direction: column; gap: 4px; }
 .pop.models input { width: 100%; padding: 7px 10px; border: 1px solid var(--hair); border-radius: 7px;
                     background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; outline: none; }
@@ -696,7 +696,7 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .pop.models .seg button:hover { background: none; color: var(--ink); }
 .pop.models .seg button.on { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
 
-/* ---- the drawer: diffs, the model's context ---- */
+/* ---- 抽屉：差异对比、模型上下文 ---- */
 #drawer { border-left: 1px solid var(--hair); background: var(--bg); display: flex; flex-direction: column;
           min-width: 0; min-height: 0; }
 #drawer > header { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 18px; min-height: 48px;
@@ -737,7 +737,7 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .items .prev { color: var(--soft); font: 12px/1.5 var(--mono); max-width: 0; width: 100%; overflow: hidden;
                text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- dialogs ---- */
+/* ---- 对话框 ---- */
 dialog { background: var(--raised); color: var(--ink); border: 1px solid var(--hair); border-radius: 14px;
          padding: 20px 22px; width: min(480px, calc(100vw - 32px)); max-height: 84vh; box-shadow: var(--shadow); }
 dialog:focus { outline: none; }
@@ -747,7 +747,7 @@ dialog h2 { font-size: 15.5px; font-weight: 600; margin: 0 0 4px; }
 dialog p { margin: 6px 0; color: var(--muted); overflow-wrap: anywhere; white-space: pre-line; font-size: 13px; }
 dialog .choices, .list { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; max-height: 50vh;
                          overflow-y: auto; }
-/* the cards' borders stay clear of the list's clipping edge, which cut the last one at fractional positions */
+/* 卡片的边框要避开列表的裁剪边缘，否则最后一张卡片会在小数位置被切掉 */
 dialog .choices { padding: 1px; margin-left: -1px; margin-right: -1px; }
 .trust-folder { display: flex; align-items: center; gap: 8px; margin: 12px 0 8px; padding: 8px 11px;
   border: 1px solid var(--hair); border-radius: 9px; background: var(--side); color: var(--soft);
@@ -817,7 +817,7 @@ dialog.rewind-dialog { width: min(580px, calc(100vw - 32px)); padding: 22px 24px
           background: transparent; color: var(--ink); overflow: visible; z-index: 50; pointer-events: none; }
 #toasts[popover]:not(:popover-open) { display: none; }
 #toasts::backdrop { background: transparent; pointer-events: none; }
-/* a notice at the foot: a dark, quiet capsule over either theme, the way system HUDs read */
+/* 底部的一条通知：在两种主题上都呈现为深色、安静的胶囊，如同系统 HUD 的观感 */
 :root { --toast-bg: rgba(24, 24, 27, .92); --toast-ring: rgba(255, 255, 255, .06);
         --toast-shadow: 0 1px 2px rgba(0, 0, 0, .1), 0 12px 32px rgba(24, 24, 27, .22); }
 @media (prefers-color-scheme: dark) {
@@ -835,17 +835,17 @@ dialog.rewind-dialog { width: min(580px, calc(100vw - 32px)); padding: 22px 24px
               border-radius: 50%; background: #30a46c; color: #fff; }
 .toast-mark svg.i { width: 11px; height: 11px; stroke-width: 3.2; }
 
-/* the sidebar hidden by the person (⌘B): the header's button brings it back */
+/* 被用户隐藏的侧边栏（⌘B）：可通过顶栏的按钮重新打开 */
 #app.noside { grid-template-columns: minmax(0, 1fr); }
 #app.noside.drawer { grid-template-columns: minmax(0, 1fr) minmax(380px, 42%); }
 #app.noside #side { display: none; }
 #app.noside #menu { display: inline-flex; }
-.desktop.mac #app.noside #head { padding-left: 84px; }   /* clear of the window's buttons */
+.desktop.mac #app.noside #head { padding-left: 84px; }   /* 避开窗口按钮的位置 */
 #scrim { display: none; position: fixed; inset: 0; z-index: 11; background: rgba(10, 10, 14, .4); }
-/* the sidebar over the page, on a phone and beside the drawer below */
+/* 覆盖在页面之上的侧边栏，用于手机以及下方抽屉旁的场景 */
 @media (max-width: 1320px) and (min-width: 761px) {
-  /* too narrow for three columns: while the drawer is open it takes the sidebar's place, so the conversation and
-     the input keep the rest; the sidebar opens over the page from the header */
+  /* 空间过窄无法容纳三栏：抽屉打开时占据侧边栏的位置，对话和
+     输入框保留其余空间；侧边栏从顶栏打开并覆盖在页面之上 */
   #app.drawer, #app.noside.drawer { grid-template-columns: minmax(0, 1fr) minmax(340px, 48%); }
   #app.drawer #side { display: flex; position: fixed; inset: 0 auto 0 0; width: 280px; z-index: 15;
                       transform: translateX(-100%); transition: transform .2s; }
@@ -863,32 +863,32 @@ dialog.rewind-dialog { width: min(580px, calc(100vw - 32px)); padding: 22px 24px
   #drawer { position: fixed; inset: 0 0 0 auto; width: min(640px, 100vw); z-index: 12; box-shadow: var(--shadow); }
   #menu { display: inline-flex; }
   #head, #log, #dock { padding-left: 14px; padding-right: 14px; }
-  .desktop.mac #head { padding-left: 84px; }          /* clear of the window's buttons */
+  .desktop.mac #head { padding-left: 84px; }          /* 清除窗口的按钮 */
   #hint span:last-child { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
-/* the sidebar's dots: working, in the logo's colours flowing; finished while you were elsewhere, green */
-/* in the row's left margin, centred on the title, so the title does not move when it comes and goes */
+/* 侧边栏的点：工作中，以 logo 的颜色流动；完成时如果你在别处则显示为绿色 */
+/* 位于行的左边距，与标题居中对齐，这样当它出现和消失时标题不会移动 */
 #sessions .row .dot { position: absolute; left: 8px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px;
                       border-radius: 50%; }
 #sessions > .row .dot { position: static; flex: none; align-self: center; margin-top: 0; }
-/* several of the logo's colours at once, flowing through the dot */
+/* 同时呈现 logo 的多种颜色，流经这个点 */
 #sessions .dot.working { background: linear-gradient(135deg, #ffc42e, #ff8a2a, #ff4a4a, #ff4d8d, #d43dd0, #7a4dff,
                                                      #3a78ff, #22c3f3);
                          background-size: 200% 200%; animation: flow 2.6s ease-in-out infinite alternate; }
 #sessions .dot.unread { background: var(--ok); }
-/* something left in its input: a pen where the dot would be */
+/* 其输入框中有内容残留：在点的位置显示一支笔 */
 #sessions .row > .i.draft { position: absolute; left: 6px; top: 50%; width: 12px; height: 12px; margin-top: -6px;
                             color: var(--muted); }
 #sessions > .row > .i.draft { position: static; flex: none; align-self: center; margin-top: 0; }
-/* beside the heading when its rows are out of sight */
+/* 当其行不可见时显示在标题旁边 */
 .side-head .dot, .proj-head .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 -1px; }
 @keyframes flow { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
 .turn.live > summary .shimmer { font-size: inherit; }
 .you .pics img { cursor: zoom-in; }
-/* Image previews must not inherit the ordinary dialog's fixed reading width. */
+/* 图片预览不得继承普通对话框的固定阅读宽度。 */
 dialog.picture { width: calc(100vw - 32px); height: calc(100dvh - 32px); max-width: none; max-height: none;
                  padding: 0; overflow: hidden; background: none; border: 0; border-radius: 0; box-shadow: none;
                  color: #fff; cursor: zoom-out; }
@@ -915,11 +915,11 @@ dialog.picture::backdrop { background: rgba(10, 10, 14, .78); }
                  min-height: 0; overflow: hidden; touch-action: none; user-select: none; overscroll-behavior: contain; }
 .picture-stage img { display: block; flex: none; max-width: 100%; max-height: 100%;
                      object-fit: contain; border-radius: 8px; cursor: default; }
-/* Stepping lies over the stage rather than in it, where a press would start a pan and capture the pointer. */
+/* 步进控件覆盖在舞台之上而非舞台之内，否则按下会触发平移并捕获指针。 */
 .picture-control.picture-step { grid-area: 2 / 1; z-index: 1; align-self: center; width: 40px; height: 40px;
                                 padding: 0; border-radius: 50%; background: rgba(10, 10, 14, .6); }
 .picture-control.picture-step:hover:not(:disabled) { background: rgba(10, 10, 14, .85); }
-/* At either end the arrow goes rather than dimming: a faded disc would only veil the picture under it. */
+/* 在两端箭头直接移动而不是变暗：淡化的圆盘只会遮住下方的图片。 */
 .picture-control.picture-step:disabled { visibility: hidden; }
 .picture-previous { justify-self: start; }
 .picture-next { justify-self: end; }
@@ -931,16 +931,16 @@ dialog.picture::backdrop { background: rgba(10, 10, 14, .78); }
   .picture-close { grid-row: 1; grid-column: 4; }
 }
 dialog.picture .picture-error { color: inherit; }
-/* an image the model shows in a reply: within the column, whole on a click */
+/* 模型在回复中展示的图片：位于栏内，点击后完整显示 */
 .say img.md-img { display: block; max-width: min(400px, 100%); max-height: 200px; object-fit: contain; margin: 10px 0;
                   border-radius: 8px; border: 1px solid var(--hair); cursor: zoom-in; }
 
-/* Conversation navigation shares the log's height, never the composer's or the page's scroll position. */
+/* 会话导航共享日志的高度，绝不共享输入区或页面的滚动位置。 */
 #log { padding-left: 38px; }
 .timeline { position: absolute; left: 2px; width: 30px; z-index: 4; display: flex; align-items: center; }
 .timeline-marks { position: relative; max-height: 100%; width: 100%; overflow-y: auto;
                   overscroll-behavior: contain; scrollbar-width: none; padding: 3px 0; }
-/* dots for single turns and short bars for folded runs, on a pitch timeline.js counts with (DOT, BAR) */
+/* 单轮对话用圆点，折叠的连续轮次用短横条，画在 timeline.js 使用的刻度时间线上（DOT、BAR） */
 .timeline-mark { display: flex; align-items: center; justify-content: center; width: 30px; height: 10px;
                  border-radius: 4px; }
 .timeline-mark::before { content: ""; width: 5px; height: 5px; border-radius: 3px;
@@ -966,20 +966,20 @@ dialog.picture .picture-error { color: inherit; }
 .timeline-excerpt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .timeline-mark::before { transition: none; } }
 
-/* Shared interaction sizes and the independent link colour keep brand accents out of document text. */
+/* 共享的交互尺寸和独立的链接颜色使品牌强调色不进入文档正文。 */
 :root { --link: #007387; --sidebar-width: 264px; --drawer-width: 42%; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --link: #0096af; } }
 :root[data-theme="dark"] { --link: #0096af; }
 a, .file-open { color: var(--link); }
 .file-open { text-decoration-color: transparent; }
-/* inline file links show a coloured type icon followed by a medium-weight name */
+/* 行内文件链接显示一个彩色的类型图标，后跟中等字重的名称 */
 .file-open { font-weight: 500; }
 .file-open:hover { text-decoration-color: currentColor; }
 .file-open .file-type { width: 1em; height: 1em; vertical-align: -.125em; margin-right: .2em; }
 .web-lead { white-space: nowrap; }
 .web-icon { display: inline-block; width: 14px; height: 14px; vertical-align: -.125em; margin: 0 .25em 0 .1em;
   border-radius: 3px; }
-/* the globe and a code host's mark are drawn in the link's own colour */
+/* 地球图标和代码托管平台的标志以链接自身的颜色绘制 */
 .file-link { position: relative; }
 .file-more { position: absolute; right: 0; top: 0; transform: translateY(-100%); z-index: 1;
   opacity: 0; pointer-events: none; transition: opacity .12s; background: var(--raised); box-shadow: var(--shadow); }
@@ -1035,12 +1035,12 @@ a, .file-open { color: var(--link); }
 #drawer-body { overscroll-behavior: contain; }
 #drawer-tools { gap: 5px; }
 #drawer-tools .btn { padding: 5px 8px; }
-/* how the diff is shown: switches that look pressed when on, not more buttons beside "Undo these" */
+/* 差异的展示方式：开启时看起来像被按下的开关，而不是在"撤销这些"旁边再加按钮 */
 #drawer-tools .btn.toggle { border-color: transparent; background: none; color: var(--muted); font-weight: 400; }
 #drawer-tools .btn.toggle:hover { background: var(--hover); color: var(--ink); }
 #drawer-tools .btn.toggle[aria-pressed="true"] { background: var(--press); color: var(--ink); }
 #drawer-tools .tools-rule { width: 1px; height: 16px; margin: 0 4px; background: var(--hair); }
-/* what can be done to one file sits at its foot, quietly, rather than as two more boxes */
+/* 对单个文件可执行的操作静置于其底部，而不是再添两个框 */
 .d-tools { display: flex; justify-content: flex-end; gap: 2px; padding: 4px 6px; border-top: 1px solid var(--hair);
   background: var(--side); }
 .d-tools:empty { display: none; }
@@ -1091,7 +1091,7 @@ a, .file-open { color: var(--link); }
 .resize-drawer { left: -3px; }
 .resize-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px;
   background: var(--faint); opacity: 0; transition: opacity .15s; }
-/* A thin line over the hairline is enough to show the edge can move; the delay keeps a passing pointer quiet. */
+/* 在细线之上再叠一条更细的线就足以显示边缘可以移动；延迟可让路过的指针保持安静。 */
 .resize-handle:hover::after { opacity: 1; transition-delay: .25s; }
 .resize-handle:focus-visible::after, body.resizing .resize-handle::after { opacity: 1; transition-delay: 0s; }
 .resize-handle:focus-visible { outline: none; }
@@ -1120,7 +1120,7 @@ body.resizing { cursor: col-resize; user-select: none; }
   .act, .code-bar button, .file-more { min-height: 32px; min-width: 32px; }
 }
 
-/* the opening animation (splash.js): the page's background, light or dark, until the logo flies to the sidebar */
+/* 开场动画（splash.js）：页面背景，亮色或暗色，直到 logo 飞向侧边栏 */
 #splash { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; background: var(--bg);
           -webkit-app-region: no-drag; }
 #splash svg { display: block; width: min(56vw, 600px); height: auto; overflow: visible; transform-origin: 0 0;
@@ -1128,17 +1128,17 @@ body.resizing { cursor: col-resize; user-select: none; }
 #splash .word { opacity: 0; }
 .splashing #side .logo { visibility: hidden; }
 
-/* ---- how it feels: one clock and one curve for everything that moves, so nothing appears or leaves abruptly ----
-   Quick for a control answering the pointer, swift for what opens beside it, calm for a panel. Things arrive
-   decelerating and leave faster than they came; reduced motion (above) turns all of it off. */
+/* ---- 整体感受：所有动效共用一套时钟和一条曲线，这样没有任何东西会突兀地出现或消失 ----
+   响应指针的控件用 quick（快速），旁边展开的内容用 swift（迅捷），面板则用 calm（平缓）。事物出现时
+   减速进场，离开时比来时更快；reduced motion（上方）会把这一切全部关闭。 */
 :root { --ease: cubic-bezier(.2, .8, .2, 1); --quick: .12s; --swift: .18s; --calm: .26s; }
-#app { overflow: clip; }                               /* a panel sliding in must not widen the page */
+#app { overflow: clip; }                               /* 滑入的面板不能把页面撑宽 */
 .btn, .icon, .chip, .quiet, .round, .act, .new, .nav-action, .code-bar button, .seg button, .tabs nav button,
 .drawer-tabs button, .preview-mode, .file-tab, .wb-tabs .btn, .d-num {
   transition: background-color var(--quick) ease-out, color var(--quick) ease-out,
               border-color var(--quick) ease-out, opacity var(--quick) ease-out, box-shadow var(--quick) ease-out,
               transform var(--quick) var(--ease); }
-/* a row under a moving pointer lights at once and fades behind it: a transition in would trail the pointer */
+/* 指针下方的一行立即点亮，并在指针移开后淡出：如果用 transition 进入就会拖在指针后面 */
 #sessions .row, .proj-head, .pop button, .menu button, .palette-option, .timeline-row, .d-list button, .file-row {
   transition: background-color var(--swift) ease-out, color var(--swift) ease-out; }
 #sessions .row:hover, .proj-head:hover, .pop button:hover, .menu button:hover, .menu button.on, .palette-option.on,
@@ -1146,7 +1146,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pop button:focus-visible,
 #sessions .row:focus-visible, .palette-option:focus-visible, .timeline-row:focus-visible {
   transition-duration: 0s; }
-/* pressed: the control gives a little under the pointer */
+/* 按下时：控件在指针下微微下沉 */
 .btn:active:not(:disabled), .chip:active:not(:disabled), .round:active:not(:disabled), .icon:active:not(:disabled),
 .act:active:not(:disabled), .seg button:active { transform: scale(.96); }
 .btn:active:not(:disabled):not(.ink), .icon:active:not(:disabled), .act:active, .quiet:active,
@@ -1155,7 +1155,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 #latest:active { transform: translateX(-50%) scale(.96); }
 .file-more:active { transform: translateY(-100%); }
 
-/* what opens beside a control grows out of it (the script sets where from) */
+/* 在控件旁展开的内容从控件中生长出来（起点由脚本设置） */
 @keyframes pop-in { from { opacity: 0; transform: scale(.96); } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes fade-in { from { opacity: 0; } }
@@ -1167,13 +1167,13 @@ body.resizing { cursor: col-resize; user-select: none; }
 #latest { animation: latest-in var(--swift) var(--ease); }
 @keyframes latest-in { from { opacity: 0; transform: translateX(-50%) translateY(6px); } }
 
-/* a dialog comes forward and steps back; its backdrop dims with it. Closed, it is out of the pointer's way at
-   once, though it takes a moment to fade */
+/* 对话框向前浮现、向后退去；背景遮罩随之变暗。关闭时它立即让出指针的位置，
+   只是淡出还需要一点时间 */
 dialog { opacity: 0; transform: translateY(8px) scale(.98);
   transition: opacity var(--swift) var(--ease), transform var(--swift) var(--ease),
               overlay var(--swift) allow-discrete, display var(--swift) allow-discrete; }
 dialog[open] { opacity: 1; transform: none; }
-/* the picture viewer measures its stage to fit the image: it fades, and is never scaled */
+/* 图片查看器会测量其舞台以适应图片：它只做淡入淡出，从不缩放 */
 dialog.picture, dialog.picture[open] { transform: none; }
 dialog:not([open]), dialog:not([open])::backdrop { pointer-events: none; }
 dialog::backdrop { background-color: rgba(10, 10, 14, 0);
@@ -1187,7 +1187,7 @@ dialog.picture[open]::backdrop { background-color: rgba(10, 10, 14, .78); }
   dialog[open]::backdrop { background-color: rgba(10, 10, 14, 0); }
 }
 
-/* a notice at the foot leaves as it came */
+/* 页面底部的提示按来时的方式离开 */
 .toast { animation: toast-in .3s cubic-bezier(.2, .9, .25, 1.08);
   transition: opacity var(--swift) ease-in, transform var(--swift) ease-in; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.96); } }
@@ -1197,7 +1197,7 @@ dialog.picture[open]::backdrop { background-color: rgba(10, 10, 14, .78); }
   border-radius: 8px; background: transparent; transition: background var(--quick), color var(--quick); }
 .toast button:hover { background: rgba(255, 255, 255, .1); color: #fff; }
 
-/* the side panel and the sidebar slide in from their own edge; the page under them is already in place */
+/* 侧面板和侧边栏从各自的边缘滑入；其下方的页面早已就位 */
 @keyframes drawer-in { from { opacity: 0; transform: translateX(18px); } }
 @keyframes side-in { from { opacity: 0; transform: translateX(-18px); } }
 #drawer { animation: drawer-in var(--calm) var(--ease); }
@@ -1206,11 +1206,11 @@ dialog.picture[open]::backdrop { background-color: rgba(10, 10, 14, .78); }
 #scrim { animation: fade-in var(--swift) ease-out; }
 @media (max-width: 1320px) { #side { transition-duration: var(--calm); transition-timing-function: var(--ease); } }
 
-/* the conversation: a session opens with a breath, what you send and what comes back settle into place, and work
-   you unfold appears under its line */
+/* 对话流：会话伴随一次呼吸般的效果展开，你发送的内容和返回的内容先后落位，而你展开的
+   工作内容会出现在其所在行下方 */
 #log.arriving > * { animation: fade-in var(--swift) ease-out; }
 #log > .you.fresh, #log > .receipt.fresh, #log > .retry-status { animation: rise-in var(--calm) var(--ease); }
-/* what the model says while it works comes in softly under its line, instead of all at once */
+/* 模型在工作时所说的话轻柔地出现在其行下方，而不是一次性全部出现 */
 #log > .say.fresh { animation: rise-in var(--calm) var(--ease); }
 #log .unfolding > :not(summary) { animation: unfold var(--swift) var(--ease); }
 @keyframes unfold { from { opacity: 0; transform: translateY(-4px); } }
@@ -1220,34 +1220,34 @@ dialog.picture[open]::backdrop { background-color: rgba(10, 10, 14, .78); }
 .turn > summary::after, .work > summary::after {
   transition: transform var(--swift) var(--ease); }
 
-/* one disclosure mark everywhere: the chevron the conversation uses, not the browser's triangle */
+/* 全部使用同一种展开标记：用对话中的 chevron，而不是浏览器自带的三角形 */
 .shortcut-settings > summary, .d-file > summary { list-style: none; }
 .shortcut-settings > summary::-webkit-details-marker, .d-file > summary::-webkit-details-marker { display: none; }
 .shortcut-settings > summary::before, .d-file > summary::before { content: "›"; display: inline-block; width: 14px;
   color: var(--faint); font: 400 14px/1 var(--sans); text-align: center; margin-right: 4px;
   transition: transform var(--swift) var(--ease); }
 .shortcut-settings[open] > summary::before, .d-file[open] > summary::before { transform: rotate(90deg); }
-/* the search fields clear with a quiet mark in the page's own greys */
+/* 搜索框用一个安静的标记清除，颜色取自页面自身的灰色系 */
 input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 12px;
   height: 12px; margin-left: 6px; cursor: pointer; color: var(--faint);
   background: linear-gradient(45deg, transparent 44%, currentColor 44% 56%, transparent 56%),
               linear-gradient(-45deg, transparent 44%, currentColor 44% 56%, transparent 56%); }
 input[type="search"]::-webkit-search-cancel-button:hover { color: var(--ink); }
 :root:lang(zh-CN) #head h1.archived::after { content: "已归档"; }
-/* "New session" is where you are only while no session is open; otherwise it is one more place to go */
+/* 只有在没有打开任何会话时，"New session" 才表示你当前所在之处；否则它只是众多去处之一 */
 .new { background: none; color: var(--soft); }
 .new[aria-current="page"] { background: var(--press); color: var(--ink); }
-/* scrollbars in the page's greys where the system does not overlay its own */
+/* 在系统未覆盖自带滚动条的地方，使用页面灰色系的滚动条 */
 #log, #sessions, #drawer-body, .tabs .pane, .tabs nav, .palette-results, .pop, .menu { scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--faint) 55%, transparent) transparent; }
-/* the reduced-motion rule above comes before these in the file; said again so it still wins */
+/* 上方的 reduced-motion 规则在文件中位于这些之前；此处再次声明以确保其仍然生效 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; }
 }
 
-/* ---- settings: a preferences window. Pages of grouped rows, each a label on the left and its control on the
-   right; the rows of a run share one rounded card, so a page reads as a few calm blocks, not a form. Controls are
-   pills of one height, so a row's right edge lines up from the top of the page to the bottom ---- */
+/* ---- 设置：一个偏好设置窗口。由分组行构成的页面，每行左边是标签、右边是对应的
+   控件；同一组的行共用一张圆角卡片，因此一个页面读起来是几个平和的区块，而不是一张表单。控件是
+   等高的胶囊形，使每行的右边缘从页面顶部到底部都对齐 ---- */
 dialog.settings { --set-card: color-mix(in srgb, var(--ink) 1.6%, var(--bg)); --set-line: var(--hair);
   --set-h: 34px;
   width: min(1120px, calc(100vw - 48px)); height: min(800px, calc(100dvh - 48px)); max-height: none;
@@ -1304,7 +1304,7 @@ dialog.settings .section-lede { margin: -6px 0 14px; }
 dialog.settings .lede.warn { color: var(--amber); }
 dialog.settings .fine-print { font-size: 12.5px; color: var(--faint); }
 
-/* a row; a run of them is one card */
+/* 一行；连续多行构成一张卡片 */
 dialog.settings :is(.card, .wb-field, .appearance-row) { display: flex; align-items: center; gap: 20px;
   min-height: 64px;
   margin: 0; padding: 14px 20px; background: var(--set-card); border: 1px solid var(--set-line);
@@ -1340,7 +1340,7 @@ dialog.settings div.tools { font: 12px/1.6 var(--mono); color: var(--muted); whi
   margin: 0; padding: 0 20px; background: var(--set-card); border: 1px solid var(--set-line); border-top: 0; }
 dialog.settings div.tools:empty { display: none; }
 
-/* a field as a row: what it is on the left, the box on the right; a large text below its name */
+/* 一个字段作为一行：左侧是标签，右侧是输入框；大字文本位于其名称下方 */
 dialog.settings .wb-field { flex-direction: row; justify-content: space-between; }
 dialog.settings .wb-field > span { flex: 1; min-width: 0; font-size: 14px; color: var(--ink); font-weight: 500; }
 dialog.settings .wb-field > span small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.5;
@@ -1348,7 +1348,7 @@ dialog.settings .wb-field > span small { display: block; margin-top: 3px; font-s
 dialog.settings .wb-field:has(textarea) { flex-direction: column; align-items: stretch; gap: 10px; padding: 16px 20px; }
 dialog.settings .appearance-row > span { flex: 1; font-weight: 500; }
 
-/* controls in a row: pills of one height */
+/* 一行内的控件：等高的胶囊形元素 */
 dialog.settings select { height: var(--set-h); min-width: 160px; max-width: 280px; padding: 0 34px 0 12px;
   border: 0; border-radius: 10px; background-color: var(--fill); background-position: right 14px center;
   color: var(--ink); font-size: 13.5px; flex: none; cursor: pointer; transition: background-color .12s ease; }
@@ -1407,7 +1407,7 @@ dialog.settings details.more-settings > summary::-webkit-details-marker { displa
 dialog.settings details.more-settings > summary .i { order: 2; margin-left: auto; width: 15px; height: 15px;
   color: var(--faint); transition: transform .15s; }
 dialog.settings details.more-settings[open] > summary .i { transform: rotate(90deg); }
-/* what it holds sits in the same card: its rows lose their own frame and keep a line between them */
+/* 字段所容纳的内容与它同处一张卡片：其行失去各自的边框，行间只保留一条分隔线 */
 dialog.settings details.more-settings > :is(.card, .wb-field, .appearance-row) { border-width: 1px 0 0 0;
   border-radius: 0 !important; background: none; }
 dialog.settings details.more-settings > :not(summary):not(.card):not(.wb-field):not(.appearance-row) {
@@ -1416,7 +1416,7 @@ dialog.settings kbd.keys { display: inline-flex; gap: 3px; font: 500 13px/1 var(
 dialog.settings .keys-button { min-width: 80px; justify-content: center; font-variant-numeric: tabular-nums; }
 dialog.settings .keys-button.recording { box-shadow: var(--ring); background: var(--bg); color: var(--muted); }
 
-/* the on/off switch */
+/* 开/关切换开关 */
 .switch { position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px;
   background: var(--fill-strong);
   transition: background-color .18s ease; }
@@ -1428,7 +1428,7 @@ dialog.settings .keys-button.recording { box-shadow: var(--ring); background: va
 .switch:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { dialog.settings .pane { animation: none; } }
 
-/* about: who and which */
+/* 关于：是谁以及哪个 */
 .about-hero { display: flex; align-items: center; gap: 16px; padding: 4px 0 6px; }
 .about-hero img { width: 52px; height: 52px; border-radius: 12px; }
 .about-hero b { display: block; font-size: 15px; font-weight: 600; }
@@ -1446,7 +1446,7 @@ dialog.settings .keys-button.recording { box-shadow: var(--ring); background: va
   dialog.settings :is(input[type="text"], input[type="password"], input[type="url"]) { width: 180px; }
   .settings-close { top: 12px; right: 10px; }
 }
-/* usage: one quiet card, the total large, the period as bars under it, then the models ranked */
+/* 用量：一张安静的卡片，总量用大字，时间段以其下方的条形表示，然后是按排名排列的模型 */
 dialog.settings .usage-overview { position: relative; overflow: hidden; border-radius: 16px;
   border: 1px solid var(--hair); background: var(--raised);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 5%, transparent); }
@@ -1462,15 +1462,15 @@ dialog.settings .usage-head .seg { padding: 2px; }
 dialog.settings .usage-head .seg button { height: 26px; padding: 0 12px; font-size: 12.5px; }
 dialog.settings .usage-empty { padding: 56px 24px; text-align: center; font-size: 13px; color: var(--faint); }
 
-/* the chart runs to the card's edges; the line and its fade are the only colour on the page */
+/* 图表延伸至卡片边缘；线条及其渐隐是页面上唯一的颜色 */
 dialog.settings .usage-chart { position: relative; margin-top: 30px; }
 dialog.settings .usage-chart .plot { position: relative; height: 190px; margin: 0 24px;
   border-bottom: 1.5px solid var(--hair); }
 dialog.settings .usage-chart .hits { position: absolute; inset: 0; display: flex; }
 dialog.settings .usage-chart .hits > div { flex: 1; min-width: 0; display: flex; align-items: flex-end;
   justify-content: center; }
-/* every bar painted as the bars of the README's benchmark chart: magenta into coral with a glow of orange in it,
-   down to blue and violet; rounded at the top, square at the foot */
+/* 每根条形都按照 README 基准测试图表的条形来绘制：从洋红过渡到珊瑚色并带有一抹橙色光晕，
+   再渐变到蓝色和紫色；顶端圆角，底端方形 */
 dialog.settings .usage-chart .bar { width: 78%; max-width: 72px; min-width: 3px; min-height: 3px;
   border-radius: 6px 6px 0 0;
   background:
@@ -1478,7 +1478,7 @@ dialog.settings .usage-chart .bar { width: 78%; max-width: 72px; min-width: 3px;
     radial-gradient(circle at 35% 50%, #ff8a2a 0, rgb(255 138 42 / 0) 28%),
     linear-gradient(180deg, #ff4d8d 0%, #ff5a6a 30%, #ff7f55 45%, #3a78ff 68%, #8a4dff 100%);
   transform-origin: bottom; animation: bar-rise .5s var(--ease) both; transition: opacity .15s ease, filter .15s ease; }
-/* the others step back to grey: the warm colours, only dimmed, turn muddy on a dark card */
+/* 其余的退回到灰色：暖色只是调暗，在深色卡片上会显得浑浊 */
 dialog.settings .usage-chart.reading .hits > div:not(.on) .bar { opacity: .35; filter: grayscale(1); }
 @keyframes bar-rise { from { transform: scaleY(0); } }
 @media (prefers-reduced-motion: reduce) { dialog.settings .usage-chart .bar { animation: none; } }
@@ -1512,7 +1512,7 @@ dialog.settings .usage-limit .what b { display: block; font-size: 13.5px; font-w
 dialog.settings .usage-limit .what span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 dialog.settings .usage-limit .left { font-size: 13.5px; font-weight: 500; color: var(--ink);
   font-variant-numeric: tabular-nums; }
-/* what is used empties the ring clockwise from the top; what is left is the coloured rest */
+/* 已用部分从顶部顺时针方向清空圆环；剩余部分是彩色的余量 */
 dialog.settings .usage-limit .ring { width: 22px; height: 22px; border-radius: 50%;
   background: conic-gradient(var(--fill-strong) calc((100 - var(--left)) * 1%), var(--ok) 0);
   -webkit-mask: radial-gradient(circle, transparent 6.5px, #000 7px);
@@ -1532,12 +1532,12 @@ dialog.settings .usage-stat span { display: block; font-size: 11.5px; color: var
 dialog.settings .usage-stat b { display: block; margin-top: 4px; font-size: 15px; font-weight: 500;
   letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); }
 
-/* each model a line of type with a hairline of its share under it, no colours to decode */
-/* by model: a ring of the shares beside its legend, in one card like the overview's */
+/* 每个模型是一行文字，其下有一条表示占比的细线，无需解码颜色 */
+/* 按模型：圆环及其旁边的图例，放在与概览相同的一张卡片里 */
 dialog.settings .usage-models { display: grid; grid-template-columns: 176px minmax(0, 1fr); align-items: center;
   gap: 36px; padding: 26px 28px; border: 1px solid var(--hair); border-radius: 16px; background: var(--raised); }
 dialog.settings .usage-ring { position: relative; width: 176px; height: 176px; }
-/* the ring is a conic paint cut to a band, so the logo's colours run on round it */
+/* 圆环是用锥形渐变绘制的并裁剪成带状，因此标志的颜色沿圆环流动 */
 dialog.settings .usage-ring .paint { position: absolute; inset: 0; border-radius: 50%;
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 20px), #000 calc(100% - 19.5px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 20px), #000 calc(100% - 19.5px)); }
@@ -1575,8 +1575,8 @@ dialog.settings .usage-model .amount { text-align: right; font-size: 13.5px; fon
   dialog.settings .usage-chart .axis { padding: 10px 18px 0; }
 }
 
-/* the model picker: a filled search field, names as people say them, the service beside each in grey */
-/* a filled field: the border comes in with focus, the 3:1 edge a field in use needs, and the halo with it */
+/* 模型选择器：一个填充式搜索框，名称按人们平常的说法，每个名称旁边以灰色显示其服务 */
+/* 填充式字段：聚焦时出现边框，即使用中的字段所需的 3:1 对比度边缘，并带有相应的光晕 */
 .pop.models input[type="search"] { border: 1px solid transparent; background: var(--fill); border-radius: 8px;
   height: 32px; padding: 0 10px; font-size: 13px; }
 .pop.models input[type="search"]:focus { border-color: var(--muted); box-shadow: var(--ring); background: var(--bg); }
@@ -1594,7 +1594,7 @@ dialog.settings .usage-model .amount { text-align: right; font-size: 13.5px; fon
 .pop.models .seg button.on { background: var(--thumb); box-shadow: 0 1px 2px rgba(0, 0, 0, .1),
   0 0 0 .5px rgba(0, 0, 0, .05); }
 
-/* the projects to work in: every one, the current ticked, where it is in grey */
+/* 可供工作的项目：列出全部，当前项目已勾选，其所在位置以灰色显示 */
 .pop.projects-menu { width: min(320px, calc(100vw - 16px)); padding: 6px; display: flex; flex-direction: column;
                      gap: 4px; overflow: visible; }
 .pop.projects-menu input[type="search"] { width: 100%; padding: 7px 10px; border: 1px solid transparent;
@@ -1626,7 +1626,7 @@ dialog.settings .usage-model .amount { text-align: right; font-size: 13.5px; fon
     0 28px 80px -16px rgba(0, 0, 0, .7); }
 }
 
-/* go anywhere: one filled field to type in, the results under it, as Spotlight has them */
+/* 随处跳转：一个填充式输入框，其下方是结果，如同 Spotlight 那样 */
 .palette { padding: 14px 14px 10px; border-radius: 16px; }
 .palette h2 { font-size: 12px; font-weight: 500; color: var(--muted); margin: 2px 4px 10px; }
 dialog.palette input.palette-search { margin: 0; height: 42px; padding: 0 14px; border: 1px solid transparent;
@@ -1637,8 +1637,8 @@ dialog.palette input.palette-search:focus { border-color: var(--muted); box-shad
 .palette-option { border-radius: 8px; min-height: 38px; padding: 8px 10px; }
 .palette .lede { margin: 0 4px; color: var(--faint); }
 
-/* Models as a newcomer meets it: what new conversations use on top, the connections as rows that open in
-   place, and adding one as a grid of services, then a short form */
+/* 新用户眼中的 Models 页面：顶部是新对话所使用的模型，连接以可在原地展开的行的形式呈现，
+   添加一个连接则是服务网格，然后是一个简短的表单 */
 dialog.settings .models-hero { display: flex; align-items: center; gap: 16px; margin-bottom: 36px; padding: 20px 22px;
   border: 1px solid var(--set-line); border-radius: 16px; background: var(--set-card); }
 dialog.settings .models-hero > .what { flex: 1; min-width: 0; font-size: 14px; color: var(--soft); }
@@ -1660,7 +1660,7 @@ dialog.settings .model-conn .chevron { flex: none; width: 15px; height: 15px; co
   transition: transform .15s ease; }
 dialog.settings .model-conn.open .chevron { transform: rotate(180deg); }
 dialog.settings .card .what .svc-line .state.ok { color: var(--ok); }
-/* an open connection's own rows: set in a little, on a slightly deeper ground, so they read as its */
+/* 已展开连接自身的行：向内缩进一些，置于略深的底色上，使其读起来属于该连接 */
 dialog.settings .card.conn-sub { padding-left: 70px; background: color-mix(in srgb, var(--ink) 2%, var(--set-card)); }
 dialog.settings .card.conn-sub .what b { font-weight: 500; }
 dialog.settings .card.conn-sub select, dialog.settings .card.conn-sub input { width: 240px; max-width: 100%; }
@@ -1682,16 +1682,16 @@ dialog.settings .service-tile b { display: block; font-size: 13.5px; font-weight
   text-overflow: ellipsis; white-space: nowrap; }
 dialog.settings .service-tile .words span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 
-/* a key being pasted: the row's second line, so its card stays one card */
+/* 粘贴密钥时：作为该行的第二行，使其卡片保持为一张卡片 */
 dialog.settings .card.editing { flex-wrap: wrap; row-gap: 10px; padding-bottom: 12px; }
 dialog.settings .card .inline-key { flex: 1 0 100%; display: flex; gap: 8px; align-items: center; margin: 0; }
 dialog.settings .card .inline-key input { flex: 1; width: auto; min-width: 0; }
 
-/* Models: a service per row, marked by its brand; the one new conversations use carries a badge, and the
-   choice is repeated at the top of the page */
+/* 模型：每行一个服务，以其品牌标识区分；新对话所用的那个带有徽标，并且
+   该选择会在页面顶部重复显示 */
 dialog.settings .card.svc { gap: 14px; min-height: 60px; }
-/* a service's mark is its logo alone, no tile behind it: one-colour logos (ChatGPT's and OpenAI's alike) in the
-   text's colour, an initial where there is no logo */
+/* 服务的标识仅为其 logo，背后无底板：单色 logo（如 ChatGPT 和 OpenAI 的）使用
+   文字的颜色，没有 logo 时则显示首字母 */
 :is(dialog.settings, .setup) .svc-mark { flex: none; display: inline-grid; place-items: center; width: 28px;
   height: 28px; font-size: 15px; font-weight: 600; line-height: 1; color: var(--ink); }
 :is(dialog.settings, .setup) .svc-mark .initial { display: grid; place-items: center; width: 24px; height: 24px;
@@ -1714,7 +1714,7 @@ dialog.settings .svc-default { flex: none; display: inline-flex; align-items: ce
   color: var(--soft); background: var(--fill); }
 dialog.settings .svc-default .i { width: 13px; height: 13px; stroke-width: 2.4; color: var(--ok); }
 dialog.settings .card.svc.current { background: var(--set-card); }
-/* Connections: one row each, the one being edited lit; its form follows under its own heading */
+/* 连接：每行一个，正在编辑的高亮显示；其表单出现在各自的标题之下 */
 dialog.settings .connection-row[tabindex] { cursor: pointer; }
 dialog.settings .connection-row[tabindex]:hover { background: color-mix(in srgb, var(--raised) 94%, var(--ink)); }
 dialog.settings .connection-row[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -1742,7 +1742,7 @@ dialog.settings .card.just-set { animation: svc-set 1.4s var(--ease, ease-out); 
   0%, 25% { background: color-mix(in srgb, var(--accent) 14%, var(--raised)); }
 }
 
-/* a dialog's answers: filled buttons, the one that acts in ink, or in red when it cannot be taken back */
+/* 对话框的按钮：实心按钮，执行操作的按钮为墨色，无法撤销的操作则为红色 */
 dialog:not(.settings):not(.rewind-dialog) .row .btn { height: 32px; padding: 0 14px; border: 0; border-radius: 8px;
   background: var(--fill); color: var(--ink); font-size: 13px; font-weight: 500; }
 dialog:not(.settings):not(.rewind-dialog) .row .btn:hover { background: var(--fill-strong); }
@@ -1752,12 +1752,12 @@ dialog:not(.settings):not(.rewind-dialog) .row .btn.danger { background: var(--r
 dialog:not(.settings):not(.rewind-dialog) .row .btn.danger:hover { background: color-mix(in srgb, var(--red) 86%,
   black); }
 
-/* The README lettering is outlined, so it stays identical offline on every platform. */
+/* README 的文字采用描边形式，因此在离线时各平台上的显示保持一致。 */
 .welcome-brand { width: min(300px, 70%); margin: 0 auto 22px; }
 .welcome-brand img { width: 100%; height: auto; }
 .welcome-tagline { width: min(390px, 90%); margin: 0 auto 12px; }
 .welcome-tagline img { display: block; width: 100%; height: auto; }
-/* welcome-motion.js: a drawing over the logo and the lettering while they are written, the images hidden under it */
+/* welcome-motion.js：在 logo 和文字被书写时叠加的绘制效果，图像隐藏于其下 */
 .welcome-brand, .welcome-tagline { position: relative; }
 .welcome-brand.writing > img, .welcome-tagline.writing > img { visibility: hidden; }
 .welcome-motion { position: absolute; left: 0; top: 0; width: 100%; height: auto; overflow: visible;
@@ -1766,9 +1766,9 @@ dialog:not(.settings):not(.rewind-dialog) .row .btn.danger:hover { background: c
 .turn.live > summary > .shimmer { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 
-/* Pending input is not part of the transcript, so streaming and work folds cannot bury it. */
+/* 待处理的输入不属于对话记录的一部分，因此流式输出和工作折叠不会将其遮盖。 */
 #outbox { max-height: 30vh; overflow-y: auto; margin-bottom: 8px; padding: 0; }
-/* One fixed line box for the chevron, the text and the button: baseline alignment would follow the larger chevron. */
+/* 为箭头符号、文本和按钮设置一个固定的行盒：基线对齐会随较大的箭头符号而变化。 */
 #outbox .queued { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 12px; color: var(--muted);
   line-height: 20px; }
 #outbox details { flex: 1; min-width: 0; position: relative; }
@@ -1785,7 +1785,7 @@ dialog:not(.settings):not(.rewind-dialog) .row .btn.danger:hover { background: c
 #outbox .link { flex-shrink: 0; }
 #outbox .pics img { height: 64px; }
 
-/* Connection explanations need a full line on a phone, not a narrow column beside a fixed-width input. */
+/* 连接说明在手机上需要占满整行，而不是在固定宽度的输入框旁的窄列。 */
 @media (max-width: 760px) {
   dialog.settings :is([data-section="models"], [data-section="advanced"]) .card {
     flex-direction: column; align-items: stretch; gap: 8px; }
@@ -1795,7 +1795,7 @@ dialog:not(.settings):not(.rewind-dialog) .row .btn.danger:hover { background: c
     align-items: flex-start; flex-direction: column; }
 }
 
-/* Connection editors stay readable when model-specific settings need more room than a card. */
+/* 当模型特定的设置需要比卡片更多的空间时，连接编辑器仍保持可读。 */
 .connections-panel .connection-model-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

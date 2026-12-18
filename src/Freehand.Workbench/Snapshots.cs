@@ -8,21 +8,21 @@ using Freehand.Core;
 
 namespace Freehand.Workbench;
 
-/// <summary>Ошибка снимков и отката (<c>snapshots.py: SnapshotError</c>).</summary>
+/// <summary>快照与回滚错误（<c>snapshots.py: SnapshotError</c>）。</summary>
 public class SnapshotException(string message) : Exception(message);
 
-/// <summary>Снимок не уложился в таймаут (слишком много файлов).</summary>
+/// <summary>快照未在超时时间内完成（文件过多）。</summary>
 public sealed class SnapshotTimeoutException(string message) : SnapshotException(message);
 
-/// <summary>Кто-то изменил те же строки, что и ход. Ничего не восстановлено; <c>force</c> перезаписывает пути.</summary>
+/// <summary>有人修改了与回合相同的行。未恢复任何内容；<c>force</c> 会覆盖路径。</summary>
 public sealed class SnapshotConflictException : SnapshotException
 {
-    /// <summary>Создаёт исключение по списку конфликтных путей.</summary>
-    /// <param name="paths">Пути, где правки человека и хода пересеклись.</param>
+    /// <summary>根据冲突路径列表创建异常。</summary>
+    /// <param name="paths">人类修改与回合修改发生交叉的路径。</param>
     public SnapshotConflictException(IReadOnlyList<string> paths)
         : base(Describe(paths)) => this.Paths = paths;
 
-    /// <summary>Конфликтные пути.</summary>
+    /// <summary>冲突路径。</summary>
     public IReadOnlyList<string> Paths { get; }
 
     private static string Describe(IReadOnlyList<string> paths)
@@ -33,75 +33,75 @@ public sealed class SnapshotConflictException : SnapshotException
     }
 }
 
-/// <summary>Один контрольный снимок сессии в <c>snapshots.json</c>.</summary>
+/// <summary><c>snapshots.json</c> 中会话的一个控制快照。</summary>
 public sealed class SnapshotEntry
 {
-    /// <summary>Коммит с файлами до хода.</summary>
+    /// <summary>回合开始前包含文件的提交。</summary>
     public string Commit { get; set; } = string.Empty;
 
-    /// <summary>Подпись хода (текст сообщения человека).</summary>
+    /// <summary>回合签名（人类消息的文本）。</summary>
     public string Label { get; set; } = string.Empty;
 
-    /// <summary>Время снимка (Unix-секунды).</summary>
+    /// <summary>快照时间（Unix 秒）。</summary>
     public double Time { get; set; }
 
-    /// <summary>Коммит с файлами в конце хода; его нет у старых снимков.</summary>
+    /// <summary>回合结束时包含文件的提交；旧快照没有此字段。</summary>
     public string? End { get; set; }
 
-    /// <summary>Время конца хода (Unix-секунды).</summary>
+    /// <summary>回合结束时间（Unix 秒）。</summary>
     public double? EndTime { get; set; }
 
-    /// <summary>Имя каталога сессии-владельца.</summary>
+    /// <summary>所属会话目录的名称。</summary>
     public string? Owner { get; set; }
 }
 
-/// <summary>Изменение файла между снимками: <c>A</c> — добавлен, <c>M</c> — изменён, <c>D</c> — удалён.</summary>
-/// <param name="Status">Статус.</param>
-/// <param name="Path">Путь от рабочего каталога через <c>/</c>.</param>
+/// <summary>快照之间的文件变更：<c>A</c> — 新增，<c>M</c> — 修改，<c>D</c> — 删除。</summary>
+/// <param name="Status">状态。</param>
+/// <param name="Path">相对于工作目录、以 <c>/</c> 分隔的路径。</param>
 public sealed record SnapshotChange(string Status, string Path);
 
-/// <summary>Файл в сравнении снимков: статус, двоичность и число строк.</summary>
-/// <param name="Path">Путь.</param>
-/// <param name="Status">Статус.</param>
-/// <param name="Binary">Двоичный ли файл.</param>
-/// <param name="Added">Добавлено строк.</param>
-/// <param name="Deleted">Удалено строк.</param>
+/// <summary>快照比较中的文件：状态、是否为二进制及行数。</summary>
+/// <param name="Path">路径。</param>
+/// <param name="Status">状态。</param>
+/// <param name="Binary">文件是否为二进制。</param>
+/// <param name="Added">新增行数。</param>
+/// <param name="Deleted">删除行数。</param>
 public sealed record SnapshotFileStatus(string Path, string Status, bool Binary, int Added, int Deleted);
 
-/// <summary>Результат сравнения двух снимков.</summary>
-/// <param name="Commit">От какого коммита.</param>
-/// <param name="To">До какого коммита.</param>
-/// <param name="Files">Изменённые файлы.</param>
-/// <param name="Patch">Унифицированный дифф (обрезан до предела).</param>
-/// <param name="Cut">Был ли дифф обрезан.</param>
+/// <summary>两个快照的比较结果。</summary>
+/// <param name="Commit">从哪个提交。</param>
+/// <param name="To">到哪个提交。</param>
+/// <param name="Files">变更的文件。</param>
+/// <param name="Patch">统一差异（已截断至限制）。</param>
+/// <param name="Cut">差异是否被截断。</param>
 public sealed record SnapshotDiff(string Commit, string To, IReadOnlyList<SnapshotFileStatus> Files, string Patch, bool Cut);
 
-/// <summary>Файл в предпросмотре возврата: статус, чужие правки и число строк (аналог preview_restore_to).</summary>
-/// <param name="Path">Путь.</param>
-/// <param name="Status">Статус A/M/D.</param>
-/// <param name="Kept">Правка человека сохранена рядом с правкой хода.</param>
-/// <param name="Conflict">Правка человека пересеклась с правкой хода.</param>
-/// <param name="Binary">Двоичный ли файл.</param>
-/// <param name="Added">Добавлено строк.</param>
-/// <param name="Deleted">Удалено строк.</param>
+/// <summary>回滚预览中的文件：状态、他人的修改以及行数（类似 preview_restore_to）。</summary>
+/// <param name="Path">路径。</param>
+/// <param name="Status">状态 A/M/D。</param>
+/// <param name="Kept">人的修改在回合的修改旁边被保留。</param>
+/// <param name="Conflict">人的修改与回合的修改发生冲突。</param>
+/// <param name="Binary">是否为二进制文件。</param>
+/// <param name="Added">新增行数。</param>
+/// <param name="Deleted">删除行数。</param>
 public sealed record SnapshotPreviewFile(
     string Path, string Status, bool Kept, bool Conflict, bool Binary, int Added, int Deleted);
 
 /// <summary>
-/// Посменные снимки рабочего каталога для <c>/undo</c> (порт <c>freehand/snapshots.py</c>).
-/// У каждой папки один личный git-репозиторий в <c>~/.freehand/snapshots/</c>, общий для всех её сессий: его рабочее
-/// дерево — сама папка; перед каждым ходом файлы коммитятся туда, а <c>/undo</c> сравнивает этот снимок с файлами сейчас
-/// и возвращает то, что изменил ход. Сессия хранит только свой список снимков (<c>snapshots.json</c>). В git-репозитории
-/// личный репозиторий заимствует хранилище объектов проекта (<c>objects/info/alternates</c>): закоммиченное проектом уже
-/// там. В сам проект, его индекс и ветки ничего не пишется. Файлы из <c>.gitignore</c>, больше 1 МБ и служебные каталоги
-/// (<c>node_modules</c>, <c>.venv</c>, …) в снимки не попадают. Ссылки за пределы каталога не читаются и не пишутся.
+/// 用于 <c>/undo</c> 的工作目录逐回合快照（移植自 <c>freehand/snapshots.py</c>）。
+/// 每个文件夹在 <c>~/.freehand/snapshots/</c> 中拥有一个个人 git 仓库，供其所有会话共用：其工作
+/// 树就是该文件夹本身；每次回合之前文件会被提交到那里，而 <c>/undo</c> 会将此快照与当前文件
+/// 进行比较，并回滚该回合所做的更改。会话仅保存自己的快照列表（<c>snapshots.json</c>）。在 git 仓库中，
+/// 个人仓库会借用项目的对象存储（<c>objects/info/alternates</c>）：项目已提交的内容
+/// 已经在那里。不会向项目本身、其索引和分支写入任何内容。<c>.gitignore</c> 中的文件、超过 1 MB 的文件以及服务性目录
+/// （<c>node_modules</c>、<c>.venv</c> 等）不会进入快照。指向目录之外的链接既不读取也不写入。
 /// </summary>
 public sealed class Snapshots
 {
-    /// <summary>Таймаут одной команды git, секунд.</summary>
+    /// <summary>单条 git 命令的超时时间（秒）。</summary>
     public const int TimeoutSeconds = 30;
 
-    /// <summary>Файл больше этого размера в снимки не попадает.</summary>
+    /// <summary>超过此大小的文件不会进入快照。</summary>
     public const int MaxFileBytes = 1024 * 1024;
 
     private static readonly string[] AlwaysLeftOut =
@@ -128,10 +128,10 @@ public sealed class Snapshots
     private int consecutiveTimeouts;
     private bool permanentDisabled;
 
-    /// <summary>Создаёт хранилище снимков сессии для рабочего каталога.</summary>
-    /// <param name="sessionDirectory">Каталог сессии, где лежит <c>snapshots.json</c>.</param>
-    /// <param name="workdir">Рабочий каталог, файлы которого снимаются.</param>
-    /// <param name="home">Домашний каталог Freehand; <see langword="null"/> — <see cref="FreehandPaths.Home"/>.</param>
+    /// <summary>为工作目录创建会话快照存储。</summary>
+    /// <param name="sessionDirectory">会话目录，<c>snapshots.json</c> 所在之处。</param>
+    /// <param name="workdir">被拍摄快照的工作目录。</param>
+    /// <param name="home">Freehand 的主目录；<see langword="null"/> — 使用 <see cref="FreehandPaths.Home"/>。</param>
     public Snapshots(string sessionDirectory, string workdir, string? home = null)
     {
         this.sessionDir = Path.GetFullPath(sessionDirectory);
@@ -170,19 +170,19 @@ public sealed class Snapshots
         }
     }
 
-    /// <summary>Почему откат выключен, или <see langword="null"/>, когда он работает.</summary>
+    /// <summary>回滚被禁用的原因；当回滚正常工作时为 <see langword="null"/>。</summary>
     public string? Disabled { get; private set; }
 
-    /// <summary>Каталог личного git-репозитория снимков.</summary>
+    /// <summary>快照个人 git 仓库的目录。</summary>
     public string GitDirectory => this.gitDir;
 
-    /// <summary>Сколько файлов исключено из снимков как слишком большие.</summary>
+    /// <summary>因过大而被排除在快照之外的文件数量。</summary>
     public int LeftOutFiles { get; private set; }
 
-    /// <summary>Перезаписанные при force-откате чужие правки: коммит с файлами до и пути; пусто — нечего возвращать.</summary>
+    /// <summary>在强制回滚时被覆盖的他人修改：包含之前文件内容的提交和路径；为空表示无需回滚。</summary>
     public (string Commit, List<string> Paths)? Overwritten { get; set; }
 
-    /// <summary>Снимки этой сессии, от старых к новым.</summary>
+    /// <summary>本会话的快照，从旧到新排序。</summary>
     public List<SnapshotEntry> Entries()
     {
         try
@@ -201,8 +201,8 @@ public sealed class Snapshots
         File.WriteAllText(this.indexPath, JsonSerializer.Serialize(entries, IndexJson) + "\n", new UTF8Encoding(false));
     }
 
-    /// <summary>Записывает файлы перед ходом. Возвращает коммит или <see langword="null"/>, когда откат недоступен.</summary>
-    /// <param name="label">Подпись хода.</param>
+    /// <summary>在回合之前记录文件。返回提交；当回滚不可用时返回 <see langword="null"/>。</summary>
+    /// <param name="label">回合的标签。</param>
     public string? Checkpoint(string label)
     {
         if (this.permanentDisabled)
@@ -253,7 +253,7 @@ public sealed class Snapshots
         return commit;
     }
 
-    /// <summary>Убирает последний снимок из списка сессии (когда ход ничего не изменил).</summary>
+    /// <summary>从会话列表中移除最后一个快照（当回合未做任何更改时）。</summary>
     public void DropLast()
     {
         using var lease = this.Locked();
@@ -264,9 +264,9 @@ public sealed class Snapshots
         }
     }
 
-    /// <summary>Записывает конец хода, чтобы откат не приписал ходу чужие правки после него.</summary>
-    /// <param name="commit">Коммит начала хода.</param>
-    /// <param name="end">Коммит конца хода.</param>
+    /// <summary>记录回合的结束提交，以免回滚时把回合之后的他人修改归到该回合头上。</summary>
+    /// <param name="commit">回合开始时的提交。</param>
+    /// <param name="end">回合结束时的提交。</param>
     public void Finish(string commit, string end)
     {
         using var lease = this.Locked();
@@ -283,8 +283,8 @@ public sealed class Snapshots
         this.Save(entries);
     }
 
-    /// <summary>Коммит текущего состояния файлов с сообщением <paramref name="message"/>.</summary>
-    /// <param name="message">Сообщение коммита.</param>
+    /// <summary>以消息 <paramref name="message"/> 提交当前文件状态。</summary>
+    /// <param name="message">提交消息。</param>
     public string Commit(string message)
     {
         using var lease = this.Locked();
@@ -300,8 +300,8 @@ public sealed class Snapshots
             this.BorrowObjects();
         }
 
-        // Вложенный репозиторий без коммита нельзя добавить как gitlink, и add -A на нём падает: он пропускается,
-        // пока в нём нет коммита, чтобы проверка восстановления увидела его потом.
+        // 没有提交的嵌套仓库无法作为 gitlink 添加，且对其执行 add -A 会失败：会被跳过，
+        // 直到其中存在提交，以便恢复检查稍后能看到它。
         var unborn = this.LeaveOutLarge().Where(p => !this.HasCommit(p)).ToList();
         var addArgs = new List<string> { "add", "-A", "--", "." };
         addArgs.AddRange(unborn.Select(p => $" :(exclude,literal){p.TrimEnd('/')}".TrimStart()));
@@ -378,7 +378,7 @@ public sealed class Snapshots
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // файл исчез или недоступен — не повод падать
+                // 文件已消失或不可访问——不应因此崩溃
             }
         }
 
@@ -410,8 +410,8 @@ public sealed class Snapshots
         return text.EndsWith(' ') ? text[..^1] + "\\ " : text;
     }
 
-    /// <summary>Изменения файлов между снимком и файлами сейчас.</summary>
-    /// <param name="commit">Коммит снимка.</param>
+    /// <summary>快照与当前文件之间的更改。</summary>
+    /// <param name="commit">快照的提交。</param>
     public List<SnapshotChange> ChangesSince(string commit)
     {
         var now = this.Commit("now");
@@ -426,11 +426,11 @@ public sealed class Snapshots
         return changes;
     }
 
-    /// <summary>Что изменилось между <paramref name="commit"/> и <paramref name="to"/> (сейчас, если пусто).</summary>
-    /// <param name="commit">Коммит-начало.</param>
-    /// <param name="to">Коммит-конец; <see langword="null"/> — файлы сейчас.</param>
-    /// <param name="maxChars">Предел символов диффа (0 — без диффа).</param>
-    /// <param name="path">Ограничить одним файлом или папкой.</param>
+    /// <summary><paramref name="commit"/> 与 <paramref name="to"/>（为空则为当前）之间的变更。</summary>
+    /// <param name="commit">起始提交。</param>
+    /// <param name="to">结束提交；<see langword="null"/> 表示当前文件。</param>
+    /// <param name="maxChars">diff 的字符数上限（0 表示不生成 diff）。</param>
+    /// <param name="path">限制为单个文件或文件夹。</param>
     public SnapshotDiff Diff(string commit, string? to = null, int maxChars = 400_000, string path = "",
         IReadOnlyList<string>? paths = null)
     {
@@ -495,10 +495,10 @@ public sealed class Snapshots
     }
 
     /// <summary>
-    /// Что возврат к <paramref name="commit"/> сделает с каждым файлом, ничего не меняя: статус, число строк и
-    /// пересечение с правками человека (аналог <c>preview_restore_to</c>).
+    /// 返回到 <paramref name="commit"/> 会对每个文件造成什么影响，但不做任何更改：状态、行数，
+    /// 以及与人工修改的交集（类似于 <c>preview_restore_to</c>）。
     /// </summary>
-    /// <param name="commit">Коммит снимка, к которому возвращаемся.</param>
+    /// <param name="commit">要返回到的快照提交。</param>
     public List<SnapshotPreviewFile> PreviewRestoreTo(string commit)
     {
         using var lease = this.Locked();
@@ -594,9 +594,9 @@ public sealed class Snapshots
         }
     }
 
-    /// <summary>Откатывает правки последнего хода и убирает его снимок. <see langword="null"/> — снимков нет.</summary>
-    /// <param name="requireEnd">Требовать записанный конец хода (иначе <see cref="SnapshotException"/>).</param>
-    /// <param name="force">Перезаписать чужие правки в тех же местах.</param>
+    /// <summary>回滚最近一个回合的修改并移除其快照。<see langword="null"/> 表示没有快照。</summary>
+    /// <param name="requireEnd">要求已记录回合结束（否则抛出 <see cref="SnapshotException"/>）。</param>
+    /// <param name="force">覆盖相同位置上的他人修改。</param>
     public (SnapshotEntry Entry, List<SnapshotChange> Changes)? Undo(bool requireEnd = false, bool force = false)
     {
         var entries = this.Entries();
@@ -619,10 +619,10 @@ public sealed class Snapshots
         return (last, changes);
     }
 
-    /// <summary>Откат к состоянию до <paramref name="commit"/>: правки ходов от него и дальше и их снимки убираются.</summary>
-    /// <param name="commit">Коммит снимка, к которому возвращаемся.</param>
-    /// <param name="requireEnd">Требовать записанный конец хода.</param>
-    /// <param name="force">Перезаписать чужие правки в тех же местах.</param>
+    /// <summary>回滚到 <paramref name="commit"/> 之前的状态：移除该提交及之后的回合修改及其快照。</summary>
+    /// <param name="commit">要返回到的快照提交。</param>
+    /// <param name="requireEnd">要求已记录回合结束。</param>
+    /// <param name="force">覆盖相同位置上的他人修改。</param>
     public List<SnapshotChange> RestoreTo(string commit, bool requireEnd = false, bool force = false)
     {
         using var lease = this.Locked();
@@ -644,9 +644,9 @@ public sealed class Snapshots
         return changes;
     }
 
-    /// <summary>Возвращает только перечисленные файлы к состоянию <paramref name="commit"/>; снимок остаётся.</summary>
-    /// <param name="commit">Коммит снимка.</param>
-    /// <param name="paths">Пути, которые вернуть.</param>
+    /// <summary>仅将列出的文件恢复到 <paramref name="commit"/> 的状态；快照保留。</summary>
+    /// <param name="commit">快照的提交。</param>
+    /// <param name="paths">要恢复的路径。</param>
     public List<SnapshotChange> RestorePaths(string commit, IReadOnlyCollection<string> paths)
     {
         var wanted = new HashSet<string>(paths, StringComparer.Ordinal);
@@ -654,8 +654,8 @@ public sealed class Snapshots
         return this.RestoreInternal(commit, this.ChangesSince(commit).Where(c => wanted.Contains(c.Path)).ToList());
     }
 
-    /// <summary>Возвращает все файлы, изменившиеся с <paramref name="commit"/>.</summary>
-    /// <param name="commit">Коммит снимка.</param>
+    /// <summary>将自 <paramref name="commit"/> 以来更改的所有文件恢复。</summary>
+    /// <param name="commit">快照的提交。</param>
     public List<SnapshotChange> Restore(string commit)
     {
         using var lease = this.Locked();
@@ -667,7 +667,7 @@ public sealed class Snapshots
     {
         if (entries.Count == 0 || entries.Any(e => string.IsNullOrEmpty(e.End)))
         {
-            return null;   // у старых снимков нет конца хода — действует прежняя семантика
+            return null;   // 旧快照没有回合结束——沿用原先的语义
         }
 
         var first = entries[0];
@@ -820,8 +820,8 @@ public sealed class Snapshots
 
     private byte[]? Merge(object? ours, object? after, object? before)
     {
-        // git merge-file -p current base other: в current применяется правка base → other, то есть отмена хода
-        // (after → before), а не его повтор.
+        // git merge-file -p current base other：在 current 上应用 base → other 的修改，即撤销该操作
+        // (after → before)，而不是重做它。
         var texts = new[] { this.Text(ours), this.Text(after), this.Text(before) };
         if (texts.Any(t => t is null))
         {
@@ -856,7 +856,7 @@ public sealed class Snapshots
             }
             catch (IOException)
             {
-                // временный каталог уберёт система
+                // 临时目录会由系统清理
             }
         }
     }
@@ -913,7 +913,7 @@ public sealed class Snapshots
             }
         }
 
-        // Файлы, как они были, — на случай, если человек захочет вернуть перезаписанное.
+        // 保留原样文件，以防有人想恢复被覆盖的内容。
         this.Overwritten = conflicts.Count > 0 ? (now, conflicts) : null;
         return changes;
     }
@@ -973,7 +973,7 @@ public sealed class Snapshots
             var target = this.Resolve(change.Path);
             var relative = Path.GetRelativePath(this.workdir, target);
 
-            // Путь проверяется до любых изменений: ссылка на пути вывела бы восстановление за пределы каталога.
+            // 路径在任何更改之前就检查：对路径的符号链接会让恢复操作越出目录之外。
             if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) || relative == ".")
             {
                 throw new SnapshotException(
@@ -1003,7 +1003,7 @@ public sealed class Snapshots
 
             if (Directory.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) == 0)
             {
-                // Ссылки не обходятся: удаление ссылки не удаляет репозиторий, на который она указывает.
+                // 不遍历符号链接：删除链接不会删除它所指向的仓库。
                 var pending = new Stack<string>();
                 pending.Push(target);
                 while (pending.Count > 0)
@@ -1051,11 +1051,11 @@ public sealed class Snapshots
         }
         else if (Directory.Exists(target))
         {
-            Directory.Delete(target);   // ссылка на каталог: удаляется ссылка, цель остаётся
+            Directory.Delete(target);   // 目录符号链接：删除链接本身，目标保留
         }
         else if (File.Exists(target))
         {
-            File.Delete(target);        // файл или ссылка на файл
+            File.Delete(target);        // 文件或指向文件的链接
         }
 
         var parent = Path.GetDirectoryName(target);
@@ -1081,7 +1081,7 @@ public sealed class Snapshots
         }
     }
 
-    // Удаление дерева без перехода по ссылкам: ссылка удаляется сама, её цель остаётся.
+    // 删除目录树时不跟随链接：链接本身被删除，其目标保留。
     private void DeleteTree(string directory)
     {
         foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
@@ -1168,7 +1168,7 @@ public sealed class Snapshots
         return stdout;
     }
 
-    // Один git за раз в репозитории: между потоками (gate) и процессами (файловая блокировка freehand.lock).
+    // 一个仓库同时只允许一个 git：线程之间用 (gate)，进程之间用文件锁 (freehand.lock)。
     private LockLease Locked()
     {
         Monitor.Enter(this.gate);
@@ -1192,13 +1192,13 @@ public sealed class Snapshots
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        break;   // файловая блокировка недоступна — остаётся блокировка потоков
+                        break;   // 文件锁不可用时——退回线程锁
                     }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // каталог недоступен — git сообщит об ошибке сам
+                // 目录不可用时——git 会自行报错
             }
         }
 
@@ -1280,7 +1280,7 @@ public sealed class Snapshots
                 }
                 catch (InvalidOperationException)
                 {
-                    // процесс уже завершился
+                    // 进程已经结束
                 }
 
                 return new ProcessResult(-1, [], [], true, false);

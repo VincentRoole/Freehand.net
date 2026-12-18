@@ -6,15 +6,15 @@ using Freehand.Core;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Команды обслуживания: <c>doctor</c>, <c>gc</c>, <c>stats</c>, <c>update</c> (порт <c>cli.py: cmd_doctor, cmd_gc, cmd_stats, cmd_update</c>).</summary>
+/// <summary>维护命令：<c>doctor</c>、<c>gc</c>、<c>stats</c>、<c>update</c>（移植自 <c>cli.py: cmd_doctor, cmd_gc, cmd_stats, cmd_update</c>）。</summary>
 public static class MaintenanceCommands
 {
-    /// <summary>Версия программы для заголовков и баннера.</summary>
+    /// <summary>用于标题和横幅的程序版本。</summary>
     public static string Version => typeof(MaintenanceCommands).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
-    /// <summary>Команда <c>stats [--days N] [--by-model]</c>.</summary>
-    /// <param name="args">Аргументы после <c>stats</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>stats [--days N] [--by-model]</c>。</summary>
+    /// <param name="args"><c>stats</c> 之后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static int Stats(IReadOnlyList<string> args, CommandContext context)
     {
         var days = 7.0;
@@ -47,7 +47,7 @@ public static class MaintenanceCommands
             }
         }
 
-        // Настоящий дом: Codex и Claude Code берутся из профиля пользователя; в тестовом доме — только свои каталоги.
+        // 真正的主目录：Codex 和 Claude Code 取自用户配置文件；在测试主目录中——只有各自的目录。
         var realHome = string.Equals(Path.GetFullPath(context.Home), Path.GetFullPath(FreehandPaths.Home()), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         var codexRoot = realHome ? null : Path.Combine(context.Home, ".codex", "sessions");
         var claudeRoot = realHome ? null : Path.Combine(context.Home, ".claude", "projects");
@@ -59,8 +59,8 @@ public static class MaintenanceCommands
         return 0;
     }
 
-    /// <summary>Команда <c>update</c>: установщика у сборки .NET нет — подсказка обновить исходники и пересобрать.</summary>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>update</c>：.NET 构建版没有安装器——提示更新源码并重新构建。</summary>
+    /// <param name="context">运行上下文。</param>
     public static int Update(CommandContext context)
     {
         context.Out.WriteLine(
@@ -69,9 +69,9 @@ public static class MaintenanceCommands
         return 0;
     }
 
-    /// <summary>Команда <c>gc [--days N] [--dry-run]</c>: освобождает место под <c>~/.freehand</c>, не следуя по ссылкам.</summary>
-    /// <param name="args">Аргументы после <c>gc</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>gc [--days N] [--dry-run]</c>：清理 <c>~/.freehand</c> 下的空间，不跟随符号链接。</summary>
+    /// <param name="args"><c>gc</c> 之后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static int Gc(IReadOnlyList<string> args, CommandContext context)
     {
         var days = 30.0;
@@ -131,7 +131,7 @@ public static class MaintenanceCommands
             }
         }
 
-        // 1. Корзина старше --days; из свежей запоминаем префиксы имён, чтобы не тронуть её trace.
+        // 1. 删除早于 --days 的回收站；对较新的回收站记住其名称前缀，以免误删其中的 trace。
         var trash = Path.Combine(home, "trash");
         var trashedIds = new HashSet<string>(StringComparer.Ordinal);
         if (Directory.Exists(trash))
@@ -159,12 +159,12 @@ public static class MaintenanceCommands
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // запись исчезла — пропускаем
+                    // 记录已消失——跳过
                 }
             }
         }
 
-        // 2. Осиротевшие trace (сессии удалены).
+        // 2. 孤立的 trace（会话已被删除）。
         var sessionsDir = Path.Combine(home, "sessions");
         var knownIds = new HashSet<string>(StringComparer.Ordinal);
         if (Directory.Exists(sessionsDir))
@@ -189,7 +189,7 @@ public static class MaintenanceCommands
             }
         }
 
-        // 3. Большие выводы инструментов в сессиях старше --days.
+        // 3. 会话早于 --days 的工具大输出。
         if (Directory.Exists(sessionsDir))
         {
             foreach (var entry in Directory.EnumerateDirectories(sessionsDir).Order(StringComparer.Ordinal))
@@ -222,7 +222,7 @@ public static class MaintenanceCommands
             }
         }
 
-        // 4. Брошенные репозитории снимков (рабочий каталог исчез) и git gc --auto у живых.
+        // 4. 被遗弃的快照仓库（工作目录已消失），以及存活仓库的 git gc --auto。
         var snapshots = Path.Combine(home, "snapshots");
         var git = FindOnPath(context, "git");
         if (Directory.Exists(snapshots) && (File.GetAttributes(snapshots) & FileAttributes.ReparsePoint) == 0)
@@ -247,7 +247,7 @@ public static class MaintenanceCommands
                         target = string.Empty;
                     }
 
-                    // Несмонтированный диск выглядит как удалённый проект, поэтому репозиторий должен быть ещё и старым.
+                    // 未挂载的磁盘看起来像项目已被删除，因此仓库必须同时足够旧。
                     if (target.Length > 0 && !Directory.Exists(target) && !File.Exists(target)
                         && new DateTimeOffset(Directory.GetLastWriteTimeUtc(repo), TimeSpan.Zero) < cutoff)
                     {
@@ -263,7 +263,7 @@ public static class MaintenanceCommands
             }
         }
 
-        // 5. Старые ротированные web.log.*.
+        // 5. 旧的轮转日志 web.log.*。
         if (Directory.Exists(home))
         {
             foreach (var oldLog in Directory.EnumerateFiles(home, "web.log.*").Order(StringComparer.Ordinal))
@@ -289,8 +289,8 @@ public static class MaintenanceCommands
         return 0;
     }
 
-    /// <summary>Команда <c>doctor</c>: офлайн-самопроверка окружения и безопасности, ноль вызовов API.</summary>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary><c>doctor</c> 命令：对环境和安全的离线自检，零 API 调用。</summary>
+    /// <param name="context">启动上下文。</param>
     public static int Doctor(CommandContext context)
     {
         var ok = true;
@@ -308,7 +308,7 @@ public static class MaintenanceCommands
         var platform = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "win32" : OperatingSystem.IsMacOS() ? "darwin" : "linux";
         context.Out.WriteLine($"Freehand {Version} doctor ({platform}, .NET {Environment.Version})");
 
-        // 1. Git (нужен для /undo и @file).
+        // 1. Git（/undo 和 @file 需要）。
         var git = FindOnPath(context, "git");
         if (git is not null)
         {
@@ -319,7 +319,7 @@ public static class MaintenanceCommands
             Row(null, "git", "not found (/undo snapshots disabled)");
         }
 
-        // 2. Оболочка.
+        // 2. Shell 外壳。
         string? shellPath;
         try
         {
@@ -332,7 +332,7 @@ public static class MaintenanceCommands
 
         Row(shellPath is not null, "shell", shellPath ?? "neither bash nor pwsh found on PATH");
 
-        // 3. Учётные данные и права личных файлов.
+        // 3. 凭据与个人文件的权限。
         var configured = CredentialsConfigured(context);
         Row(configured, "credentials", configured ? "configured" : "not configured — run `freehand login` or set an API key");
         if (!OperatingSystem.IsWindows())
@@ -352,7 +352,7 @@ public static class MaintenanceCommands
             }
         }
 
-        // 4. Прокси и инструменты.
+        // 4. 代理与工具。
         var proxies = new[] { "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY" }
             .Select(name => (Name: name, Value: context.Env(name)))
             .Where(p => !string.IsNullOrEmpty(p.Value))
@@ -367,7 +367,7 @@ public static class MaintenanceCommands
         var node = FindOnPath(context, "node") is not null ? "yes" : "no";
         Row(true, "tools", $"editor={editor}, clipboard={clipboard}, node={node}");
 
-        // 5. Занятое место под ~/.freehand.
+        // 5. ~/.freehand 占用的磁盘空间。
         var sizes = new (string Name, long Bytes)[]
         {
             ("sessions", SafePath.DirBytes(Path.Combine(context.Home, "sessions"))),
@@ -384,10 +384,10 @@ public static class MaintenanceCommands
     }
 
     /// <summary>
-    /// Скрывает имя пользователя и пароль в URL прокси перед показом в диагностике (как <c>cli._proxy_display</c>):
-    /// до последнего <c>@</c> после схемы — <c>***</c>.
+    /// 在诊断输出前隐藏代理 URL 中的用户名和密码（对应 <c>cli._proxy_display</c>）：
+    /// 将协议之后最后一个 <c>@</c> 之前的内容替换为 <c>***</c>。
     /// </summary>
-    /// <param name="value">Значение переменной прокси.</param>
+    /// <param name="value">代理变量的值。</param>
     public static string ProxyDisplay(string value)
     {
         var match = System.Text.RegularExpressions.Regex.Match(value, @"^[A-Za-z][A-Za-z0-9+.-]*://");
@@ -405,7 +405,7 @@ public static class MaintenanceCommands
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            // Нет настроек хоста или ключа — проверяем config.json и auth.json, как оригинал.
+            // 没有主机设置或密钥——像原版一样检查 config.json 和 auth.json。
         }
 
         var config = UserConfig.Load(context.Home);
@@ -446,9 +446,9 @@ public static class MaintenanceCommands
         return provider == "openai-responses" && AuthFile.HasLogin(context.Home);
     }
 
-    /// <summary>Ищет программу в PATH (порт <c>shutil.which</c>): без текущего каталога, с PATHEXT на Windows.</summary>
-    /// <param name="context">Контекст запуска (даёт PATH).</param>
-    /// <param name="command">Имя программы.</param>
+    /// <summary>在 PATH 中查找程序（移植自 <c>shutil.which</c>）：不含当前目录，Windows 上支持 PATHEXT。</summary>
+    /// <param name="context">启动上下文（提供 PATH）。</param>
+    /// <param name="command">程序名称。</param>
     public static string? FindOnPath(CommandContext context, string command)
     {
         var path = context.Env("PATH") ?? string.Empty;
@@ -579,7 +579,7 @@ public static class MaintenanceCommands
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
-            // git gc --auto необязателен
+            // git gc --auto 是可选的
         }
     }
 }

@@ -11,13 +11,13 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Web;
 
-/// <summary>То, что держит один процесс сервера: домашний каталог, открытые сессии, настройки и рабочая панель.</summary>
+/// <summary>持有单个服务器进程的内容：主目录、打开的会话、设置和工作面板。</summary>
 public sealed partial class WebHub
 {
-    /// <summary>Сколько проектов и сессий в каждом показывать в списке по умолчанию.</summary>
+    /// <summary>列表中默认显示的每个项目的项目数和会话数。</summary>
     public const int MaxListed = 60;
 
-    /// <summary>Службы с ключом API: имя — метка, провайдер, переменная окружения (session.SERVICES).</summary>
+    /// <summary>带 API 密钥的服务：名称 — 标签、提供者、环境变量（session.SERVICES）。</summary>
     public static readonly (string Id, string Label, string Provider, string Env)[] KeyServices =
     [
         ("openai", "OpenAI", "openai-responses", "OPENAI_API_KEY"),
@@ -37,7 +37,7 @@ public sealed partial class WebHub
         ("azure", "Azure OpenAI", "openai-responses", "AZURE_OPENAI_API_KEY"),
     ];
 
-    /// <summary>Службы со входом Google Cloud (session.SERVICES с auth google): метка, провайдер, шаблон адреса, модель.</summary>
+    /// <summary>使用 Google Cloud 登录的服务（带 auth google 的 session.SERVICES）：标签、提供者、地址模板、模型。</summary>
     public static readonly (string Id, string Label, string Provider, string ApiBase, string Model)[] GoogleServices =
     [
         ("vertex", "Google Vertex AI", "openai-chat",
@@ -46,7 +46,7 @@ public sealed partial class WebHub
             "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global", "claude-opus-5-5"),
     ];
 
-    /// <summary>Настройки веб-страницы, которые можно менять через /api/settings, и их допустимые значения.</summary>
+    /// <summary>可通过 /api/settings 修改的网页设置及其允许的取值。</summary>
     public static readonly Dictionary<string, string?[]> SettingsChoices = new(StringComparer.Ordinal)
     {
         ["show_thinking"] = [null, "titles", "full", "off"],
@@ -56,7 +56,7 @@ public sealed partial class WebHub
         ["next_question"] = [null, "false", "true"],
     };
 
-    /// <summary>Собственные команды страницы: файл или навык с тем же именем их не заменяет.</summary>
+    /// <summary>页面自有命令：同名文件或技能不会将其覆盖。</summary>
     public static readonly string[] PageCommands =
     [
         "new", "model", "effort", "diff", "undo", "rewind", "context", "rename", "export", "copy", "mcp", "skills",
@@ -70,7 +70,7 @@ public sealed partial class WebHub
     private readonly WebServerOptions options;
     private double active = WebJson.Now();
 
-    /// <summary>Создаёт центр сервера поверх настроек запуска.</summary>
+    /// <summary>在启动配置之上创建服务器中心。</summary>
     public WebHub(WebServerOptions options)
     {
         this.options = options;
@@ -80,19 +80,19 @@ public sealed partial class WebHub
         this.Workbench = new Workbench(this);
     }
 
-    /// <summary>Домашний каталог Freehand (сессии, настройки, корзина).</summary>
+    /// <summary>Freehand 主目录（会话、设置、回收站）。</summary>
     public string Home { get; }
 
-    /// <summary>Рабочий каталог, из которого запущен сервер.</summary>
+    /// <summary>服务器启动时所在的工作目录。</summary>
     public string Cwd { get; }
 
-    /// <summary>Рабочая панель: файлы, Git, терминалы, состояние интерфейса.</summary>
+    /// <summary>工作面板：文件、Git、终端、界面状态。</summary>
     public Workbench Workbench { get; }
 
-    /// <summary>HTML-предпросмотр на отдельном loopback-портале (html_preview.py).</summary>
+    /// <summary>在独立的 loopback 端口上的 HTML 预览（html_preview.py）。</summary>
     public HtmlPreviews Previews { get; } = new();
 
-    /// <summary>Отмечает запрос: фоновый сервер не завершается, пока страница открыта.</summary>
+    /// <summary>标记请求：只要页面处于打开状态，后台服务器就不会退出。</summary>
     public void Touch()
     {
         lock (this.gate)
@@ -101,7 +101,7 @@ public sealed partial class WebHub
         }
     }
 
-    /// <summary>Сколько секунд ничего не шло и страниц не было открыто; 0, пока идёт ход или открыта страница.</summary>
+    /// <summary>多少秒内没有任何输出且没有打开的页面；在回合进行中或页面打开时为 0。</summary>
     public double IdleFor()
     {
         var watched = this.controllers.Values.Any(c => c.HasListeners);
@@ -117,7 +117,7 @@ public sealed partial class WebHub
         }
     }
 
-    /// <summary>Останавливает текущие ходы и ждёт их завершения до 15 секунд (daemon.py).</summary>
+    /// <summary>停止当前回合并等待其完成，最多 15 秒（daemon.py）。</summary>
     public async Task ShutdownAsync()
     {
         foreach (var controller in this.Controllers)
@@ -132,23 +132,23 @@ public sealed partial class WebHub
         }
     }
 
-    /// <summary>Закрывает терминалы и HTML-предпросмотр при остановке сервера.</summary>
+    /// <summary>服务器停止时关闭终端和 HTML 预览。</summary>
     public void CloseResources()
     {
         this.Workbench.CloseAllTerminals();
         this.Previews.Close();
     }
 
-    /// <summary>Версия в ответах API.</summary>
+    /// <summary>API 响应中的版本号。</summary>
     public string Version => this.options.Version;
 
-    /// <summary>Идентификатор сборки для /api/ping.</summary>
+    /// <summary>用于 /api/ping 的程序集标识符。</summary>
     public string Build => this.options.Build;
 
-    /// <summary>Открытые контроллеры сессий.</summary>
+    /// <summary>公开的会话控制器。</summary>
     public IReadOnlyCollection<SessionController> Controllers => this.controllers.Values.ToList();
 
-    /// <summary>Открывает контроллер существующей сессии; нет такой — 404.</summary>
+    /// <summary>打开已有会话的控制器；不存在则返回 404。</summary>
     public SessionController Controller(string sid)
     {
         if (this.controllers.TryGetValue(sid, out var existing))
@@ -180,10 +180,10 @@ public sealed partial class WebHub
         }
     }
 
-    /// <summary>Убирает контроллер из памяти (после удаления сессии).</summary>
+    /// <summary>从内存中移除控制器（删除会话之后）。</summary>
     public void ForgetController(string sid) => this.controllers.TryRemove(sid, out _);
 
-    /// <summary>Каталог папки из запроса: раскрывает ~, проверяет существование и что это каталог.</summary>
+    /// <summary>解析请求中的文件夹目录：展开 ~，检查其存在且确为目录。</summary>
     public string Folder(string? raw)
     {
         if (string.IsNullOrEmpty(raw))
@@ -206,7 +206,7 @@ public sealed partial class WebHub
         return Path.GetFullPath(expanded);
     }
 
-    /// <summary>Явный выбор «No project» отличается от отсутствия cwd; иначе — каталог из запроса.</summary>
+    /// <summary>显式选择「No project」与未提供 cwd 不同；否则使用请求中的目录。</summary>
     public string? Location(JsonObject data)
     {
         if (data["no_project"] is JsonValue nv
@@ -224,7 +224,7 @@ public sealed partial class WebHub
         return this.Folder(WebJson.GetString(data, "cwd"));
     }
 
-    /// <summary>Каталог из строковых параметров запроса (cwd, no_project).</summary>
+    /// <summary>从字符串请求参数（cwd、no_project）解析目录。</summary>
     public string? Location(IEnumerable<KeyValuePair<string, string>> query)
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -241,7 +241,7 @@ public sealed partial class WebHub
         return this.Folder(map.GetValueOrDefault("cwd"));
     }
 
-    /// <summary>Сессии для списка: все с сообщениями или ходами, последние использованные первыми.</summary>
+    /// <summary>用于列表的会话：包含所有有消息或回合的会话，最近使用的排在前面。</summary>
     public List<JsonObject> ListedSessions()
     {
         var list = SessionStore.AllSessions(this.Home);
@@ -264,7 +264,7 @@ public sealed partial class WebHub
         return list.OrderByDescending(s => SessionStore.GetNumber(s, "asked")).ToList();
     }
 
-    /// <summary>Строка сессии для боковой панели.</summary>
+    /// <summary>侧边栏的会话条目。</summary>
     public JsonObject Row(JsonObject s)
     {
         var id = WebJson.GetString(s, "id");
@@ -282,7 +282,7 @@ public sealed partial class WebHub
             ("archived", WebJson.IsTrue(s, "archived")));
     }
 
-    /// <summary>Проекты боковой панели с их сессиями (аналог Hub.projects).</summary>
+    /// <summary>侧边栏项目及其会话（对应 Hub.projects）。</summary>
     public JsonArray Projects(string? cwd, int limit = MaxListed, HashSet<string>? every = null,
         List<JsonObject>? found = null)
     {
@@ -361,7 +361,7 @@ public sealed partial class WebHub
         return result;
     }
 
-    /// <summary>Сессия интерактивная (в веб-созданных всегда true).</summary>
+    /// <summary>会话是否为交互式（网页创建的会话始终为 true）。</summary>
     public static bool IsInteractive(JsonObject s) =>
         !(s["interactive"] is JsonValue v && v.TryGetValue<bool>(out var flag) && !flag);
 }

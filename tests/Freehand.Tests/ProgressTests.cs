@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Напоминания о прогрессе, заметка об обрезанном ответе и заметка о прерывании пользователем.</summary>
+/// <summary>进度提醒、关于被截断回复的备注，以及用户中断的备注。</summary>
 public sealed class ProgressTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-progress-" + Guid.NewGuid().ToString("N"));

@@ -5,10 +5,10 @@ using Freehand.Auth;
 
 namespace Freehand.Web;
 
-/// <summary>Настройки, учётные данные и обзор состояния — вторая часть центра сервера.</summary>
+/// <summary>设置、凭据与状态概览——服务器中心的第二部分。</summary>
 public sealed partial class WebHub
 {
-    /// <summary>Обзор для /api/state: проекты, сессии, закреплённые, настройки новой сессии.</summary>
+    /// <summary>供 /api/state 使用的概览：项目、会话、置顶项、新会话设置。</summary>
     public JsonObject Overview(string? cwd, int limit, HashSet<string> every, bool everyNoProject)
     {
         var found = this.ListedSessions();
@@ -93,7 +93,7 @@ public sealed partial class WebHub
             ("git", cwd is not null && GitTools.Root(cwd) is not null));
     }
 
-    /// <summary>Идентификатор списка моделей соединения (хеш, не раскрывающий адрес и ключ).</summary>
+    /// <summary>连接的模型列表标识符（哈希，不泄露地址和密钥）。</summary>
     public static string ModelsScope(JsonObject cfg)
     {
         JsonArray key;
@@ -115,7 +115,7 @@ public sealed partial class WebHub
             .ToLowerInvariant();
     }
 
-    /// <summary>Как сервис сессии называется для боковой панели (аналог ui.service_text).</summary>
+    /// <summary>会话服务在侧边栏中的名称（类似 ui.service_text）。</summary>
     public static string ServiceText(JsonObject cfg, string kind = "")
     {
         var provider = Connections.NormalizeProvider(WebJson.GetString(cfg, "provider"));
@@ -162,7 +162,7 @@ public sealed partial class WebHub
         return "OpenAI API";
     }
 
-    /// <summary>Можно ли новой сессии подписать запросы (аналог Hub.ready).</summary>
+    /// <summary>新会话能否对请求进行签名（类似 Hub.ready）。</summary>
     public bool Ready(JsonObject settings)
     {
         if (settings["gateway"] is JsonObject gw && WebJson.GetString(gw, "api_base").Length > 0)
@@ -188,13 +188,13 @@ public sealed partial class WebHub
         return this.CredentialsProblem(cfg) is null;
     }
 
-    /// <summary>Чем подписан запрос конфига (source, variable, ready, saved).</summary>
+    /// <summary>配置请求的签名来源（source、variable、ready、saved）。</summary>
     public JsonObject Credential(JsonObject config) => Connections.Credential(config, this.Home);
 
-    /// <summary>Готов ли хотя бы один источник ключа для конфига.</summary>
+    /// <summary>是否至少存在一个可用于配置的密钥来源。</summary>
     public bool CredentialReady(JsonObject config) => WebJson.IsTrue(this.Credential(config), "ready");
 
-    /// <summary>Почему конфиг ничего не может подписать; null — всё в порядке (аналог session.credentials_problem).</summary>
+    /// <summary>配置为何无法对任何内容进行签名；null 表示一切正常（类似 session.credentials_problem）。</summary>
     public string? CredentialsProblem(JsonObject cfg)
     {
         var provider = Connections.NormalizeProvider(WebJson.GetString(cfg, "provider"));
@@ -259,7 +259,7 @@ public sealed partial class WebHub
                + "  freehand login anthropic   save an Anthropic API key and use Claude models";
     }
 
-    /// <summary>Подписывает ли запрос вход ChatGPT (аналог agent.plan_signs).</summary>
+    /// <summary>是否由 ChatGPT 对请求入口进行签名（类似 agent.plan_signs）。</summary>
     public static bool PlanSigns(JsonObject cfg, string home)
     {
         if (Connections.NormalizeProvider(WebJson.GetString(cfg, "provider")) != "openai-responses")
@@ -295,7 +295,7 @@ public sealed partial class WebHub
         return SessionStore.HasLogin(home);
     }
 
-    /// <summary>Строки учётных данных для панели настроек: никогда сами ключи.</summary>
+    /// <summary>用于设置面板的凭据行：绝不包含密钥本身。</summary>
     public JsonArray Credentials()
     {
         var signedIn = SessionStore.HasLogin(this.Home);
@@ -336,7 +336,7 @@ public sealed partial class WebHub
         return rows;
     }
 
-    /// <summary>Какая строка credentials() соответствует новым сессиям.</summary>
+    /// <summary>哪一条 credentials() 行对应新的会话。</summary>
     public string? CurrentService(JsonObject s)
     {
         if (s["gateway"] is JsonObject)
@@ -360,7 +360,7 @@ public sealed partial class WebHub
         return Connections.ServiceOf(provider, baseUrl);
     }
 
-    /// <summary>Адрес службы по умолчанию из встроенных пресетов (для сравнения api_base).</summary>
+    /// <summary>内置预设中的默认服务地址（用于比较 api_base）。</summary>
     public static string PresetBase(string service) => service switch
     {
         "openai" => "https://api.openai.com/v1",
@@ -381,7 +381,7 @@ public sealed partial class WebHub
         _ => "https://api.openai.com/v1",
     };
 
-    /// <summary>Ответ панели настроек (аналог Hub.settings).</summary>
+    /// <summary>设置面板的响应（相当于 Hub.settings）。</summary>
     public JsonObject Settings(string? cwd)
     {
         JsonObject s;
@@ -452,7 +452,7 @@ public sealed partial class WebHub
                 ("sessions", SessionStore.SessionsDir(this.Home)))));
     }
 
-    /// <summary>Конфигурация из полей верхнего уровня настроек.</summary>
+    /// <summary>由设置中的顶层字段构成的配置。</summary>
     public static JsonObject ConfigFromSettings(JsonObject s)
     {
         var cfg = new JsonObject();
@@ -471,7 +471,7 @@ public sealed partial class WebHub
         return cfg;
     }
 
-    /// <summary>Сохраняет ключ API, введённый в настройках (аналог Hub.save_key).</summary>
+    /// <summary>保存在设置中输入的 API 密钥（相当于 Hub.save_key）。</summary>
     public void SaveKey(string service, string key, bool makeDefault)
     {
         var spec = KeyServices.FirstOrDefault(k => k.Id == service);
@@ -489,7 +489,7 @@ public sealed partial class WebHub
         }
     }
 
-    /// <summary>Делает службу провайдером новых сессий (аналог Hub.use_service).</summary>
+    /// <summary>使该服务成为新会话的提供方（相当于 Hub.use_service）。</summary>
     public void UseService(string service)
     {
         if (service == "copilot")
@@ -513,7 +513,7 @@ public sealed partial class WebHub
         this.SetDefaultProvider(spec.Provider, service);
     }
 
-    /// <summary>Записывает провайдера и пресет службы в настройки (session.set_default_provider).</summary>
+    /// <summary>将提供方和服务预设写入设置（session.set_default_provider）。</summary>
     public void SetDefaultProvider(string provider, string? service)
     {
         var extra = new JsonObject();
@@ -541,7 +541,7 @@ public sealed partial class WebHub
         Connections.SwitchProvider(this.Home, provider, extra);
     }
 
-    /// <summary>Выход из службы: удаляет сохранённый ключ или вход ChatGPT.</summary>
+    /// <summary>退出服务：删除已保存的密钥或 ChatGPT 登录。</summary>
     public void SignOut(string service)
     {
         var spec = KeyServices.FirstOrDefault(k => k.Id == service);

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Пользовательские команды-сообщения: /init, /review, свои файлы и навыки (порт usercommands.py).</summary>
+/// <summary>用户命令消息：/init、/review、自己的文件和技能（usercommands.py 的移植）。</summary>
 public sealed class UserCommandsTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-usercommands-").FullName;

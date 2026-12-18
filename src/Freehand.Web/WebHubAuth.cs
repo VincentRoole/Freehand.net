@@ -3,7 +3,7 @@ using Freehand.Auth;
 
 namespace Freehand.Web;
 
-/// <summary>Вход ChatGPT из панели настроек: фоновая попытка и её состояние (Hub.sign_in).</summary>
+/// <summary>从设置面板登录 ChatGPT：后台尝试及其状态（Hub.sign_in）。</summary>
 public sealed partial class WebHub
 {
     private readonly Lock signinGate = new();
@@ -12,7 +12,7 @@ public sealed partial class WebHub
         ["url"] = null, ["error"] = null, ["done"] = false, ["code"] = null, ["service"] = null,
     };
 
-    /// <summary>Снимок состояния входа для панели настроек.</summary>
+    /// <summary>设置面板的登录状态快照。</summary>
     public JsonObject SigninSnapshot()
     {
         lock (this.signinGate)
@@ -28,7 +28,7 @@ public sealed partial class WebHub
         }
     }
 
-    /// <summary>Начинает вход ChatGPT; адрес для браузера появляется в signin.url (Hub.sign_in).</summary>
+    /// <summary>开始 ChatGPT 登录；浏览器访问地址出现在 signin.url 中（Hub.sign_in）。</summary>
     public JsonObject SignIn()
     {
         var state = new JsonObject
@@ -73,7 +73,7 @@ public sealed partial class WebHub
         return this.SigninSnapshot();
     }
 
-    /// <summary>Вход GitHub Copilot: сначала согласие на файл вместо связки ключей, затем код устройства (Hub.sign_in_copilot).</summary>
+    /// <summary>GitHub Copilot 登录：先确认同意写入文件而非密钥链，然后进行设备码登录（Hub.sign_in_copilot）。</summary>
     public JsonObject SignInCopilot(bool allowPlaintext = false)
     {
         if (!Copilot.Available)
@@ -84,7 +84,7 @@ public sealed partial class WebHub
         var store = new AuthStore(this.Home);
         if (!allowPlaintext)
         {
-            // Ничего не запускаем: страница сначала спрашивает, можно ли хранить вход в файле.
+            // 什么都不启动：页面先询问是否允许将登录信息存储到文件中。
             return new JsonObject
             {
                 ["service"] = "copilot",
@@ -175,7 +175,7 @@ public sealed partial class WebHub
         return this.SigninSnapshot();
     }
 
-    /// <summary>Вход Google Cloud из веб-панели: фоновая попытка, адрес появляется в signin.url.</summary>
+    /// <summary>从网页面板登录 Google Cloud：后台尝试，地址出现在 signin.url 中。</summary>
     public JsonObject SignInGoogle()
     {
         var state = new JsonObject

@@ -8,30 +8,30 @@ using Serilog.Events;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Журнал работы поверх Serilog. Всё, что в него идёт, сначала очищается от ключа API.</summary>
-/// <param name="log">Приёмник.</param>
-/// <param name="apiKey">Ключ API, который не должен попасть в журнал.</param>
+/// <summary>基于 Serilog 的工作日志。所有写入其中的内容都会先清除 API 密钥。</summary>
+/// <param name="log">接收器。</param>
+/// <param name="apiKey">不应进入日志的 API 密钥。</param>
 public sealed class Journal
 {
     private readonly ILogger log;
     private readonly Lock secretGate = new();
     private readonly List<string> secrets = [];
 
-    /// <summary>Создаёт журнал с исходным ключом API для маскирования.</summary>
+    /// <summary>创建一个带有原始 API 密钥用于掩码处理的日志。</summary>
     public Journal(ILogger log, string apiKey)
     {
         this.log = log;
         this.AddSecret(apiKey);
     }
 
-    /// <summary>Пишет ли журнал обычную активность (уровень Information), в том числе текст модели.</summary>
+    /// <summary>日志是否记录常规活动（Information 级别），包括模型文本。</summary>
     public bool ShowsInformation => this.log.IsEnabled(LogEventLevel.Information);
 
-    /// <summary>Добавляет ключ API в список секретов, вырезаемых из всех сообщений журнала.</summary>
+    /// <summary>将 API 密钥添加到需要从所有日志消息中剔除的机密列表。</summary>
     public void AddSecret(string? secret)
     {
-        // ponytail: значения короче 8 символов не вырезаются — это заглушки локальных серверов, а не ключи,
-        // и замена «local» или «x» испортила бы весь текст.
+        // ponytail: 短于 8 个字符的值不会被剔除——它们是本地服务器的占位符，而非密钥，
+        // 且替换 «local» 或 «x» 会破坏整个文本。
         if (secret is { Length: >= 8 })
         {
             lock (this.secretGate)
@@ -44,7 +44,7 @@ public sealed class Journal
         }
     }
 
-    /// <summary>Заменяет известные ключи на <c>***</c> — то же, что делает <see cref="Write(LogEventLevel, string)"/>.</summary>
+    /// <summary>将已知密钥替换为 <c>***</c>——与 <see cref="Write(LogEventLevel, string)"/> 所做的相同。</summary>
     public string Mask(string text)
     {
         var sanitized = text;
@@ -59,10 +59,10 @@ public sealed class Journal
         return sanitized;
     }
 
-    /// <summary>Пишет строку, заменяя известные ключи на <c>***</c>.</summary>
+    /// <summary>写入一行，将已知密钥替换为 <c>***</c>。</summary>
     public void Write(LogEventLevel level, string text) => this.log.Write(level, "{Text:l}", this.Mask(text));
 
-    /// <summary>Пишет событие ядра.</summary>
+    /// <summary>写入内核事件。</summary>
     public void Write(AgentEvent e) => this.Write(LogEventLevel.Information, e switch
     {
         ModelThinkingEvent thinking => $"[thinking]\n{thinking.Text}",
@@ -81,7 +81,7 @@ public sealed class Journal
         _ => e.GetType().Name,
     });
 
-    /// <summary>Пишет сбой задачи — без трассировки стека.</summary>
+    /// <summary>写入任务失败——不包含堆栈跟踪。</summary>
     public void Error(Exception exception)
     {
         var cause = exception is AggregateException { InnerException: { } inner } ? inner : exception;
@@ -92,7 +92,7 @@ public sealed class Journal
             _ => 0,
         };
 
-        // Ответ сервера на неверный ключ повторяет часть ключа (начало и конец), поэтому его текст не выводится.
+        // 服务器对无效密钥的响应会包含密钥的一部分（开头和结尾），因此不输出其文本。
         this.Write(LogEventLevel.Error, status is (int)HttpStatusCode.Unauthorized or (int)HttpStatusCode.Forbidden
             ? $"freehand-agents: ошибка авторизации (HTTP {status}): провайдер отклонил запрос — проверьте ApiKey и доступ к модели."
             : $"freehand-agents: ошибка: {cause.Message}");

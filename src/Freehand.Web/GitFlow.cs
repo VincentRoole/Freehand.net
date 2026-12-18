@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
-/// <summary>Действия Git из шапки и композера: коммит, push, PR, рабочее дерево (аналог gitflow.py).</summary>
+/// <summary>来自顶栏和编辑器的 Git 操作：提交、推送、PR、工作树（类似 gitflow.py）。</summary>
 public static partial class GitFlow
 {
     private static readonly Regex RemotePattern = new(@"^[\w.-]+@([\w.-]+):([\w./-]+?)(?:\.git)?/?$", RegexOptions.Compiled);
@@ -14,7 +14,7 @@ public static partial class GitFlow
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string), (long At, JsonObject? Pr)> PrCache = new();
 
-    /// <summary>Веб-адрес удалённого репозитория для страниц compare и pull request.</summary>
+    /// <summary>用于 compare 和 pull request 页面的远程仓库 Web 地址。</summary>
     public static string? WebUrl(string remote)
     {
         remote = remote.Trim();
@@ -39,7 +39,7 @@ public static partial class GitFlow
         }
     }
 
-    /// <summary>Ветка по умолчанию удалённого репозитория или репозитория.</summary>
+    /// <summary>远程仓库或仓库的默认分支。</summary>
     public static string DefaultBranch(string root, string remote)
     {
         var head = remote.Length > 0 ? Try(root, "symbolic-ref", "--quiet", "--short", $"refs/remotes/{remote}/HEAD") : string.Empty;
@@ -53,7 +53,7 @@ public static partial class GitFlow
         return new[] { "main", "master", "trunk" }.FirstOrDefault(branches.Contains) ?? string.Empty;
     }
 
-    /// <summary>Открытый или последний pull request ветки через gh, если он установлен; кэш на минуту.</summary>
+    /// <summary>通过 gh 获取分支的打开或最近一个 pull request（如果已安装）；缓存一分钟。</summary>
     public static JsonObject? PullRequest(string root, string branch)
     {
         if (branch.Length == 0 || branch.StartsWith('-') || !Tool("gh"))
@@ -88,7 +88,7 @@ public static partial class GitFlow
         return found;
     }
 
-    /// <summary>Есть ли программа в PATH.</summary>
+    /// <summary>程序是否在 PATH 中。</summary>
     public static bool Tool(string name)
     {
         var pathVar = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
@@ -96,14 +96,14 @@ public static partial class GitFlow
             .Any(dir => File.Exists(Path.Combine(dir, OperatingSystem.IsWindows() ? name + ".exe" : name)));
     }
 
-    /// <summary>Главное рабочее дерево репозитория (первое в списке worktree).</summary>
+    /// <summary>仓库的主工作树（worktree 列表中的第一个）。</summary>
     public static string MainWorktree(string root)
     {
         var first = Try(root, "worktree", "list", "--porcelain").Split('\n')[0];
         return first.StartsWith("worktree ", StringComparison.Ordinal) ? Path.GetFullPath(first[9..].Trim()) : root;
     }
 
-    /// <summary>Что шапка и композер показывают о репозитории, и одно предлагаемое действие.</summary>
+    /// <summary>页头和合成器所显示的仓库信息，以及一个建议的操作。</summary>
     public static JsonObject Summary(string cwd, bool pr = true)
     {
         string root;
@@ -159,7 +159,7 @@ public static partial class GitFlow
         return summary;
     }
 
-    /// <summary>Одно действие шапки по состоянию ветки.</summary>
+    /// <summary>页头根据分支状态提供的一个操作。</summary>
     public static JsonObject QuickAction(JsonObject s)
     {
         static JsonObject Hint(string label, string why) =>
@@ -227,7 +227,7 @@ public static partial class GitFlow
             : Hint("Up to date", "Nothing to commit or push.");
     }
 
-    /// <summary>Добавляет всё и коммитит с сообщением.</summary>
+    /// <summary>添加所有更改并以指定消息提交。</summary>
     public static string CommitAll(string root, string message)
     {
         if (message.Trim().Length == 0)
@@ -239,7 +239,7 @@ public static partial class GitFlow
         return GitTools.Git(root, ["commit", "-m", message.Length > 10000 ? message[..10000] : message], 120);
     }
 
-    /// <summary>План push текущей ветки: ветка, удалённый репозиторий, ветка назначения, ставить ли upstream.</summary>
+    /// <summary>当前分支的 push 计划：分支、远程仓库、目标分支、是否设置 upstream。</summary>
     public static (string Branch, string Remote, string Into, bool Track) PushPlan(string root, string? upstream = null)
     {
         var branch = Try(root, "branch", "--show-current");
@@ -275,7 +275,7 @@ public static partial class GitFlow
         return (branch, RemoteName(remotes.Contains("origin") ? "origin" : remotes[0], remotes), branch, true);
     }
 
-    /// <summary>Проверяет имя удалённого репозитория по списку настроенных.</summary>
+    /// <summary>根据已配置的列表校验远程仓库名称。</summary>
     public static string RemoteName(string raw, IReadOnlyList<string> remotes)
     {
         if (raw.Length == 0 || raw.Length > 200 || raw.Contains("..", StringComparison.Ordinal)
@@ -287,11 +287,11 @@ public static partial class GitFlow
         return raw;
     }
 
-    /// <summary>Проверяет имя ветки через git check-ref-format.</summary>
+    /// <summary>通过 git check-ref-format 校验分支名称。</summary>
     public static bool ValidBranch(string root, string name) =>
         name.Length > 0 && !name.StartsWith('-') && Try(root, "check-ref-format", "--branch", name) == name;
 
-    /// <summary>Push текущей ветки одним явным refspec; <paramref name="expect"/> должен совпасть с целью.</summary>
+    /// <summary>用一个明确的 refspec push 当前分支；<paramref name="expect"/> 必须与目标一致。</summary>
     public static string Push(string root, string? upstream = null, string? expect = null)
     {
         var (branch, remote, into, track) = PushPlan(root, upstream);
@@ -312,7 +312,7 @@ public static partial class GitFlow
              .. track ? new[] { "--set-upstream" } : [], "--", remote, $"refs/heads/{branch}:refs/heads/{into}"], 120);
     }
 
-    /// <summary>Создаёт pull request через gh или возвращает адрес страницы compare.</summary>
+    /// <summary>通过 gh 创建 pull request，或返回 compare 页面地址。</summary>
     public static JsonObject CreatePr(string root, string title = "", string body = "", string? expect = null)
     {
         var s = Summary(root, pr: false);
@@ -369,7 +369,7 @@ public static partial class GitFlow
         return WebJson.Obj(("url", $"{web}/compare/{compareBase}...{compareHead}?expand=1"), ("created", false));
     }
 
-    /// <summary>Новое рабочее дерево репозитория на новой ветке в ~/.freehand/worktrees.</summary>
+    /// <summary>在新分支上于 ~/.freehand/worktrees 中创建新的仓库工作树。</summary>
     public static string NewWorktree(string home, string project, string branch, string baseBranch = "")
     {
         var root = GitTools.Root(project) ?? throw new WorkbenchException("This folder is not a Git repository.");
@@ -415,7 +415,7 @@ public static partial class GitFlow
         return Path.GetFullPath(target);
     }
 
-    /// <summary>Вливает ветку связанного рабочего дерева в ветку главной папки; конфликт отменяется.</summary>
+    /// <summary>将关联工作树的分支合并到主目录的分支；发生冲突则取消。</summary>
     public static JsonObject MergeBack(string worktree)
     {
         var root = GitTools.Root(worktree) ?? throw new WorkbenchException("This folder is not a Git repository.");

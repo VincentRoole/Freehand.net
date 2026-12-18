@@ -6,27 +6,27 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Web;
 
-/// <summary>Сессии на диске, настройки, доверие к папкам — в раскладке оригинала FreeHand поверх каталога ядра.</summary>
+/// <summary>磁盘上的会话、设置、文件夹信任关系——按照原有 FreeHand 的布局存放在内核目录之上。</summary>
 public static partial class SessionStore
 {
-    /// <summary>Сколько картинок можно приложить к одному сообщению.</summary>
+    /// <summary>一条消息最多可以附带多少张图片。</summary>
     public const int ImagesMax = 8;
 
-    /// <summary>Предел подготовленной картинки в байтах.</summary>
+    /// <summary>预处理后图片的大小上限（字节）。</summary>
     public const int ImageOutputMax = 4_000_000;
 
-    /// <summary>Предел картинки-вложения до подготовки.</summary>
+    /// <summary>预处理前附件图片的大小上限。</summary>
     public const int ImageInputMax = 20_000_000;
 
-    /// <summary>Сколько символов вывода команды отдаётся интерфейсу.</summary>
+    /// <summary>命令输出提供给界面的字符数。</summary>
     public const int OutputMax = 20_000;
 
     private static readonly ConcurrentDictionary<string, object> SettingsGates = new();
 
-    /// <summary>Замок настроек домашнего каталога: один для чтения-изменения-записи config.json.</summary>
+    /// <summary>主目录设置的锁：用于对 config.json 的读取-修改-写入，只有一个。</summary>
     public static object SettingsGateFor(string home) => SettingsGates.GetOrAdd(Path.GetFullPath(home), _ => new object());
 
-    /// <summary>Домашний каталог Freehand только владельцу на Unix (0700).</summary>
+    /// <summary>Freehand 主目录，在 Unix 上仅限所有者访问（0700）。</summary>
     public static void SecureHome(string home)
     {
         Directory.CreateDirectory(home);
@@ -43,13 +43,13 @@ public static partial class SessionStore
         }
     }
 
-    /// <summary>Каталог сессий: <c>&lt;home&gt;/sessions</c>.</summary>
+    /// <summary>会话目录：<c>&lt;home&gt;/sessions</c>。</summary>
     public static string SessionsDir(string home) => Path.Combine(home, "sessions");
 
-    /// <summary>Каталог конкретной сессии.</summary>
+    /// <summary>具体某个会话的目录。</summary>
     public static string SessionPath(string home, string id) => Path.Combine(SessionsDir(home), id);
 
-    /// <summary>MIME картинки по первым байтам; <see langword="null"/> — это не поддерживаемая картинка.</summary>
+    /// <summary>根据图片前几个字节判断 MIME 类型；<see langword="null"/> 表示不是受支持的图片。</summary>
     public static string? ImageMime(byte[] data)
     {
         if (data.Length >= 8 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47)
@@ -76,7 +76,7 @@ public static partial class SessionStore
         return null;
     }
 
-    /// <summary>Сохраняет картинку в <c>images/</c> под следующим номером; возвращает имя файла.</summary>
+    /// <summary>按下一个编号将图片保存到 <c>images/</c>；返回文件名。</summary>
     public static string StoreImage(string folder, byte[] data)
     {
         Directory.CreateDirectory(folder);
@@ -114,7 +114,7 @@ public static partial class SessionStore
         }
     }
 
-    /// <summary>Сохранённые картинки сессии по порядку имён.</summary>
+    /// <summary>会话已保存的图片，按文件名顺序排列。</summary>
     public static List<string> StoredImages(string dir)
     {
         var folder = Path.Combine(dir, "images");
@@ -127,7 +127,7 @@ public static partial class SessionStore
             .Select(n => n!).OrderBy(n => n, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Читает настройки из <c>&lt;home&gt;/config.json</c>; битый файл — <see cref="SettingsException"/>.</summary>
+    /// <summary>从 <c>&lt;home&gt;/config.json</c> 读取设置；文件损坏则抛出 <see cref="SettingsException"/>。</summary>
     public static JsonObject ReadSettings(string home)
     {
         var path = Path.Combine(home, "config.json");
@@ -165,7 +165,7 @@ public static partial class SessionStore
         }
     }
 
-    /// <summary>Настройки или пустой объект, если файл нельзя прочитать (для интерфейса, который не должен падать).</summary>
+    /// <summary>读取设置；如果文件无法读取则返回空对象（供不应崩溃的界面使用）。</summary>
     public static JsonObject LoadSettings(string home)
     {
         try
@@ -178,7 +178,7 @@ public static partial class SessionStore
         }
     }
 
-    /// <summary>Записывает настройки атомарно через временный файл.</summary>
+    /// <summary>通过临时文件原子性地写入设置。</summary>
     public static void WriteSettings(string home, JsonObject data)
     {
         SecureHome(home);
@@ -186,7 +186,7 @@ public static partial class SessionStore
         WebJson.WriteAtomic(Path.Combine(home, "config.json"), data);
     }
 
-    /// <summary>Держит активный профиль соединения в согласии с полями верхнего уровня.</summary>
+    /// <summary>使活动连接配置文件与顶层字段保持一致。</summary>
     public static void SyncConnection(JsonObject data)
     {
         var cid = WebJson.GetString(data, "active_connection");
@@ -211,7 +211,7 @@ public static partial class SessionStore
         profile["config"] = config;
     }
 
-    /// <summary>Меняет один ключ настроек; битый файл не перезаписывается.</summary>
+    /// <summary>修改一个设置键；文件损坏时不进行覆盖。</summary>
     public static void SaveSetting(string home, string key, JsonNode? value)
     {
         lock (SettingsGateFor(home))
@@ -222,7 +222,7 @@ public static partial class SessionStore
         }
     }
 
-    /// <summary>Сохраняет настройку сессии в config.json, только если сессия на активном подключении (session.save_session_setting).</summary>
+    /// <summary>仅当会话使用活动连接时，才将会话设置保存到 config.json（session.save_session_setting）。</summary>
     public static void SaveSessionSetting(string home, JsonObject config, string key, JsonNode? value)
     {
         lock (SettingsGateFor(home))
@@ -252,7 +252,7 @@ public static partial class SessionStore
         }
     }
 
-    /// <summary>Удаляет ключ настроек.</summary>
+    /// <summary>删除一个设置键。</summary>
     public static void RemoveSetting(string home, string key)
     {
         lock (SettingsGateFor(home))
@@ -263,14 +263,14 @@ public static partial class SessionStore
         }
     }
 
-    /// <summary>Ключи API из <c>auth.json</c> (переменная окружения — значение).</summary>
+    /// <summary><c>auth.json</c> 中的 API 键（环境变量 — 值）。</summary>
     public static JsonObject ApiKeys(string home)
     {
         var auth = WebJson.ReadObject(Path.Combine(home, "auth.json"));
         return auth?["api_keys"] is JsonObject keys ? (JsonObject)keys.DeepClone() : new JsonObject();
     }
 
-    /// <summary>Сохраняет или удаляет ключ API в <c>auth.json</c>.</summary>
+    /// <summary>在 <c>auth.json</c> 中保存或删除 API 键。</summary>
     public static void SetApiKey(string home, string env, string? key)
     {
         SecureHome(home);
@@ -293,11 +293,11 @@ public static partial class SessionStore
         }
     }
 
-    /// <summary>Атомарная запись закрытого файла (auth.json) с правами 0600 на Unix.</summary>
+    /// <summary>以原子方式写入受保护的文件（auth.json），在 Unix 上权限为 0600。</summary>
     public static void PrivateWrite(string path, JsonNode? node) =>
         WebJson.WriteAtomic(path, node, UnixFileMode.UserRead | UnixFileMode.UserWrite);
 
-    /// <summary>Есть ли вход ChatGPT (refresh_token в auth.json, плоский или в active-аккаунте).</summary>
+    /// <summary>是否已登录 ChatGPT（auth.json 中的 refresh_token，位于顶层或 active 账户中）。</summary>
     public static bool HasLogin(string home)
     {
         var auth = WebJson.ReadObject(Path.Combine(home, "auth.json"));
@@ -316,7 +316,7 @@ public static partial class SessionStore
                && WebJson.GetString(account, "refresh_token").Length > 0;
     }
 
-    /// <summary>Токен доступа входа ChatGPT из auth.json, если он сохранён.</summary>
+    /// <summary>auth.json 中保存的 ChatGPT 登录访问令牌（若已保存）。</summary>
     public static string AccessToken(string home)
     {
         var auth = WebJson.ReadObject(Path.Combine(home, "auth.json"));
@@ -337,7 +337,7 @@ public static partial class SessionStore
             : string.Empty;
     }
 
-    /// <summary>Почта или тариф активного входа ChatGPT для строки учётных данных.</summary>
+    /// <summary>用于凭据行的 ChatGPT 活动登录的邮箱或套餐。</summary>
     public static string LoginDetail(string home)
     {
         var auth = WebJson.ReadObject(Path.Combine(home, "auth.json"));
@@ -354,7 +354,7 @@ public static partial class SessionStore
         return email.Length > 0 ? email : WebJson.GetString(account, "plan");
     }
 
-    /// <summary>Выход из ChatGPT: забыть токены, сохранив выданный client_id и остальные ключи.</summary>
+    /// <summary>退出 ChatGPT：忘记令牌，但保留已颁发的 client_id 和其他键。</summary>
     public static void ClearLogin(string home)
     {
         var path = Path.Combine(home, "auth.json");
@@ -381,7 +381,7 @@ public static partial class SessionStore
         PrivateWrite(path, auth);
     }
 
-    /// <summary>Ключ для переменной окружения: сначала окружение процесса, затем auth.json.</summary>
+    /// <summary>环境变量键的查找：先查进程环境，再查 auth.json。</summary>
     public static string ApiKey(string home, string env)
     {
         if (env.Length == 0)
@@ -398,14 +398,14 @@ public static partial class SessionStore
         return WebJson.GetString(ApiKeys(home), env);
     }
 
-    /// <summary>Ключ доверия к папке: корень репозитория Git или сама папка.</summary>
+    /// <summary>文件夹信任的键：Git 仓库根目录或文件夹本身。</summary>
     public static string ProjectKey(string cwd)
     {
         var full = Path.GetFullPath(cwd);
         return GitTools.Root(full) ?? full;
     }
 
-    /// <summary>Решение о доверии к папке: true/false или null, если не спрашивали.</summary>
+    /// <summary>文件夹信任决定：true/false，若未询问则为 null。</summary>
     public static bool? Trust(string home, string cwd)
     {
         var projects = LoadSettings(home)["projects"] as JsonObject;
@@ -418,7 +418,7 @@ public static partial class SessionStore
         };
     }
 
-    /// <summary>Записывает решение о доверии к папке в настройки.</summary>
+    /// <summary>将文件夹信任决定写入设置。</summary>
     public static void SetTrust(string home, string cwd, bool trusted)
     {
         lock (SettingsGateFor(home))
@@ -433,7 +433,7 @@ public static partial class SessionStore
 }
     public static partial class SessionStore
     {
-        /// <summary>Конфигурация, которую получила бы новая сессия в этой папке (аналог session.new_config).</summary>
+        /// <summary>新会话在此文件夹中将获得的配置（类似 session.new_config）。</summary>
         public static JsonObject NewConfig(string home, string cwd, bool project)
         {
             var settings = LoadSettings(home);
@@ -548,7 +548,7 @@ public static partial class SessionStore
             return config;
         }
 
-        /// <summary>Создаёт каталог новой сессии со всеми файлами; возвращает полный путь каталога.</summary>
+        /// <summary>创建包含所有文件的新会话目录；返回目录的完整路径。</summary>
         public static string Create(string home, string? cwd, bool interactive, bool web, JsonObject? worktree = null,
             bool? project = null)
         {
@@ -600,7 +600,7 @@ public static partial class SessionStore
             return dir;
         }
 
-        /// <summary>Сведения о сессии для списков и состояния (аналог session.info).</summary>
+        /// <summary>用于列表和状态的会话信息（类似 session.info）。</summary>
         public static JsonObject Info(string dir)
         {
             var path = Path.Combine(dir, "session.json");
@@ -640,7 +640,7 @@ public static partial class SessionStore
             return data;
         }
 
-        /// <summary>Записи о сообщениях сессии (messages.json) — к чему возвращают rewind и undo.</summary>
+        /// <summary>会话消息记录（messages.json）——rewind 和 undo 返回的目标。</summary>
         public static JsonArray ReadMessages(string dir)
         {
             try
@@ -654,27 +654,27 @@ public static partial class SessionStore
             }
         }
 
-        /// <summary>Сохраняет messages.json атомарно.</summary>
+        /// <summary>以原子方式保存 messages.json。</summary>
         public static void SaveMessages(string dir, JsonArray records) =>
             WebJson.WriteAtomic(Path.Combine(dir, "messages.json"), records);
 
-        /// <summary>Метаданные сессии из <c>.state/meta.json</c>.</summary>
+        /// <summary>来自 <c>.state/meta.json</c> 的会话元数据。</summary>
         public static JsonObject ReadMeta(string dir) =>
             WebJson.ReadObject(Path.Combine(dir, ".state", "meta.json")) ?? new JsonObject();
 
-        /// <summary>Сохраняет метаданные сессии.</summary>
+        /// <summary>保存会话元数据。</summary>
         public static void WriteMeta(string dir, JsonObject meta) =>
             WebJson.WriteAtomic(Path.Combine(dir, ".state", "meta.json"), meta);
 
-        /// <summary>Конфигурация сессии из config.json.</summary>
+        /// <summary>来自 config.json 的会话配置。</summary>
         public static JsonObject ReadConfig(string dir) =>
             WebJson.ReadObject(Path.Combine(dir, "config.json")) ?? new JsonObject();
 
-        /// <summary>Сохраняет конфигурацию сессии.</summary>
+        /// <summary>保存会话配置。</summary>
         public static void WriteConfig(string dir, JsonObject config) =>
             WebJson.WriteAtomic(Path.Combine(dir, "config.json"), config);
 
-        /// <summary>Все сессии, в которых отправляли сообщения или шёл ход модели; последние использованные первыми.</summary>
+        /// <summary>所有发送过消息或进行过模型推理的会话；最近使用的排在最前。</summary>
         public static List<JsonObject> AllSessions(string home)
         {
             var root = SessionsDir(home);
@@ -706,7 +706,7 @@ public static partial class SessionStore
             return found.OrderByDescending(s => GetNumber(s, "asked")).ToList();
         }
 
-        /// <summary>Числовое поле объекта (double/int), иначе 0.</summary>
+        /// <summary>对象的数值字段（double/int），否则返回 0。</summary>
         public static double GetNumber(JsonObject obj, string key)
         {
             if (obj[key] is JsonValue value)
@@ -725,7 +725,7 @@ public static partial class SessionStore
             return 0;
         }
 
-        /// <summary>Ставит сессии название в session.json.</summary>
+        /// <summary>在 session.json 中设置会话标题。</summary>
         public static void SetTitle(string dir, string title)
         {
             var path = Path.Combine(dir, "session.json");
@@ -734,7 +734,7 @@ public static partial class SessionStore
             WebJson.WriteAtomic(path, data);
         }
 
-        /// <summary>Ставит или снимает флаг pinned/archived в session.json.</summary>
+        /// <summary>在 session.json 中设置或取消 pinned/archived 标志。</summary>
         public static void SetFlag(string dir, string name, bool on)
         {
             var path = Path.Combine(dir, "session.json");
@@ -756,7 +756,7 @@ public static partial class SessionStore
             WebJson.WriteAtomic(path, data);
         }
 
-        /// <summary>Переносит каталог сессии в корзину Freehand (trash/) с отметкой времени.</summary>
+        /// <summary>将会话目录移动到带时间戳的 Freehand 回收站（trash/）。</summary>
         public static string MoveToTrash(string home, string dir)
         {
             var trash = Path.Combine(home, "trash");

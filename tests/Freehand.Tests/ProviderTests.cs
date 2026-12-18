@@ -11,8 +11,8 @@ using Xunit;
 namespace Freehand.Tests;
 
 /// <summary>
-/// Оба провайдера против локальной заглушки API: вызов средства, лимит ответа и ключ доходят до запроса,
-/// а ошибка авторизации не выдаёт ключ.
+/// 两个提供方对接本地 API 桩：工具调用、响应限制和密钥都会传达到请求，
+/// 而授权错误不会泄露密钥。
 /// </summary>
 public sealed class ProviderTests : IDisposable
 {
@@ -67,7 +67,7 @@ public sealed class ProviderTests : IDisposable
         await serving;
 
         Assert.Equal("готово", result);
-        // Оба SDK передают ключ API в заголовке Authorization: Bearer.
+        // 两个 SDK 都通过 Authorization: Bearer 标头传递 API 密钥。
         Assert.All(requests, r => Assert.Equal($"Bearer {Key}", r.Key));
         Assert.Contains($"\"{limitField}\":4321", requests[0].Body);
         Assert.Contains("\"model\":\"vendor/model:q4\"", requests[0].Body);
@@ -82,7 +82,7 @@ public sealed class ProviderTests : IDisposable
     {
         var (url, listener) = StartStub();
         using var stub = listener;
-        // Настоящий OpenAI повторяет в ответе начало и конец ключа.
+        // 真正的 OpenAI 会在响应中回显密钥的开头和结尾。
         var serving = Task.Run(async () => await Respond(
             await listener.GetContextAsync(), 401,
             """{"type":"error","error":{"type":"authentication_error","message":"Incorrect API key provided: sk-test-***cdef"}}"""),
@@ -111,7 +111,7 @@ public sealed class ProviderTests : IDisposable
 
     private static (string Url, HttpListener Listener) StartStub()
     {
-        // Свободный порт на localhost: заглушка не видна в сети.
+        // localhost 上的空闲端口：桩不会暴露在网络中。
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
         var port = ((IPEndPoint)probe.LocalEndpoint).Port;

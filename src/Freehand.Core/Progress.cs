@@ -1,21 +1,21 @@
 namespace Freehand.Core;
 
 /// <summary>
-/// Напоминания о прогрессе для интерактивной сессии: инструкция в системном промпте и ограниченный бюджет молчания
-/// на один ход пользователя. Часть порта <c>runtime/progress.py</c>.
+/// 交互式会话的进度提醒：系统提示词中的指令以及针对单次用户回合的有限沉默预算。
+/// <c>runtime/progress.py</c> 端口的一部分。
 /// </summary>
 internal sealed class ProgressReminder(TimeProvider time)
 {
-    /// <summary>Сколько пустых ответов подряд включают напоминание.</summary>
+    /// <summary>连续多少次空回复会触发提醒。</summary>
     public const int SilentResponses = 5;
 
-    /// <summary>Сколько секунд молчания включают напоминание.</summary>
+    /// <summary>沉默多少秒会触发提醒。</summary>
     public static readonly TimeSpan SilentPeriod = TimeSpan.FromSeconds(60);
 
-    /// <summary>Сколько напоминаний отправляется за один ход пользователя.</summary>
+    /// <summary>单个用户回合内最多发送多少次提醒。</summary>
     public const int MaxReminders = 3;
 
-    /// <summary>Инструкция о прогрессе, дописываемая к системному промпту.</summary>
+    /// <summary>追加到系统提示词中的进度指令。</summary>
     public const string Prompt =
         "\n## Progress updates\n"
         + "Before your first tool call, state in one sentence what you are about to do. While working, give short updates at\n"
@@ -27,7 +27,7 @@ internal sealed class ProgressReminder(TimeProvider time)
         + "next tool call in the same response: a reply without a tool call ends your turn. Finish with the result, not a promise\n"
         + "to keep working.\n";
 
-    /// <summary>Текст напоминания, которое уходит модели отдельной заметкой.</summary>
+    /// <summary>以单独消息形式发送给模型的提醒文本。</summary>
     public const string ReminderText =
         "[harness] The user hasn't heard from you in a while. As you continue, keep them updated when there's "
         + "something to tell: a finding, a change of plan, or a blocker. One short sentence is enough; don't "
@@ -39,10 +39,10 @@ internal sealed class ProgressReminder(TimeProvider time)
     private int silent;
     private int sent;
 
-    /// <summary>Сколько напоминаний уже отправлено с последнего содержательного ответа.</summary>
+    /// <summary>自上一个有实质内容的回复以来已发送的提醒次数。</summary>
     public int Sent => this.sent;
 
-    /// <summary>Учитывает ответ модели: непустой текст сбрасывает счетчик молчания, пустой — увеличивает.</summary>
+    /// <summary>统计模型回复：非空文本重置沉默计数器，空文本则递增。</summary>
     public void Observe(string? text)
     {
         if (!string.IsNullOrWhiteSpace(text))
@@ -57,7 +57,7 @@ internal sealed class ProgressReminder(TimeProvider time)
         }
     }
 
-    /// <summary>Возвращает текст напоминания, если пора, или <see langword="null"/>.</summary>
+    /// <summary>如果时间到了，返回提醒文本，否则返回 <see langword="null"/>。</summary>
     public string? Note()
     {
         if (this.silent == 0 || this.sent >= MaxReminders)

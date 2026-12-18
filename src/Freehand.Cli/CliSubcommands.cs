@@ -15,60 +15,60 @@ using OpenAI.Chat;
 
 namespace Freehand.Cli;
 
-/// <summary>Окружение подкоманды <c>freehand</c>: дом, каталог, потоки и окружение (для тестов — без терминала).</summary>
+/// <summary>子命令 <c>freehand</c> 的环境：主目录、目录、流和环境（用于测试时无终端）。</summary>
 public sealed class CliCommandContext
 {
-    /// <summary>Домашний каталог Freehand.</summary>
+    /// <summary>Freehand 的主目录。</summary>
     public string Home { get; init; } = FreehandPaths.Home();
 
-    /// <summary>Рабочий каталог.</summary>
+    /// <summary>工作目录。</summary>
     public string WorkingDirectory { get; init; } = Environment.CurrentDirectory;
 
-    /// <summary>Вывод.</summary>
+    /// <summary>输出。</summary>
     public TextWriter Out { get; init; } = Console.Out;
 
-    /// <summary>Ошибки.</summary>
+    /// <summary>错误。</summary>
     public TextWriter Error { get; init; } = Console.Error;
 
-    /// <summary>Ввод.</summary>
+    /// <summary>输入。</summary>
     public TextReader In { get; init; } = Console.In;
 
-    /// <summary>Переменные окружения.</summary>
+    /// <summary>环境变量。</summary>
     public Func<string, string?> Env { get; init; } = Environment.GetEnvironmentVariable;
 
-    /// <summary>Есть ли терминал.</summary>
+    /// <summary>是否存在终端。</summary>
     public bool Interactive { get; init; }
 
-    /// <summary>Отмена.</summary>
+    /// <summary>取消。</summary>
     public CancellationToken Cancellation { get; init; }
 
-    /// <summary>Клиент модели для <c>check</c>; <see langword="null"/> — настоящий OpenAI-совместимый клиент.</summary>
+    /// <summary>用于 <c>check</c> 的模型客户端；<see langword="null"/> — 真正的 OpenAI 兼容客户端。</summary>
     public Func<ModelSelection, IChatClient>? ClientFactory { get; init; }
 }
 
-/// <summary>Выбор модели для проверки и <c>models</c> в облегчённом CLI.</summary>
-/// <param name="Name">Имя подключения.</param>
-/// <param name="Model">Модель.</param>
-/// <param name="BaseUrl">Адрес API.</param>
-/// <param name="ApiKey">Ключ.</param>
-/// <param name="ContextWindow">Окно контекста из каталога.</param>
+/// <summary>轻量 CLI 中用于检查的模型选择和 <c>models</c>。</summary>
+/// <param name="Name">连接名称。</param>
+/// <param name="Model">模型。</param>
+/// <param name="BaseUrl">API 地址。</param>
+/// <param name="ApiKey">密钥。</param>
+/// <param name="ContextWindow">目录中的上下文窗口。</param>
 public sealed record ModelSelection(string Name, string Model, Uri? BaseUrl, string ApiKey, int? ContextWindow);
 
 /// <summary>
-/// Подкоманды <c>freehand</c> (порт <c>cli.py</c> в облегчённом виде): те же имена, что у <c>freehand-agents</c>,
-/// поверх ядра и окружения. Сложные сетевые возможности (<c>mcp tools/call</c>, <c>trace --verify</c>) — в
-/// <c>freehand-agents</c>; здесь <c>web</c> и <c>acp</c> поднимаются напрямую через Freehand.Web/Freehand.Acp.
+/// <c>freehand</c> 的子命令（<c>cli.py</c> 的轻量移植）：与 <c>freehand-agents</c> 相同的名称，
+/// 构建于核心和环境之上。复杂的网络功能（<c>mcp tools/call</c>、<c>trace --verify</c>）位于
+/// <c>freehand-agents</c> 中；此处 <c>web</c> 和 <c>acp</c> 直接通过 Freehand.Web/Freehand.Acp 启动。
 /// </summary>
 public static class CliSubcommands
 {
-    /// <summary>Имена подкоманд.</summary>
+    /// <summary>子命令的名称。</summary>
     public static readonly IReadOnlyList<string> Names =
     [
         "login", "logout", "status", "models", "check", "sessions", "trace", "skills", "mcp",
         "gc", "doctor", "stats", "update", "acp", "web", "limits",
     ];
 
-    /// <summary>Справка по подкомандам <c>freehand</c>.</summary>
+    /// <summary><c>freehand</c> 子命令的帮助。</summary>
     public const string Help = """
     Подкоманды:
       login [служба] [--default] [--key-env NAME]  сохранить ключ API в ~/.freehand/auth.json (ChatGPT — нужен Freehand.Auth)
@@ -107,13 +107,13 @@ public static class CliSubcommands
 
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true };
 
-    /// <summary>Является ли слово подкомандой.</summary>
-    /// <param name="name">Первый аргумент.</param>
+    /// <summary>判断单词是否为子命令。</summary>
+    /// <param name="name">第一个参数。</param>
     public static bool IsCommand(string name) => Names.Contains(name, StringComparer.Ordinal);
 
-    /// <summary>Выполняет подкоманду <c>freehand</c>.</summary>
-    /// <param name="args">Аргументы, начиная с имени подкоманды.</param>
-    /// <param name="context">Контекст.</param>
+    /// <summary>执行 <c>freehand</c> 子命令。</summary>
+    /// <param name="args">从子命令名称开始的参数。</param>
+    /// <param name="context">上下文。</param>
     public static async Task<int> RunAsync(string[] args, CliCommandContext context)
     {
         var command = args[0];
@@ -304,7 +304,7 @@ public static class CliSubcommands
 
         if (service == "chatgpt")
         {
-            // TODO(Freehand.Auth): браузерный вход ChatGPT, когда проект Freehand.Auth появится.
+            // TODO(Freehand.Auth)：当 Freehand.Auth 项目出现时，实现 ChatGPT 的浏览器登录。
             context.Error.WriteLine("Sign-in with ChatGPT is not available in this build: the Freehand.Auth project is not integrated yet. "
                 + "Save an API key with `freehand login openai` or `freehand login anthropic`, or set it in the environment.");
             return 1;
@@ -432,7 +432,7 @@ public static class CliSubcommands
             return 0;
         }
 
-        // TODO(Freehand.Auth): отзыв refresh-токена на сервере; пока локальная очистка.
+        // TODO(Freehand.Auth)：在服务器上撤销 refresh 令牌；目前仅进行本地清除。
         foreach (var key in new[] { "access_token", "refresh_token", "id_token", "expires_at" })
         {
             account.Remove(key);
@@ -1236,7 +1236,7 @@ public static class CliSubcommands
         var action = before.Count > 0 ? before[0] : "list";
         if (action is "tools" or "call")
         {
-            // tools/call поднимает MCP-клиент ModelContextProtocol в freehand-agents; CLI передаёт команду ему.
+            // tools/call 在 freehand-agents 中启动 ModelContextProtocol 的 MCP 客户端；CLI 将命令传递给它。
             return ForwardToHost(["mcp", .. args], context,
                 "freehand mcp tools/call требуется freehand-agents (MCP-клиент живёт там).");
         }

@@ -10,15 +10,15 @@ using System.Text.Json.Nodes;
 namespace Freehand.Core;
 
 /// <summary>
-/// Окружение и инструкции для первого сообщения сессии (блок <c>&lt;context&gt;</c>), а также запомненное
-/// решение «доверять ли папке проекта» в <c>config.json</c> домашнего каталога.
+/// 会话第一条消息的环境与指令（<c>&lt;context&gt;</c> 块），以及在主目录 <c>config.json</c> 中记住的
+/// 「是否信任项目文件夹」的决定。
 /// </summary>
 public static class ProjectContext
 {
-    /// <summary>Имя файла инструкций проекта, который читается первым.</summary>
+    /// <summary>项目指令文件的名称，最先被读取。</summary>
     public const string AgentsFileName = "AGENTS.md";
 
-    /// <summary>Имя файла инструкций проекта, который читается, если <c>AGENTS.md</c> нет.</summary>
+    /// <summary>项目指令文件的名称，在没有 <c>AGENTS.md</c> 时读取。</summary>
     public const string ClaudeFileName = "CLAUDE.md";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -27,7 +27,7 @@ public static class ProjectContext
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    /// <summary>Корень репозитория git для <paramref name="directory"/> или <see langword="null"/> вне репозитория.</summary>
+    /// <summary><paramref name="directory"/> 所在的 git 仓库根目录，在仓库外则返回 <see langword="null"/>。</summary>
     public static string? GitRoot(string directory)
     {
         try
@@ -60,7 +60,7 @@ public static class ProjectContext
                 }
                 catch (InvalidOperationException)
                 {
-                    // процесс уже завершился
+                    // 进程已经结束
                 }
 
                 return null;
@@ -75,7 +75,7 @@ public static class ProjectContext
         }
     }
 
-    /// <summary>Ключ решения о доверии: корень репозитория или сам каталог, если репозитория нет.</summary>
+    /// <summary>信任决定的主键：仓库根目录，若无仓库则为该目录本身。</summary>
     public static string ProjectKey(string directory)
     {
         var resolved = Path.GetFullPath(directory);
@@ -83,8 +83,8 @@ public static class ProjectContext
     }
 
     /// <summary>
-    /// Сохраненное решение о доверии к папке: <see langword="true"/> — доверенная, <see langword="false"/> — нет,
-    /// <see langword="null"/> — про папку еще не спрашивали.
+    /// 已保存的文件夹信任决定：<see langword="true"/> 表示已信任，<see langword="false"/> 表示未信任，
+    /// <see langword="null"/> 表示尚未询问过该文件夹。
     /// </summary>
     public static bool? Trust(string home, string directory)
     {
@@ -114,7 +114,7 @@ public static class ProjectContext
             : null;
     }
 
-    /// <summary>Запоминает решение о доверии к папке, сохраняя остальные настройки <c>config.json</c>.</summary>
+    /// <summary>记住对文件夹的信任决定，同时保留 <c>config.json</c> 中的其余设置。</summary>
     public static void SetTrust(string home, string directory, bool trusted)
     {
         Directory.CreateDirectory(home);
@@ -146,8 +146,8 @@ public static class ProjectContext
     }
 
     /// <summary>
-    /// <c>AGENTS.md</c> (или <c>CLAUDE.md</c>) от корня репозитория до <paramref name="directory"/> включительно,
-    /// снаружи внутрь; в каждом каталоге берется первый существующий файл.
+    /// 从仓库根目录到 <paramref name="directory"/>（含）范围内的 <c>AGENTS.md</c>（或 <c>CLAUDE.md</c>），
+    /// 由外向内；每个目录取第一个存在的文件。
     /// </summary>
     public static IReadOnlyList<string> ProjectFiles(string directory)
     {
@@ -189,8 +189,8 @@ public static class ProjectContext
     }
 
     /// <summary>
-    /// Собирает блок <c>&lt;context&gt;</c> для первого сообщения новой сессии: окружение (каталог, ОС, оболочка,
-    /// дата, корень git), личные инструкции из домашнего каталога и инструкции проекта, если папке доверяют.
+    /// 为新会话的第一条消息收集 <c>&lt;context&gt;</c> 块：环境信息（目录、操作系统、shell、
+    /// 日期、git 根目录）、来自主目录的个人指令，以及在信任该文件夹时的项目指令。
     /// </summary>
     public static string BuildContextBlock(
         string workingDirectory,

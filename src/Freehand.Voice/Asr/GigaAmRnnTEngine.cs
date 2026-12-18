@@ -6,7 +6,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace Freehand.Voice.Asr;
 
-/// <summary>Движок GigaAM RNN-T на ONNX Runtime (encoder + decoder + joint + greedy-декодер).</summary>
+/// <summary>基于 ONNX Runtime 的 GigaAM RNN-T 引擎（encoder + decoder + joint + 贪心解码器）。</summary>
 public sealed class GigaAmRnnTEngine : IAsrEngine
 {
     private const int PredHidden = 320;

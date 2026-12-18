@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Детали провайдеров: картинки, Mistral ID, поле лимита токенов, системные сообщения Claude, content рассуждений.</summary>
+/// <summary>提供方细节：图片、Mistral ID、令牌限制字段、Claude 系统消息、推理 content。</summary>
 public sealed class Round2ProviderDetailsTests
 {
     private static readonly byte[] Png = Convert.FromBase64String(
@@ -124,7 +124,7 @@ public sealed class Round2ProviderDetailsTests
         Assert.Equal(123, openai.RootElement.GetProperty("max_completion_tokens").GetInt32());
         Assert.False(openai.RootElement.TryGetProperty("max_tokens", out _));
 
-        // Совместимость с существующим поведением порта: gpt-4o и неизвестное имя оставляют max_completion_tokens.
+        // 与现有端口行为保持兼容：gpt-4o 和未知名称保留 max_completion_tokens。
         var legacy = await SendChat("gpt-4o", "https://api.openai.com/v1", 55);
         Assert.Equal(55, legacy.RootElement.GetProperty("max_completion_tokens").GetInt32());
 
@@ -177,7 +177,7 @@ public sealed class Round2ProviderDetailsTests
             ["user", "system"],
             noteMarker.RootElement.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("role").GetString()).ToList());
 
-        // системное сообщение перед сообщением пользователя недопустимо — уходит текстом пользователя
+        // 用户消息之前不允许出现系统消息——会作为用户文本发送
         using var followedByUser = await SendAnthropic(
             "claude-opus-5",
             new ChatMessage(ChatRole.System, "sys"),
@@ -189,7 +189,7 @@ public sealed class Round2ProviderDetailsTests
         Assert.DoesNotContain("system", roles);
         Assert.Contains("note", followedByUser.RootElement.GetProperty("messages").GetRawText(), StringComparison.Ordinal);
 
-        // старые модели не принимают системные сообщения в диалоге
+        // 旧模型不接受对话中的系统消息
         using var oldModel = await SendAnthropic(
             "claude-sonnet-4-5",
             new ChatMessage(ChatRole.System, "sys"),
@@ -199,7 +199,7 @@ public sealed class Round2ProviderDetailsTests
             .Select(m => m.GetProperty("role").GetString()).ToList();
         Assert.Equal(["user", "user"], oldRoles);
 
-        // заметка после ответа модели тоже уходит пользователем
+        // 模型回复后的备注同样由用户发送
         using var afterAssistant = await SendAnthropic(
             "claude-opus-5",
             new ChatMessage(ChatRole.System, "sys"),

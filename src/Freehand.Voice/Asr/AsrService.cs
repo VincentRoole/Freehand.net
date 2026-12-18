@@ -4,7 +4,7 @@ using Freehand.Voice.Models;
 
 namespace Freehand.Voice.Asr;
 
-/// <summary>Управляет записью с микрофона, фоновым live-превью и финальным распознаванием.</summary>
+/// <summary>管理麦克风录音、后台实时预览和最终识别。</summary>
 public sealed class AsrService : IDisposable
 {
     private const int SampleRate = 16_000;
@@ -183,7 +183,7 @@ public sealed class AsrService : IDisposable
             }
             catch
             {
-                // При отмене игнорируем ошибки остановки устройства.
+                // 取消时忽略停止设备的错误。
             }
         }
 
@@ -193,7 +193,7 @@ public sealed class AsrService : IDisposable
         }
         catch
         {
-            // Отмена фонового цикла превью.
+            // 取消后台预览循环。
         }
 
         lock (this.captureGate)
@@ -252,7 +252,7 @@ public sealed class AsrService : IDisposable
         }
         catch
         {
-            // Завершение при Dispose.
+            // Dispose 时完成清理。
         }
 
         this.engineLock.Wait();
@@ -344,7 +344,7 @@ public sealed class AsrService : IDisposable
         }
         catch
         {
-            // Ошибка live-превью не прерывает запись: финальный проход обработает звук целиком.
+            // 实时预览错误不会中断录音：最终处理会处理完整音频。
         }
     }
 

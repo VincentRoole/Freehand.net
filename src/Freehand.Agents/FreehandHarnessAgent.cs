@@ -13,59 +13,59 @@ using ModelContextProtocol.Client;
 
 namespace Freehand.Agents;
 
-/// <summary>Гостевой бэкенд микро-ВМ Hyperlight для инструмента <c>execute_code</c>.</summary>
+/// <summary>Hyperlight 微虚拟机的访客后端，用于 <c>execute_code</c> 工具。</summary>
 public enum HyperlightBackendKind
 {
-    /// <summary>Встроенный интерпретатор JavaScript (не требует внешнего гостевого модуля).</summary>
+    /// <summary>内置 JavaScript 解释器（无需外部访客模块）。</summary>
     JavaScript,
 
-    /// <summary>Прекомпилированный AOT-модуль Python из пакета <c>Hyperlight.HyperlightSandbox.Guest.Python</c>.</summary>
+    /// <summary>来自包 <c>Hyperlight.HyperlightSandbox.Guest.Python</c> 的预编译 AOT Python 模块。</summary>
     Python,
 
-    /// <summary>Произвольный гостевой модуль <c>.wasm</c> или <c>.aot</c>, указанный в <see cref="FreehandHyperlightOptions.ModulePath"/>.</summary>
+    /// <summary>任意访客模块 <c>.wasm</c> 或 <c>.aot</c>，由 <see cref="FreehandHyperlightOptions.ModulePath"/> 指定。</summary>
     Wasm,
 }
 
-/// <summary>Настройки изолированного исполнения кода в микро-ВМ <see cref="HyperlightCodeActProvider"/>.</summary>
+/// <summary>微虚拟机 <see cref="HyperlightCodeActProvider"/> 中隔离执行代码的设置。</summary>
 public sealed class FreehandHyperlightOptions
 {
-    /// <summary>Включить ли микро-ВМ песочницу Hyperlight.</summary>
+    /// <summary>是否启用 Hyperlight 微虚拟机沙箱。</summary>
     public bool Enabled { get; init; }
 
-    /// <summary>Гостевой бэкенд (<see cref="HyperlightBackendKind.Python"/>, <see cref="HyperlightBackendKind.JavaScript"/> или <see cref="HyperlightBackendKind.Wasm"/>).</summary>
+    /// <summary>客户机（Guest）后端（<see cref="HyperlightBackendKind.Python"/>、<see cref="HyperlightBackendKind.JavaScript"/> 或 <see cref="HyperlightBackendKind.Wasm"/>）。</summary>
     public HyperlightBackendKind Backend { get; init; } = HyperlightBackendKind.Python;
 
-    /// <summary>Путь к <c>.wasm</c>/<c>.aot</c> модулю (обязателен для <see cref="HyperlightBackendKind.Wasm"/>).</summary>
+    /// <summary><c>.wasm</c>/<c>.aot</c> 模块的路径（对于 <see cref="HyperlightBackendKind.Wasm"/> 为必填）。</summary>
     public string? ModulePath { get; init; }
 
-    /// <summary>Размер кучи гостя (например, <c>"128Mi"</c>); <see langword="null"/> — значение по умолчанию бэкенда.</summary>
+    /// <summary>客户机堆大小（例如 <c>"128Mi"</c>）；<see langword="null"/> 表示使用后端默认值。</summary>
     public string? HeapSize { get; init; }
 
-    /// <summary>Размер стека гостя (например, <c>"35Mi"</c>); <see langword="null"/> — значение по умолчанию бэкенда.</summary>
+    /// <summary>客户机栈大小（例如 <c>"35Mi"</c>）；<see langword="null"/> 表示使用后端默认值。</summary>
     public string? StackSize { get; init; }
 
-    /// <summary>Таймаут одного вызова <c>execute_code</c>.</summary>
+    /// <summary>单次 <c>execute_code</c> 调用的超时时间。</summary>
     public TimeSpan? ExecutionTimeout { get; init; }
 
-    /// <summary>Возвращать ли модели подробные сообщения об ошибках выполнения внутри песочницы.</summary>
+    /// <summary>是否向模型返回沙箱内部详细的执行错误消息。</summary>
     public bool IncludeDetailedErrors { get; init; } = true;
 
-    /// <summary>Монтировать ли рабочий каталог агента как <c>/input</c> внутри песочницы.</summary>
+    /// <summary>是否将代理的工作目录挂载为沙箱内的 <c>/input</c>。</summary>
     public bool MountWorkingDirectory { get; init; } = true;
 
-    /// <summary>Дополнительные монтирования файлов и каталогов хоста внутрь песочницы.</summary>
+    /// <summary>将主机上的文件和目录额外挂载到沙箱内部。</summary>
     public IReadOnlyList<FileMount>? FileMounts { get; init; }
 
-    /// <summary>Белый список исходящих HTTP-доменов и методов, доступных из песочницы.</summary>
+    /// <summary>沙箱内可用的出站 HTTP 域名和方法的白名单。</summary>
     public IReadOnlyList<AllowedDomain>? AllowedDomains { get; init; }
 
-    /// <summary>Инструменты, проброшенные внутрь песочницы через <c>call_tool(...)</c>.</summary>
+    /// <summary>通过 <c>call_tool(...)</c> 传入沙箱内部的工具。</summary>
     public IReadOnlyList<AIFunction>? SandboxTools { get; init; }
 
-    /// <summary>Режим подтверждения вызовов <c>execute_code</c>.</summary>
+    /// <summary><c>execute_code</c> 调用的确认模式。</summary>
     public CodeActApprovalMode ApprovalMode { get; init; } = CodeActApprovalMode.NeverRequire;
 
-    /// <summary>Собирает <see cref="HyperlightCodeActProviderOptions"/> для заданного рабочего каталога.</summary>
+    /// <summary>为给定的工作目录构建 <see cref="HyperlightCodeActProviderOptions"/>。</summary>
     public HyperlightCodeActProviderOptions ToProviderOptions(string workingDirectory)
     {
         HyperlightCodeActProviderOptions providerOptions;
@@ -125,80 +125,80 @@ public sealed class FreehandHyperlightOptions
     }
 }
 
-/// <summary>Настройки агента на базе <see cref="HarnessAgent"/> (<c>Microsoft.Agents.AI.Harness</c>) и <c>Microsoft.Agents.AI.Hyperlight</c>.</summary>
+/// <summary>基于 <see cref="HarnessAgent"/>（<c>Microsoft.Agents.AI.Harness</c>）和 <c>Microsoft.Agents.AI.Hyperlight</c> 的代理设置。</summary>
 public sealed class FreehandHarnessOptions
 {
-    /// <summary>Рабочий каталог агента (для файловых инструментов и монтирования в Hyperlight).</summary>
+    /// <summary>代理的工作目录（用于文件工具和 Hyperlight 挂载）。</summary>
     public string WorkingDirectory { get; init; } = Environment.CurrentDirectory;
 
-    /// <summary>Дополнительные инструкции агента (например, каталог скиллов).</summary>
+    /// <summary>代理的附加指令（例如技能目录）。</summary>
     public string? Instructions { get; init; }
 
-    /// <summary>Окно контекста модели в токенах (включает встроенную компакцию <see cref="HarnessAgent"/> вместе с <see cref="MaxOutputTokens"/>).</summary>
+    /// <summary>模型的上下文窗口（以 token 计）（包含 <see cref="HarnessAgent"/> 的内置压缩，以及 <see cref="MaxOutputTokens"/>）。</summary>
     public int? ContextWindow { get; init; }
 
-    /// <summary>Лимит выходных токенов модели.</summary>
+    /// <summary>模型的输出 token 上限。</summary>
     public int? MaxOutputTokens { get; init; }
 
-    /// <summary>Тариф модели для подсчёта стоимости в <see cref="UsageSnapshot"/>.</summary>
+    /// <summary>模型的费率，用于在 <see cref="UsageSnapshot"/> 中计算成本。</summary>
     public ModelPricing? Pricing { get; init; }
 
-    /// <summary>Параметры рассуждений (thinking / reasoning).</summary>
+    /// <summary>推理参数（thinking / reasoning）。</summary>
     public ReasoningOptions? Reasoning { get; init; }
 
-    /// <summary>Максимальное число итераций вызова инструментов на один запрос.</summary>
+    /// <summary>单个请求的工具调用迭代次数上限。</summary>
     public int? MaximumIterationsPerRequest { get; init; } = 100;
 
-    /// <summary>Подключить ли <see cref="FileAccessProvider"/> для работы с файлами в <see cref="WorkingDirectory"/>.</summary>
+    /// <summary>是否挂载 <see cref="FileAccessProvider"/> 以操作 <see cref="WorkingDirectory"/> 中的文件。</summary>
     public bool EnableFileAccess { get; init; } = true;
 
-    /// <summary>Включить ли встроенный <see cref="FileMemoryProvider"/>.</summary>
+    /// <summary>是否启用内置的 <see cref="FileMemoryProvider"/>。</summary>
     public bool EnableFileMemory { get; init; }
 
-    /// <summary>Включить ли встроенный <see cref="TodoProvider"/>.</summary>
+    /// <summary>是否启用内置的 <see cref="TodoProvider"/>。</summary>
     public bool EnableTodoProvider { get; init; } = true;
 
-    /// <summary>Включить ли встроенный <see cref="AgentModeProvider"/>.</summary>
+    /// <summary>是否启用内置的 <see cref="AgentModeProvider"/>。</summary>
     public bool EnableAgentModeProvider { get; init; }
 
-    /// <summary>Включить ли встроенный <see cref="HostedWebSearchTool"/>.</summary>
+    /// <summary>是否启用内置的 <see cref="HostedWebSearchTool"/>。</summary>
     public bool EnableWebSearch { get; init; }
 
-    /// <summary>Включить ли обёртку <see cref="OpenTelemetryAgent"/>.</summary>
+    /// <summary>是否启用 <see cref="OpenTelemetryAgent"/> 包装器。</summary>
     public bool EnableOpenTelemetry { get; init; }
 
-    /// <summary>Автоматически одобрять все инструменты без интерактивного запроса (для headless/автономных запусков).</summary>
+    /// <summary>是否自动批准所有工具而无需交互式确认（用于 headless/自主运行）。</summary>
     public bool AutoApproveAllTools { get; init; }
 
-    /// <summary>Дополнительные инструменты (например, MCP и <c>load_skill</c>).</summary>
+    /// <summary>附加工具（例如 MCP 和 <c>load_skill</c>）。</summary>
     public IReadOnlyList<AIFunction>? AdditionalTools { get; init; }
 
-    /// <summary>Подключённые MCP-клиенты для обнаружения удалённых скиллов (SEP-2640) через <c>Microsoft.Agents.AI.Mcp</c>.</summary>
+    /// <summary>通过 <c>Microsoft.Agents.AI.Mcp</c> 连接的 MCP 客户端，用于发现远程技能（SEP-2640）。</summary>
     public IReadOnlyList<McpClient>? McpSkillClients { get; init; }
 
-    /// <summary>Настройки песочницы <see cref="HyperlightCodeActProvider"/>.</summary>
+    /// <summary><see cref="HyperlightCodeActProvider"/> 的沙箱设置。</summary>
     public FreehandHyperlightOptions? Hyperlight { get; init; }
 
-    /// <summary>Хранилище истории разговора (например, <c>ValkeyChatHistoryProvider</c>); <see langword="null"/> — история в памяти сессии.</summary>
+    /// <summary>对话历史存储（例如 <c>ValkeyChatHistoryProvider</c>）；<see langword="null"/> 表示使用会话内存中的历史。</summary>
     public ChatHistoryProvider? ChatHistoryProvider { get; init; }
 
-    /// <summary>Хуки AGENT-HOOKS-0.1; <see langword="null"/> — без хуков.</summary>
+    /// <summary>AGENT-HOOKS-0.1 钩子；<see langword="null"/> 表示不使用钩子。</summary>
     public FreehandHooks? Hooks { get; init; }
 }
 
 /// <summary>
-/// Агент Freehand поверх официального <see cref="HarnessAgent"/> (<c>Microsoft.Agents.AI.Harness</c>) с поддержкой
-/// изолированного исполнения кода в микро-ВМ <see cref="HyperlightCodeActProvider"/> (<c>Microsoft.Agents.AI.Hyperlight</c>),
-/// горячего переключения моделей и учёта токенов/стоимости.
+/// 基于官方 <see cref="HarnessAgent"/>（<c>Microsoft.Agents.AI.Harness</c>）的 Freehand 代理，支持
+/// 在微虚拟机 <see cref="HyperlightCodeActProvider"/>（<c>Microsoft.Agents.AI.Hyperlight</c>）中隔离执行代码、
+/// 模型热切换以及令牌/成本统计。
 /// </summary>
 /// <remarks>
-/// С хуками (<see cref="FreehandHarnessOptions.Hooks"/>) запуск проходит все восемь точек AGENT-HOOKS-0.1: <c>agent_startup</c>,
-/// <c>input</c>, <c>output</c> и <c>agent_shutdown</c> — вокруг запуска, <c>pre_model_call</c>/<c>post_model_call</c> — в клиенте
-/// модели под циклом вызова функций (каждый запрос отдельно), <c>pre_tool_call</c>/<c>post_tool_call</c> — в промежуточном
-/// слое вызова функций агента. При принуждении запрет средства, как в пакете, не выполняет его и возвращает модели ошибку
-/// средства; в режиме наблюдения вердикты только печатаются.
-/// ponytail: идущий запуск хранится в поле агента — один запуск на экземпляр за раз (так работает freehand-agents);
-/// для параллельных запусков нужен AsyncLocal, переживающий границы yield.
+/// 借助钩子（<see cref="FreehandHarnessOptions.Hooks"/>），运行会经过 AGENT-HOOKS-0.1 的全部八个触点：<c>agent_startup</c>、
+/// <c>input</c>、<c>output</c> 和 <c>agent_shutdown</c> —— 环绕运行；<c>pre_model_call</c>/<c>post_model_call</c> —— 位于模型客户端的
+/// 函数调用循环内部（每个请求单独触发）；<c>pre_tool_call</c>/<c>post_tool_call</c> —— 位于代理的函数调用
+/// 中间层。强制执行时，会像包内那样禁用工具、不执行它并向模型返回工具错误；
+/// 在观察模式下，裁定结果仅打印输出。
+/// ponytail: 正在进行的运行保存在代理字段中 —— 每个实例同一时间只能有一个运行（freehand-agents 就是这么工作的）；
+/// 要并行运行需要 AsyncLocal，它能在 yield 边界之间存活。
 /// </remarks>
 public sealed class FreehandHarnessAgent : AIAgent, IDisposable
 {
@@ -212,7 +212,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
     private HookRun? activeRun;
     private bool disposed;
 
-    /// <summary>Создаёт агента на базе <see cref="HarnessAgent"/> и опциональной песочницы Hyperlight.</summary>
+    /// <summary>基于 <see cref="HarnessAgent"/> 和可选的 Hyperlight 沙箱创建代理。</summary>
     public FreehandHarnessAgent(IChatClient client, FreehandHarnessOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -273,7 +273,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
             Tools = tools.Count > 0 ? tools : null,
         };
 
-        // Компакция в HarnessAgent активируется только при положительном окне и MaxOutputTokens < ContextWindow.
+        // 只有在窗口为正且 MaxOutputTokens < ContextWindow 时，HarnessAgent 才会启用压缩。
         int? compactionWindow = null;
         int? compactionOutput = null;
         if (options.ContextWindow is > 0 && options.MaxOutputTokens is >= 0 && options.MaxOutputTokens < options.ContextWindow)
@@ -347,13 +347,13 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
     /// <inheritdoc/>
     public override string Description => this.harness.Description ?? string.Empty;
 
-    /// <summary>Подключена ли к агенту песочница <see cref="HyperlightCodeActProvider"/>.</summary>
+    /// <summary>代理是否已连接 <see cref="HyperlightCodeActProvider"/> 沙箱。</summary>
     public bool HasHyperlight => this.hyperlightProvider is not null;
 
-    /// <summary>Текущая статистика токенов и стоимости всех запросов через этого агента.</summary>
+    /// <summary>通过此代理的所有请求的当前令牌与成本统计。</summary>
     public UsageSnapshot Usage => this.chatClient.Usage;
 
-    /// <summary>Переключает модель и её лимиты на лету без пересоздания <see cref="HarnessAgent"/> и потери сессии.</summary>
+    /// <summary>在不重新创建 <see cref="HarnessAgent"/> 且不丢失会话的情况下，动态切换模型及其限制。</summary>
     public void SwitchModel(
         IChatClient newClient,
         int? contextWindow = null,
@@ -361,7 +361,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         ModelPricing? pricing = null) =>
         this.chatClient.Switch(newClient, contextWindow, maxOutputTokens, pricing);
 
-    /// <summary>Включает или отключает режим рассуждений (thinking) для следующих запросов.</summary>
+    /// <summary>为后续请求启用或禁用推理（thinking）模式。</summary>
     public void SetReasoning(ReasoningOptions? reasoning) => this.chatClient.SetReasoning(reasoning);
 
     /// <inheritdoc/>
@@ -447,8 +447,8 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
             yield break;
         }
 
-        // Обновления запуска не буферизуются (иначе вызовы средств и подтверждения пришли бы только в конце):
-        // вердикт output приходит после того, как текст уже выдан, и запрет лишь завершает поток исключением.
+        // 运行更新不做缓冲（否则工具调用和确认只会在最后才送达）：
+        // output 的判定是在文本已经输出之后才到来的，禁止只会以异常结束流。
         var list = messages as IReadOnlyCollection<ChatMessage> ?? [.. messages];
         this.activeRun = run;
         var reason = "error";
@@ -474,8 +474,8 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
     }
 
     /// <summary>
-    /// Внутренний прокси <see cref="IChatClient"/> под <see cref="HarnessAgent"/>: позволяет переключать провайдера/модель
-    /// и режим рассуждений на лету и собирает <see cref="UsageSnapshot"/> со стоимостью.
+    /// <see cref="IChatClient"/> 在 <see cref="HarnessAgent"/> 之下的内部代理：允许动态切换提供程序/模型
+    /// 和推理模式，并收集包含成本的 <see cref="UsageSnapshot"/>。
     /// </summary>
     private sealed class SwappableChatClient : IChatClient
     {

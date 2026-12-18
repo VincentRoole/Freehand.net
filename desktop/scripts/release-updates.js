@@ -1,5 +1,5 @@
-// Сборщики только собирают артефакты: опубликовать черновик релиза может лишь этот проверенный набор файлов.
-// Репозиторий для публикации у порта не задан: freehandReleaseRepository в package.json или FREEHAND_RELEASE_REPO.
+// 构建器只负责构建产物：发布草稿版本只能由这一组经过校验的文件完成。
+// 未为端口指定发布仓库：package.json 中的 freehandReleaseRepository 或 FREEHAND_RELEASE_REPO。
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -101,7 +101,7 @@ function publish(directory, { version, channel, macSigned, commit }, run = execF
   const gh = (args) => run("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const tag = `v${version}`;
   const releases = JSON.parse(gh(["api", "--paginate", "--slurp", `repos/${target}/releases?per_page=100`])).flat();
-  // Отказ даже при частично загруженном черновике; убрать его может только сопровождающий вручную.
+  // 即使草稿只部分上传也予以拒绝；只有维护者手动操作才能移除它。
   if (releases.some((release) => release.tag_name === tag)) {
     throw new Error("Release already exists; nothing overwritten");
   }

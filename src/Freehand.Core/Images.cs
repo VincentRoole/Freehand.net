@@ -5,16 +5,16 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Core;
 
 /// <summary>
-/// Картинка пользователя для сообщения хода: путь к файлу, байты или готовая часть <see cref="DataContent"/>.
-/// Локальный файл читается и замораживается в каталог сессии один раз, при добавлении в разговор
-/// (порт <c>runtime/imagefiles.py</c> и <c>attachments.py</c>).
+/// 用于进度消息的用户图片：文件路径、字节或现成的 <see cref="DataContent"/> 部分。
+/// 本地文件在加入对话时读取并一次性冻结到会话目录中
+/// （<c>runtime/imagefiles.py</c> 和 <c>attachments.py</c> 的移植）。
 /// </summary>
 public sealed class AgentImage
 {
-    /// <summary>Сколько картинок можно приложить к одному сообщению (оригинал <c>attachments.IMAGES_MAX</c>).</summary>
+    /// <summary>单条消息可附加的图片数量（对应 <c>attachments.IMAGES_MAX</c>）。</summary>
     public const int MaxImages = 8;
 
-    /// <summary>Предел размера входного файла, байт (оригинал <c>attachments.INPUT_MAX</c>).</summary>
+    /// <summary>输入文件大小上限，字节（对应 <c>attachments.INPUT_MAX</c>）。</summary>
     public const int MaxInputBytes = 20_000_000;
 
     private readonly byte[]? bytes;
@@ -32,25 +32,25 @@ public sealed class AgentImage
         this.name = name;
     }
 
-    /// <summary>Картинка из локального файла; относительный путь считается от рабочего каталога агента.</summary>
+    /// <summary>来自本地文件的图片；相对路径相对于代理的工作目录解析。</summary>
     public static AgentImage FromPath(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return new AgentImage(null, null, path, null, Path.GetFileName(path));
     }
 
-    /// <summary>Картинка из байтов; тип определяется по сигнатуре (PNG, JPEG, GIF или WEBP).</summary>
+    /// <summary>来自字节的图片；类型根据文件签名（PNG、JPEG、GIF 或 WEBP）确定。</summary>
     public static AgentImage FromBytes(ReadOnlyMemory<byte> data, string? mediaType = null) =>
         new(data.ToArray(), mediaType, null, null, null);
 
-    /// <summary>Картинка из готовой части <see cref="DataContent"/> (например, прочитанной из context.json).</summary>
+    /// <summary>来自现成 <see cref="DataContent"/> 部分的图片（例如从 context.json 读取的内容）。</summary>
     public static AgentImage FromDataContent(DataContent content)
     {
         ArgumentNullException.ThrowIfNull(content);
         return new AgentImage(null, null, null, content, content.Name);
     }
 
-    /// <summary>Картинка из base64 (например, из буфера обмена или загрузки интерфейса).</summary>
+    /// <summary>来自 base64 的图片（例如来自剪贴板或界面上传）。</summary>
     public static AgentImage FromBase64(string base64, string mediaType)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(base64);
@@ -58,7 +58,7 @@ public sealed class AgentImage
         return new AgentImage(Convert.FromBase64String(base64), mediaType, null, null, null);
     }
 
-    /// <summary>Тип картинки по ведущим байтам или пустая строка, если это не поддерживаемая картинка.</summary>
+    /// <summary>根据文件头字节判断的图片类型，若不是受支持的图片则返回空字符串。</summary>
     internal static string MimeOf(ReadOnlySpan<byte> data)
     {
         if (data.Length >= 8 && data[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
@@ -85,8 +85,8 @@ public sealed class AgentImage
     }
 
     /// <summary>
-    /// Проверяет картинку и замораживает её байты в <c>&lt;сессия&gt;/image-blobs/&lt;sha256&gt;</c>;
-    /// в разговор возвращается <see cref="DataContent"/> с data-URI, который и сохраняется в context.json.
+    /// 验证图片并将其字节冻结到 <c>&lt;会话&gt;/image-blobs/&lt;sha256&gt;</c> 中；
+    /// 对话返回的是带有 data-URI 的 <see cref="DataContent"/>，并保存到 context.json 中。
     /// </summary>
     internal DataContent Freeze(string workingDirectory, string sessionDirectory, int maxBytes)
     {
@@ -137,7 +137,7 @@ public sealed class AgentImage
             }
             catch (IOException) when (File.Exists(target))
             {
-                // другой процесс уже записал тот же снимок
+                // 另一个进程已经写入了同一快照
                 File.Delete(temp);
             }
         }

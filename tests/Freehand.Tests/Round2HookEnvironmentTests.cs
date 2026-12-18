@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Хук pre_bash, политика окружения команд оболочки и переменная FREEHAND_SESSION.</summary>
+/// <summary>pre_bash 钩子、shell 命令的环境策略以及 FREEHAND_SESSION 变量。</summary>
 public sealed class Round2HookEnvironmentTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-hooks-" + Guid.NewGuid().ToString("N"));
@@ -118,7 +118,7 @@ public sealed class Round2HookEnvironmentTests : IDisposable
         var none = ShellEnvironmentPolicy.Parse(JsonNode.Parse("""{"inherit":"none","set":{"ONLY":"yes"}}"""))!;
         Assert.Equal(["ONLY"], none.Apply(env).Keys.ToArray());
 
-        // пустой объект политики — то же, что отсутствие фильтра
+        // 空的策略对象——等同于没有过滤器
         Assert.Null(ShellEnvironmentPolicy.Parse(new JsonObject()));
         Assert.Null(ShellEnvironmentPolicy.Parse(JsonNode.Parse("null")));
         Assert.Null(ShellEnvironmentPolicy.Parse(JsonNode.Parse("[]")));

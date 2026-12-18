@@ -3,12 +3,12 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Acp;
 
-/// <summary>Сведения о сессии, которые получает настройщик агента при первом ходе.</summary>
-/// <param name="SessionId">Идентификатор сессии (имя её каталога).</param>
-/// <param name="SessionDirectory">Каталог сессии с <c>context.json</c>.</param>
-/// <param name="WorkingDirectory">Рабочий каталог проекта (<c>cwd</c> из ACP).</param>
-/// <param name="McpServerNames">Имена MCP-серверов, видимых модели в этой сессии.</param>
-/// <param name="Broker">Сессионный брокер MCP-серверов клиента ACP.</param>
+/// <summary>代理设置器在第一个回合时获得的会话信息。</summary>
+/// <param name="SessionId">会话标识符（其目录名称）。</param>
+/// <param name="SessionDirectory">包含 <c>context.json</c> 的会话目录。</param>
+/// <param name="WorkingDirectory">项目工作目录（ACP 中的 <c>cwd</c>）。</param>
+/// <param name="McpServerNames">该会话中模型可见的 MCP 服务器名称。</param>
+/// <param name="Broker">ACP 客户端的会话级 MCP 服务器代理。</param>
 public sealed record AcpSessionInfo(
     string SessionId,
     string SessionDirectory,
@@ -16,35 +16,35 @@ public sealed record AcpSessionInfo(
     IReadOnlyList<string> McpServerNames,
     AcpMcpBroker Broker);
 
-/// <summary>Клиент модели и настройки ядра для сессии ACP.</summary>
-/// <param name="Client">Клиент выбранной модели.</param>
-/// <param name="Options">Настройки ядра; каталог сессии и рабочий каталог ACP подставляет сам.</param>
+/// <summary>用于 ACP 会话的模型客户端和内核设置。</summary>
+/// <param name="Client">所选模型的客户端。</param>
+/// <param name="Options">内核设置；会话目录和 ACP 工作目录由系统自动填入。</param>
 public sealed record AcpAgentSetup(IChatClient Client, AgentOptions Options);
 
-/// <summary>Настройки ACP-сервера.</summary>
+/// <summary>ACP 服务器设置。</summary>
 public sealed class AcpServerOptions
 {
-    /// <summary>Каталог, в котором создаются сессии; по умолчанию <c>&lt;FREEHAND_HOME&gt;/sessions</c>.</summary>
+    /// <summary>创建会话的目录；默认为 <c>&lt;FREEHAND_HOME&gt;/sessions</c>。</summary>
     public string SessionsRoot { get; init; } = Path.Combine(FreehandPaths.Home(), "sessions");
 
-    /// <summary>Версия агента для <c>initialize</c>.</summary>
+    /// <summary>用于 <c>initialize</c> 的代理版本。</summary>
     public string Version { get; init; } = typeof(AcpServer).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
     /// <summary>
-    /// Создаёт клиента модели и настройки ядра для сессии. Вызывается при первом ходе сессии (не при
-    /// <c>session/new</c>), чтобы отсутствие ключа не мешало открыть сессию. При отсутствии учётных данных
-    /// выбрасывает <see cref="AcpAuthenticationException"/>.
+    /// 为会话创建模型客户端和内核设置。在会话的第一个回合时调用（而非在
+    /// <c>session/new</c> 时），以免缺少密钥妨碍会话的建立。缺少凭据时
+    /// 抛出 <see cref="AcpAuthenticationException"/>。
     /// </summary>
     public required Func<AcpSessionInfo, AcpAgentSetup> Configure { get; init; }
 
-    /// <summary>Имена глобально настроенных MCP-серверов: клиент не может занять их имена.</summary>
+    /// <summary>全局配置的 MCP 服务器名称：客户端不能占用这些名称。</summary>
     public IReadOnlyList<string> GlobalMcpServerNames { get; init; } = [];
 
     /// <summary>
-    /// Команда, которой модель через оболочку достигает сессионные MCP-серверы, вместе с подкомандой <c>mcp</c>:
-    /// например, <c>"freehand-acp mcp --session \"{session}\""</c>. Метка <c>{session}</c> заменяется каталогом
-    /// сессии (ядро порта не передаёт оболочке <c>FREEHAND_SESSION</c>, как это делал оригинал). Она подставляется
-    /// в заметку <c>&lt;mcp_servers&gt;</c> как в оригинале (<c>own_command() + " mcp"</c>).
+    /// 模型通过外壳访问会话级 MCP 服务器所用的命令，连同子命令 <c>mcp</c>：
+    /// 例如，<c>"freehand-acp mcp --session \"{session}\""</c>。占位符 <c>{session}</c> 会被替换为
+    /// 会话目录（移植的内核不像原版那样向外壳传递 <c>FREEHAND_SESSION</c>）。它被插入
+    /// <c>&lt;mcp_servers&gt;</c> 提示中，方式与原版一致（<c>own_command() + " mcp"</c>）。
     /// </summary>
     public string McpCommand { get; init; } = "freehand-acp mcp --session \"{session}\"";
 }

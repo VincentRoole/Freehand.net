@@ -7,23 +7,23 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Agents;
 
 /// <summary>
-/// Хуки протокола AGENT-HOOKS-0.1 из пакета <c>Microsoft.Agents.AI.AgentHooks</c> (его ядро — <c>ResponsibleAI.AgentHooks</c>)
-/// для обоих режимов Freehand: восемь точек — <c>agent_startup</c>, <c>input</c>, <c>pre_model_call</c>,
-/// <c>post_model_call</c>, <c>pre_tool_call</c>, <c>post_tool_call</c>, <c>output</c>, <c>agent_shutdown</c>.
+/// 来自 <c>Microsoft.Agents.AI.AgentHooks</c> 包（其核心为 <c>ResponsibleAI.AgentHooks</c>）的 AGENT-HOOKS-0.1 协议钩子，
+/// 适用于 Freehand 的两种模式：八个钩子点 — <c>agent_startup</c>、<c>input</c>、<c>pre_model_call</c>、
+/// <c>post_model_call</c>、<c>pre_tool_call</c>、<c>post_tool_call</c>、<c>output</c>、<c>agent_shutdown</c>。
 /// </summary>
 /// <remarks>
 /// <para>
-/// Фабрика пакета <c>AsAIAgentWithAgentHooks</c> собирает только свой <c>ChatClientAgent</c>, а <see cref="FreehandAgent"/> и
-/// <see cref="FreehandHarnessAgent"/> — другие агенты. Поэтому точки вызывает публичный эмиттер пакета
-/// (<see cref="InterceptionEmitter"/>) из швов Freehand, по одной сессии agent-hooks на запуск — как у фабрики.
+/// <c>AsAIAgentWithAgentHooks</c> 包工厂只组装自己的 <c>ChatClientAgent</c>，而 <see cref="FreehandAgent"/> 和
+/// <see cref="FreehandHarnessAgent"/> 是其他代理。因此钩子点由包的公共发射器
+/// （<see cref="InterceptionEmitter"/>）从 Freehand 的接缝处触发，每次运行一个 agent-hooks 会话 —— 与工厂相同。
 /// </para>
 /// <para>
-/// Два режима. <b>Наблюдение</b> (по умолчанию): эмиттер в <see cref="EnforcementMode.EvaluateOnly"/> — вердикты только
-/// записываются; любой сбой подсистемы (сериализация, нативная библиотека, контекст) и любой вердикт, кроме <c>allow</c>,
-/// становятся строкой предупреждения, а запуск идёт дальше с исходными данными. Модель получает в хуке только роли сообщений,
-/// а стриминг не задерживается. <b>Принуждение</b> (<c>enforce</c>): <see cref="EnforcementMode.Enforce"/>, как в пакете:
-/// <c>deny</c> — <see cref="InterceptionBlockedException"/>, сбой обработчика или точка без обработчика — запрет
-/// <c>host_error:*</c>, ответ модели в стриминге буферизуется до вердикта <c>post_model_call</c>.
+/// 两种模式。<b>观察</b>（默认）：发射器处于 <see cref="EnforcementMode.EvaluateOnly"/> —— 裁决仅被记录；
+/// 子系统的任何失败（序列化、原生库、上下文）以及除 <c>allow</c> 之外的任何裁决
+/// 都会成为一条警告字符串，运行继续使用原始数据。模型在钩子中仅接收消息角色，流式传输不被延迟。
+/// <b>强制</b>（<c>enforce</c>）：<see cref="EnforcementMode.Enforce"/>，与包中相同：
+/// <c>deny</c> —— <see cref="InterceptionBlockedException"/>，处理程序失败或没有处理程序的钩子点 —— 
+/// <c>host_error:*</c> 禁止，模型的流式响应会缓冲到 <c>post_model_call</c> 裁决为止。
 /// </para>
 /// </remarks>
 public sealed class FreehandHooks
@@ -31,16 +31,16 @@ public sealed class FreehandHooks
     private readonly IReadOnlyList<(InterceptionPoint At, string Name, IInterceptor Interceptor)> handlers;
     private readonly Action<string>? warn;
 
-    /// <summary>Регистрирует обработчики: каждый — на одну точку.</summary>
-    /// <param name="handlers">Обработчики точек.</param>
+    /// <summary>注册处理程序：每个处理程序对应一个钩子点。</summary>
+    /// <param name="handlers">钩子点的处理程序。</param>
     /// <param name="enforce">
-    /// Применять вердикты (<see langword="true"/>) или только наблюдать. Значения по умолчанию нет: режим выбирает вызывающий.
+    /// 是应用裁决（<see langword="true"/>）还是仅观察。没有默认值：由调用方选择模式。
     /// </param>
     /// <param name="warn">
-    /// Куда писать строку о неприменённом вердикте или сбое подсистемы. В режиме наблюдения обязателен: иначе неприменённый
-    /// запрет пропал бы бесследно.
+    /// 未应用的裁决或子系统失败字符串的写入位置。观察模式下必填：否则未应用的
+    /// 禁止会无迹可寻。
     /// </param>
-    /// <exception cref="ArgumentNullException">Режим наблюдения без <paramref name="warn"/>.</exception>
+    /// <exception cref="ArgumentNullException">观察模式没有 <paramref name="warn"/>。</exception>
     public FreehandHooks(
         IEnumerable<(InterceptionPoint At, string Name, Func<AgentContext, CancellationToken, ValueTask<Verdict>> Handler)> handlers,
         bool enforce,
@@ -56,18 +56,18 @@ public sealed class FreehandHooks
         this.warn = warn;
     }
 
-    /// <summary>Применяются ли вердикты хуков.</summary>
+    /// <summary>是否应用钩子裁决。</summary>
     public bool Enforce { get; }
 
     /// <summary>
-    /// Проверяет, что ядро пакета работает на этой платформе (нативная библиотека <c>agent_hooks_ffi</c>), не вызывая
-    /// обработчиков. Возвращает причину отказа или <see langword="null"/>.
+    /// 在不调用处理程序的情况下，检查包核心是否能在该平台上运行（原生库 <c>agent_hooks_ffi</c>）。
+    /// 返回失败原因或 <see langword="null"/>。
     /// </summary>
     public static async Task<string?> CheckAsync()
     {
         try
         {
-            // Без обработчиков эмиттер в EvaluateOnly только записывает запрет no_interceptor — но для этого зовёт ядро.
+            // 没有处理程序时，EvaluateOnly 中的发射器只会记录 no_interpreter 禁止 —— 但为此仍会调用核心。
             await new InterceptionEmitter(EnforcementMode.EvaluateOnly)
                 .EmitAsync(new AgentContextBuilder("check", "freehand", "check").AgentShutdown("check"), CancellationToken.None);
             return null;
@@ -79,8 +79,8 @@ public sealed class FreehandHooks
     }
 
     /// <summary>
-    /// Начинает запуск агента: свой эмиттер и своя последовательность контекстов. В режиме наблюдения сбой здесь —
-    /// предупреждение и <see langword="null"/> (запуск идёт без хуков).
+    /// 开始一次代理运行：自己的发射器和自己的上下文序列。在观察模式下，此处失败 ——
+    /// 警告并返回 <see langword="null"/>（运行不经过钩子继续）。
     /// </summary>
     public HookRun? Begin(string agentId, string agentName, string sessionId)
     {
@@ -108,8 +108,8 @@ public sealed class FreehandHooks
 }
 
 /// <summary>
-/// Точки хуков одного запуска. При принуждении метод бросает <see cref="InterceptionBlockedException"/>, если хук запретил;
-/// в режиме наблюдения не бросает ничего, кроме отмены по токену вызывающего.
+/// 单次运行的钩子点。在强制模式下，若钩子禁止，方法会抛出 <see cref="InterceptionBlockedException"/>；
+/// 在观察模式下，除因调用方令牌取消外，不会抛出任何异常。
 /// </summary>
 public sealed class HookRun
 {
@@ -125,20 +125,20 @@ public sealed class HookRun
         this.warn = warn;
     }
 
-    /// <summary>Применяются ли вердикты хуков.</summary>
+    /// <summary>是否应用钩子裁决。</summary>
     public bool Enforce { get; }
 
-    /// <summary><c>agent_startup</c> — до первого шага запуска.</summary>
+    /// <summary><c>agent_startup</c> — 在启动的第一个步骤之前。</summary>
     public ValueTask StartupAsync(IEnumerable<string> tools, CancellationToken ct) =>
         this.EmitAsync(InterceptionPoint.AgentStartup, () => this.builder.AgentStartup(tools), ct);
 
-    /// <summary><c>input</c> — задача пользователя до модели.</summary>
+    /// <summary><c>input</c> — 送入模型之前的用户任务。</summary>
     public ValueTask InputAsync(string text, CancellationToken ct) =>
         this.EmitAsync(InterceptionPoint.Input, () => this.builder.Input(JsonValue.Create(text)), ct);
 
     /// <summary>
-    /// <c>pre_model_call</c> — запрос к модели до отправки. В режиме наблюдения хук получает только роли сообщений:
-    /// полный текст длинного разговора на каждом ходе — лишняя работа для хука, который его не применит.
+    /// <c>pre_model_call</c> — 发送之前的模型请求。在观察模式下，钩子只接收消息的角色：
+    /// 在每个回合都接收长对话的完整文本，对不会使用它的钩子来说是多余的工作。
     /// </summary>
     public ValueTask PreModelCallAsync(string modelId, IEnumerable<ChatMessage> messages, string requestId, CancellationToken ct) =>
         this.EmitAsync(
@@ -152,7 +152,7 @@ public sealed class HookRun
                 requestId),
             ct);
 
-    /// <summary><c>post_model_call</c> — ответ модели до того, как агент его примет.</summary>
+    /// <summary><c>post_model_call</c> — 代理接受之前的模型响应。</summary>
     public ValueTask PostModelCallAsync(string modelId, ChatResponse response, string requestId, CancellationToken ct) =>
         this.EmitAsync(
             InterceptionPoint.PostModelCall,
@@ -166,11 +166,11 @@ public sealed class HookRun
                 requestId),
             ct);
 
-    /// <summary><c>pre_tool_call</c> — вызов средства до выполнения.</summary>
+    /// <summary><c>pre_tool_call</c> — 执行之前的工具调用。</summary>
     public ValueTask PreToolCallAsync(string callId, string name, IDictionary<string, object?>? args, CancellationToken ct) =>
         this.EmitAsync(InterceptionPoint.PreToolCall, () => this.builder.PreToolCall(callId, name, ToJson(args)), ct);
 
-    /// <summary><c>post_tool_call</c> — результат средства до того, как его увидит модель.</summary>
+    /// <summary><c>post_tool_call</c> — 模型看到之前的工具结果。</summary>
     public ValueTask PostToolCallAsync(
         string callId, string name, IDictionary<string, object?>? args, object? value, bool isError, long? durationMs, CancellationToken ct) =>
         this.EmitAsync(
@@ -179,13 +179,13 @@ public sealed class HookRun
                 callId, name, ToJson(args), JsonSerializer.SerializeToNode(value, AIJsonUtilities.DefaultOptions)!, isError, durationMs),
             ct);
 
-    /// <summary><c>output</c> — итог запуска до выдачи.</summary>
+    /// <summary><c>output</c> — 输出之前的运行结果。</summary>
     public ValueTask OutputAsync(string text, CancellationToken ct) =>
         this.EmitAsync(InterceptionPoint.Output, () => this.builder.Output(JsonValue.Create(text)), ct);
 
     /// <summary>
-    /// <c>agent_shutdown</c> — конец запуска (<c>completed</c>, <c>cancelled</c>, <c>error</c>). Как и пакет, сбой этой точки
-    /// не бросается и в принуждении: запуск уже закончен, а исключение из <c>finally</c> скрыло бы его настоящую причину.
+    /// <c>agent_shutdown</c> — 运行结束（<c>completed</c>、<c>cancelled</c>、<c>error</c>）。与包一致，此点的失败
+    /// 在强制模式下也不会抛出：运行已经结束，而 <c>finally</c> 中的异常会掩盖其真正原因。
     /// </summary>
     public async ValueTask ShutdownAsync(string reason)
     {
@@ -203,7 +203,7 @@ public sealed class HookRun
     {
         if (!this.Enforce)
         {
-            // Наблюдение: ничто из подсистемы хуков не прерывает и не меняет запуск — только строка в журнал.
+            // 观察：钩子子系统不会中断或改变运行——只写入日志一行。
             try
             {
                 var record = (await this.emitter.EmitAsync(build(), ct)).Record;
@@ -215,7 +215,7 @@ public sealed class HookRun
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                throw;   // отмена самого пользователя
+                throw;   // 用户自身的取消
             }
             catch (Exception ex)
             {
@@ -225,10 +225,10 @@ public sealed class HookRun
             return;
         }
 
-        var outcome = await this.emitter.EmitAsync(build(), ct);   // запрет — InterceptionBlockedException из пакета
+        var outcome = await this.emitter.EmitAsync(build(), ct);   // 禁止——来自包的 InterceptionBlockedException
         if (outcome.Record.Verdict.Decision == Decision.Transform)
         {
-            // Изменённое значение не записывается обратно в сообщения, аргументы и результаты — запуск не продолжается с исходным.
+            // 修改后的值不会写回消息、参数和结果——运行不会从修改后的值继续。
             throw new NotSupportedException(
                 $"хук {point.ToWireName()} вернул transform, а Freehand пока не применяет изменённое значение — запуск остановлен.");
         }
@@ -239,9 +239,9 @@ public sealed class HookRun
 }
 
 /// <summary>
-/// Шов модели: <c>pre_model_call</c> и <c>post_model_call</c> вокруг каждого запроса. В стриминге при наблюдении обновления
-/// уходят сразу, а <c>post_model_call</c> получает собранную копию после конца потока; при принуждении поток, как в пакете,
-/// буферизуется и выходит только после вердикта.
+/// 模型接缝：围绕每个请求的 <c>pre_model_call</c> 和 <c>post_model_call</c>。在流式的观察模式下，更新
+/// 会立即发出，而 <c>post_model_call</c> 在流结束后接收收集好的副本；在强制模式下，流会像在包中一样
+/// 被缓冲，只有在得出结论后才输出。
 /// </summary>
 internal sealed class HookedChatClient(IChatClient inner, Func<HookRun?> run) : DelegatingChatClient(inner)
 {

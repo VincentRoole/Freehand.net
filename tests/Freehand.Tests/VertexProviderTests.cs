@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Vertex AI: Gemini через OpenAI-совместимый Chat Completions и Claude через Messages API с токеном Google.</summary>
+/// <summary>Vertex AI：通过 OpenAI 兼容的 Chat Completions 使用 Gemini，通过 Messages API 使用带 Google 令牌的 Claude。</summary>
 public sealed class VertexProviderTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-vertex-").FullName;

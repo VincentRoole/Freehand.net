@@ -8,10 +8,10 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Web;
 
-/// <summary>Поиск по сессиям, проекты боковой панели и выбор модели — четвёртая часть центра сервера.</summary>
+/// <summary>会话搜索、侧边栏项目和模型选择——服务器中心第四部分。</summary>
 public sealed partial class WebHub
 {
-    /// <summary>Поиск по названию, проекту и переписке сессий (аналог Hub.search).</summary>
+    /// <summary>按名称、项目和会话对话内容搜索会话（对应 Hub.search）。</summary>
     public JsonArray Search(string q, int limit = 40)
     {
         var needle = q.Trim().ToLowerInvariant();
@@ -94,7 +94,7 @@ public sealed partial class WebHub
         return hits;
     }
 
-    /// <summary>Проекты, чьё имя содержит q, для поиска (аналог Hub.found_projects).</summary>
+    /// <summary>名称包含 q 的项目，用于搜索（对应 Hub.found_projects）。</summary>
     public JsonArray FoundProjects(string q, string? cwd)
     {
         var needle = q.Trim().ToLowerInvariant();
@@ -123,7 +123,7 @@ public sealed partial class WebHub
         return result;
     }
 
-    /// <summary>Добавляет папку в список проектов боковой панели или убирает из него.</summary>
+    /// <summary>将文件夹加入侧边栏项目列表，或从列表中移除。</summary>
     public string ListProject(string? raw, bool listed)
     {
         if (!listed && string.IsNullOrEmpty(raw))
@@ -155,7 +155,7 @@ public sealed partial class WebHub
         return path;
     }
 
-    /// <summary>Ставит или снимает закрепление или архив сессии и сообщает остальным вкладкам.</summary>
+    /// <summary>设置或取消会话的置顶或归档，并通知其他标签页。</summary>
     public void Flag(string sid, string name, bool on)
     {
         var controller = this.Controller(sid);
@@ -163,7 +163,7 @@ public sealed partial class WebHub
         controller.Emit(WebJson.Obj(("type", "flags"), ("state", controller.State())));
     }
 
-    /// <summary>Создаёт клиента модели по конфигу сессии (или подставного в тестах).</summary>
+    /// <summary>根据会话配置创建模型客户端（测试中使用替身）。</summary>
     public IChatClient ResolveChatClient(string cwd, JsonObject config)
     {
         if (this.options.CreateChatClient is not null)
@@ -219,7 +219,7 @@ public sealed partial class WebHub
             : new OpenAIChatClientProvider().CreateChatClient(settings);
     }
 
-    /// <summary>Список моделей для выбора: сохранённый список подключения или сетевое обнаружение (ui.models_reply).</summary>
+    /// <summary>供选择的模型列表：已保存的连接列表或网络发现（ui.models_reply）。</summary>
     public async Task<JsonObject> ModelsReplyAsync(JsonObject cfg, CancellationToken cancellationToken = default)
     {
         var current = WebJson.GetString(cfg, "model");
@@ -235,7 +235,7 @@ public sealed partial class WebHub
             if (this.options.CreateChatClient is not null && defaultEndpoint
                 && settings["connections"] is not JsonObject)
             {
-                // Подставная модель в тестах и встраивании без настроенных подключений: сеть не трогаем.
+                // 在测试和嵌入中未配置连接时使用的替身模型：不访问网络。
                 models = new List<string>();
                 if (cfg["models"] is JsonArray saved)
                 {

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Подкоманды облегчённого CLI freehand: status/login, mcp, sessions, update, limits, doctor, models.</summary>
+/// <summary>轻量级 CLI freehand 的子命令：status/login、mcp、sessions、update、limits、doctor、models。</summary>
 public sealed class CliSubcommandTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-cli-sub-").FullName;
@@ -114,7 +114,7 @@ public sealed class CliSubcommandTests : IDisposable
 
         var tools = this.Context();
         var code = await CliSubcommands.RunAsync(["mcp", "tools", "files"], tools);
-        // Без установленного freehand-agents рядом команда честно сообщает, где живёт MCP-клиент.
+        // 在未安装 freehand-agents 的情况下，命令会如实告知 MCP-客户端的位置。
         Assert.True(code == 0 || code == 1);
     }
 

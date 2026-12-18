@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Экспорт сессии в Markdown и HTML (порт export.py и session.export_markdown).</summary>
+/// <summary>将会话导出为 Markdown 和 HTML（export.py 和 session.export_markdown 的移植）。</summary>
 public sealed class ExportTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-export-").FullName;

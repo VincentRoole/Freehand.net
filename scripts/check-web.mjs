@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Статическая проверка фронтенда src/Freehand.Web/wwwroot:
-//   - все файлы страницы на месте;
-//   - index.html ссылается только на существующие файлы с корня сайта (/) и сохраняет <html lang="en">;
-//   - литеральные ссылки на ассеты в JS/CSS и относительные ссылки на файлы wwwroot существуют;
-//   - каждый .js проходит `node --check`;
-//   - нет путей, характерных только для Python-сервера (/static/, /web/, file:///).
-// Ключ --list-api печатает инвентарь путей /api/... из JS (для отчёта о протоколе).
+// 对前端 src/Freehand.Web/wwwroot 的静态检查：
+//   - 页面文件全部齐全；
+//   - index.html 只引用站点根目录 (/) 下存在的文件，并保留 <html lang="en">；
+//   - JS/CSS 中的字面量资源链接以及指向 wwwroot 文件的相对链接均存在；
+//   - 每个 .js 都通过 `node --check` 检查；
+//   - 不存在 Python 服务器特有的路径（/static/、/web/、file:///）。
+// 参数 --list-api 会列出 JS 中的 /api/... 路径清单（用于协议报告）。
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
@@ -55,18 +55,18 @@ const scripts = refs.filter((r) => r.tag === "script" && r.attr === "src").map((
 const sheets = refs.filter((r) => r.tag === "link" && r.attr === "href").map((r) => r.url);
 if (scripts.length < 14) fail(`index.html: найдено только ${scripts.length} <script src>`);
 
-// ---- синтаксис JS -------------------------------------------------------------------------------------------------
+// ---- JS 语法 -------------------------------------------------------------------------------------------------
 const jsFiles = files.filter((name) => name.endsWith(".js"));
 for (const name of jsFiles) {
   const run = spawnSync(process.execPath, ["--check", join(web, name)], { encoding: "utf8" });
   if (run.status !== 0) fail(`node --check ${name}: ${(run.stderr || run.stdout).trim()}`);
 }
 
-// ---- ссылки на ассеты в JS ----------------------------------------------------------------------------------------
+// ---- JS 中的资源链接 ----------------------------------------------------------------------------------------
 const knownAssets = files.filter((name) => /\.(svg|css|js|png|jpe?g|gif|ico|webp|woff2?|html|LICENSE)$/.test(name));
 for (const name of jsFiles) {
   const source = readFileSync(join(web, name), "utf8");
-  // литералы вида "/splash.svg" (не /api/...)
+  // 形如 "/splash.svg" 的字面量（非 /api/...）
   for (const m of source.matchAll(/(["'`])(\/(?!api\/)[A-Za-z0-9_./-]+\.(?:svg|css|js|html|png|jpe?g|gif|ico|webp|woff2?))\1/g)) {
     if (!insideWeb(m[2])) fail(`${name}: ссылка на ассет ${m[2]} — файла нет в wwwroot`);
   }

@@ -1,4 +1,4 @@
-// Последняя копия изменений страницы (write-ahead), пока локальный HTTP-сервис недоступен.
+// 在本地 HTTP 服务不可用时，保存页面更改的最后一次写入（write-ahead）副本。
 const fs = require("node:fs");
 const path = require("node:path");
 const allowed = (key) => key.startsWith("freehand.") || ["folded", "next", "noside"].includes(key);

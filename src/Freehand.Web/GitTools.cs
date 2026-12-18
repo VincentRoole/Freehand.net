@@ -3,13 +3,13 @@ using System.Text;
 
 namespace Freehand.Web;
 
-/// <summary>Запуск Git и других внешних программ с таймаутом; рабочие панели и проверки путей пользуются только этим.</summary>
+/// <summary>带超时地运行 Git 及其他外部程序；工作面板和路径检查只使用此方法。</summary>
 public static class GitTools
 {
-    /// <summary>Аргументы Git, общие для Freehand: без fsmonitor из чужого конфига и без интерактивных вопросов.</summary>
+    /// <summary>Freehand 通用的 Git 参数：不使用来自外部配置的 fsmonitor，也不进行交互式询问。</summary>
     public static readonly string[] BaseArgs = ["-c", "core.fsmonitor=false", "-c", "credential.interactive=false"];
 
-    /// <summary>Выполняет программу и возвращает код выхода, stdout и stderr (UTF-8, без сети и без ввода).</summary>
+    /// <summary>执行程序并返回退出码、stdout 和 stderr（UTF-8，不联网、无输入）。</summary>
     public static (int Code, string Out, string Err) Exec(
         string cwd, IReadOnlyList<string> args, int timeoutSeconds, bool stripGitEnv)
     {
@@ -70,7 +70,7 @@ public static class GitTools
         return (process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
     }
 
-    /// <summary>Git для действия человека: его хуки, подпись и учётные данные действуют; ошибка — код 409.</summary>
+    /// <summary>面向人工操作的 Git：其钩子、签名和凭据均生效；出错时返回 409 状态码。</summary>
     public static string Git(string cwd, IEnumerable<string> args, int timeoutSeconds = 20)
     {
         var all = new List<string> { "git" };
@@ -91,7 +91,7 @@ public static class GitTools
         return stdout.Length > 1_000_000 ? stdout[..1_000_000] : stdout;
     }
 
-    /// <summary>Только читающий Git для панелей: без необязательных блокировок, хуков и внешнего diff.</summary>
+    /// <summary>仅供面板使用的只读 Git：不带可选锁、钩子和外部 diff。</summary>
     public static string ReadGit(string cwd, IEnumerable<string> args, int timeoutSeconds = 20)
     {
         var all = new List<string> { "git" };
@@ -114,7 +114,7 @@ public static class GitTools
         return stdout.Length > 1_000_000 ? stdout[..1_000_000] : stdout;
     }
 
-    /// <summary>Корень рабочей копии Git для каталога, или <see langword="null"/> вне репозитория.</summary>
+    /// <summary>指定目录的 Git 工作副本根目录，若不在仓库内则为 <see langword="null"/>。</summary>
     public static string? Root(string cwd)
     {
         try
@@ -130,7 +130,7 @@ public static class GitTools
         }
     }
 
-    /// <summary>Истина, если путь лежит в другом живом рабочем дереве репозитория этого каталога.</summary>
+    /// <summary>若路径位于该目录仓库的另一个活动工作树中，则为真。</summary>
     public static bool InRelatedWorktree(string cwd, string fullPath)
     {
         try

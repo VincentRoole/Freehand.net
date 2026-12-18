@@ -6,15 +6,15 @@ using Freehand.Core;
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Расход токенов за период (порт <c>freehand/stats.py</c>): сессии Freehand по их <c>.state/meta.json</c>, а для
-/// сравнения — Codex (<c>~/.codex/sessions/**/rollout-*.jsonl</c>) и Claude Code (<c>~/.claude/projects/*/*.jsonl</c>).
-/// Стоимость у Codex и Claude Code — оценка по таблице цен API (сокращённая копия таблицы оригинала); модели без цены
-/// считаются, но не оцениваются. Стоимость сессий Freehand берётся из метаданных, если она известна.
+/// 统计期间的 token 消耗（移植自 <c>freehand/stats.py</c>）：通过 <c>.state/meta.json</c> 统计 Freehand 会话，
+/// 并作为对比统计 Codex（<c>~/.codex/sessions/**/rollout-*.jsonl</c>）和 Claude Code（<c>~/.claude/projects/*/*.jsonl</c>）。
+/// Codex 和 Claude Code 的费用按 API 价格表估算（原表的精简副本）；无价格的模型
+/// 会计入数量但不计入费用估算。Freehand 会话的费用在已知时取自元数据。
 /// </summary>
 public static class SessionStats
 {
-    // Цены за токен: вход, чтение кэша, запись в кэш, выход (доллары). Копия PRICING оригинала (снято 2026-10-11);
-    // длинные тарифы в оценку /stats не входят — как и в оригинале.
+    // 每 token 价格：输入、缓存读取、缓存写入、输出（美元）。原版 PRICING 的副本（采集于 2026-10-11）；
+    // 长上下文费率不计入 /stats 估算——与原版一致。
     private static readonly Dictionary<string, (double Input, double Cached, double Write, double Output)> Pricing =
         new(StringComparer.Ordinal)
         {
@@ -76,8 +76,8 @@ public static class SessionStats
         double input, double cached, double write, double output) =>
         (input / 1e6, cached / 1e6, write / 1e6, output / 1e6);
 
-    /// <summary>Имя модели без префикса шлюза или провайдера — для встроенной таблицы цен.</summary>
-    /// <param name="model">Идентификатор модели.</param>
+    /// <summary>去掉网关或提供商前缀的模型名称——用于内置价格表。</summary>
+    /// <param name="model">模型标识符。</param>
     public static string BaseModel(string? model)
     {
         var name = (model ?? string.Empty).Split('@')[0];
@@ -109,12 +109,12 @@ public static class SessionStats
         return best.Length > 0 ? best : slug;
     }
 
-    /// <summary>Оценка стоимости запроса по таблице цен; <see langword="null"/> — цены модели нет.</summary>
-    /// <param name="model">Модель.</param>
-    /// <param name="input">Все входные токены (кэш включён).</param>
-    /// <param name="cached">Входные токены из кэша.</param>
-    /// <param name="written">Входные токены записи в кэш.</param>
-    /// <param name="output">Выходные токены.</param>
+    /// <summary>按价格表估算请求费用；<see langword="null"/> 表示该模型没有价格。</summary>
+    /// <param name="model">模型。</param>
+    /// <param name="input">所有输入 token（含缓存）。</param>
+    /// <param name="cached">来自缓存的输入 token。</param>
+    /// <param name="written">写入缓存的输入 token。</param>
+    /// <param name="output">输出 token。</param>
     public static double? Estimate(string? model, long input, long cached, long written, long output)
     {
         var name = model ?? string.Empty;
@@ -127,42 +127,42 @@ public static class SessionStats
         return plain * price.Input + cached * price.Cached + written * price.Write + output * price.Output;
     }
 
-    /// <summary>Сумма по группе (инструмент или инструмент с моделью).</summary>
+    /// <summary>按组汇总（按工具，或按工具加模型）。</summary>
     public sealed class TokenTotals
     {
-        /// <summary>Сессии, вошедшие в сумму.</summary>
+        /// <summary>计入汇总的会话。</summary>
         public HashSet<string> Sessions { get; } = new(StringComparer.Ordinal);
 
-        /// <summary>Вызовы модели.</summary>
+        /// <summary>模型调用次数。</summary>
         public int Calls { get; set; }
 
-        /// <summary>Все входные токены, кэш включён.</summary>
+        /// <summary>所有输入 token，含缓存。</summary>
         public long Input { get; set; }
 
-        /// <summary>Входные токены из кэша.</summary>
+        /// <summary>来自缓存的输入 token。</summary>
         public long Cached { get; set; }
 
-        /// <summary>Входные токены записи в кэш.</summary>
+        /// <summary>写入缓存的输入令牌。</summary>
         public long Written { get; set; }
 
-        /// <summary>Выходные токены.</summary>
+        /// <summary>输出令牌。</summary>
         public long Output { get; set; }
 
-        /// <summary>Стоимость, долларов.</summary>
+        /// <summary>费用，美元。</summary>
         public double Cost { get; set; }
 
-        /// <summary>Входные токены моделей без цены.</summary>
+        /// <summary>无价格模型的输入令牌。</summary>
         public long Unpriced { get; set; }
 
-        /// <summary>Добавляет сессию и её расход; стоимость без значения оценивается по таблице цен.</summary>
-        /// <param name="session">Идентификатор сессии.</param>
-        /// <param name="model">Модель.</param>
-        /// <param name="calls">Вызовов модели.</param>
-        /// <param name="input">Входные токены.</param>
-        /// <param name="cached">Токены из кэша.</param>
-        /// <param name="written">Токены записи в кэш.</param>
-        /// <param name="output">Выходные токены.</param>
-        /// <param name="cost">Готовая стоимость; <see langword="null"/> — оценить.</param>
+        /// <summary>添加会话及其用量；无值的费用按价格表估算。</summary>
+        /// <param name="session">会话标识符。</param>
+        /// <param name="model">模型。</param>
+        /// <param name="calls">模型调用次数。</param>
+        /// <param name="input">输入令牌。</param>
+        /// <param name="cached">来自缓存的令牌。</param>
+        /// <param name="written">写入缓存的令牌。</param>
+        /// <param name="output">输出令牌。</param>
+        /// <param name="cost">现成的费用；<see langword="null"/> 表示进行估算。</param>
         public void Add(string session, string? model, int calls, long input, long cached, long written, long output, double? cost = null)
         {
             this.Sessions.Add(session);
@@ -183,11 +183,11 @@ public static class SessionStats
         }
     }
 
-    /// <summary>Сессии Freehand за период: по каталогам сессий с <c>.state/meta.json</c>.</summary>
-    /// <param name="sinceUnix">Начало периода (Unix-секунды).</param>
-    /// <param name="by">Куда складывать группы <c>Freehand|модель</c>.</param>
-    /// <param name="sessionsRoot">Каталог сессий; <see langword="null"/> — <c>&lt;home&gt;/sessions</c>.</param>
-    /// <param name="home">Домашний каталог Freehand; <see langword="null"/> — <see cref="FreehandPaths.Home"/>.</param>
+    /// <summary>指定时间段内的 Freehand 会话：遍历包含 <c>.state/meta.json</c> 的会话目录。</summary>
+    /// <param name="sinceUnix">时间段起点（Unix 秒）。</param>
+    /// <param name="by">存放 <c>Freehand|模型</c> 分组的目标。</param>
+    /// <param name="sessionsRoot">会话目录；<see langword="null"/> 表示 <c>&lt;home&gt;/sessions</c>。</param>
+    /// <param name="home">Freehand 主目录；<see langword="null"/> 表示 <see cref="FreehandPaths.Home"/>。</param>
     public static void CollectFreehand(double sinceUnix, Dictionary<string, TokenTotals> by, string? sessionsRoot = null, string? home = null)
     {
         var root = sessionsRoot ?? Path.Combine(home ?? FreehandPaths.Home(), "sessions");
@@ -231,10 +231,10 @@ public static class SessionStats
         }
     }
 
-    /// <summary>Сессии Codex из его локальных журналов: последний <c>token_count</c> каждого rollout.</summary>
-    /// <param name="sinceUnix">Начало периода (Unix-секунды).</param>
-    /// <param name="by">Куда складывать группы <c>Codex|модель</c>.</param>
-    /// <param name="root">Каталог <c>sessions</c> Codex; <see langword="null"/> — <c>~/.codex/sessions</c>.</param>
+    /// <summary>来自 Codex 本地日志的会话：每个 rollout 的最后一个 <c>token_count</c>。</summary>
+    /// <param name="sinceUnix">时间段起点（Unix 秒）。</param>
+    /// <param name="by">存放 <c>Codex|模型</c> 分组的目标。</param>
+    /// <param name="root">Codex 的 <c>sessions</c> 目录；<see langword="null"/> 表示 <c>~/.codex/sessions</c>。</param>
     public static void CollectCodex(double sinceUnix, Dictionary<string, TokenTotals> by, string? root = null)
     {
         root ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions");
@@ -301,10 +301,10 @@ public static class SessionStats
         }
     }
 
-    /// <summary>Сессии Claude Code из его локальных журналов с дедупликацией по ID сообщения и запроса.</summary>
-    /// <param name="sinceUnix">Начало периода (Unix-секунды).</param>
-    /// <param name="by">Куда складывать группы <c>Claude Code|модель</c>.</param>
-    /// <param name="root">Каталог <c>projects</c> Claude Code; <see langword="null"/> — <c>~/.claude/projects</c>.</param>
+    /// <summary>来自 Claude Code 本地日志的会话，按消息 ID 和请求 ID 去重。</summary>
+    /// <param name="sinceUnix">时间段起点（Unix 秒）。</param>
+    /// <param name="by">存放 <c>Claude Code|模型</c> 分组的目标。</param>
+    /// <param name="root">Claude Code 的 <c>projects</c> 目录；<see langword="null"/> 表示 <c>~/.claude/projects</c>。</param>
     public static void CollectClaudeCode(double sinceUnix, Dictionary<string, TokenTotals> by, string? root = null)
     {
         root ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
@@ -370,13 +370,13 @@ public static class SessionStats
         }
     }
 
-    /// <summary>Собирает расход за последние <paramref name="days"/> дней по всем трём источникам.</summary>
-    /// <param name="days">Период в днях.</param>
-    /// <param name="nowUnix">Текущее время (Unix-секунды); <see langword="null"/> — сейчас (для тестов).</param>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="sessionsRoot">Каталог сессий Freehand.</param>
-    /// <param name="codexRoot">Каталог сессий Codex.</param>
-    /// <param name="claudeRoot">Каталог проектов Claude Code.</param>
+    /// <summary>按所有三个来源汇总最近 <paramref name="days"/> 天的用量。</summary>
+    /// <param name="days">时间段（天）。</param>
+    /// <param name="nowUnix">当前时间（Unix 秒）；<see langword="null"/> 表示当前时刻（用于测试）。</param>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="sessionsRoot">Freehand 会话目录。</param>
+    /// <param name="codexRoot">Codex 会话目录。</param>
+    /// <param name="claudeRoot">Claude Code 项目目录。</param>
     public static Dictionary<string, TokenTotals> Collect(
         double days,
         double? nowUnix = null,
@@ -394,9 +394,9 @@ public static class SessionStats
         return by;
     }
 
-    /// <summary>Строки таблицы отчёта: заголовок и по строке на группу, по убыванию входных токенов.</summary>
-    /// <param name="by">Группы расхода.</param>
-    /// <param name="byModel">Показывать ли отдельно по моделям.</param>
+    /// <summary>报告表格的行：标题行以及每个分组一行，按输入令牌降序排列。</summary>
+    /// <param name="by">用量分组。</param>
+    /// <param name="byModel">是否按模型分别显示。</param>
     public static List<string> Report(IReadOnlyDictionary<string, TokenTotals> by, bool byModel)
     {
         var groups = new Dictionary<string, TokenTotals>(StringComparer.Ordinal);
@@ -444,14 +444,14 @@ public static class SessionStats
         return rows;
     }
 
-    /// <summary>Полный отчёт для <c>/stats [дней]</c>: заголовок, таблица и строка, когда записей нет.</summary>
-    /// <param name="days">Период в днях.</param>
-    /// <param name="byModel">Показывать ли отдельно по моделям.</param>
-    /// <param name="nowUnix">Текущее время для тестов.</param>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="sessionsRoot">Каталог сессий Freehand.</param>
-    /// <param name="codexRoot">Каталог сессий Codex.</param>
-    /// <param name="claudeRoot">Каталог проектов Claude Code.</param>
+    /// <summary>用于 <c>/stats [天数]</c> 的完整报告：标题、表格以及无记录时的提示行。</summary>
+    /// <param name="days">天数周期。</param>
+    /// <param name="byModel">是否按模型分别显示。</param>
+    /// <param name="nowUnix">测试用当前时间。</param>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="sessionsRoot">Freehand 会话目录。</param>
+    /// <param name="codexRoot">Codex 会话目录。</param>
+    /// <param name="claudeRoot">Claude Code 项目目录。</param>
     public static List<string> ReportText(
         double days,
         bool byModel = false,
@@ -514,7 +514,7 @@ public static class SessionStats
         }
         finally
         {
-            // поток закрывается при выходе из итератора
+            // 迭代器退出时流会关闭
         }
     }
 }

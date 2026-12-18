@@ -4,10 +4,10 @@ using Freehand.Voice.Models;
 
 namespace Freehand.Voice.Terms;
 
-/// <summary>Запись словаря терминов: каноническое написание и варианты произношения.</summary>
+/// <summary>术语词典条目：规范写法及各种发音变体。</summary>
 public sealed record TermEntry(string Canonical, IReadOnlyList<string> Aliases);
 
-/// <summary>Словарь технических терминов и точная постобработка распознанного текста.</summary>
+/// <summary>技术术语词典与对识别文本的精确后处理。</summary>
 public sealed class TermDictionary
 {
     public static readonly TermDictionary Empty = new([]);
@@ -38,7 +38,7 @@ public sealed class TermDictionary
 
     public IReadOnlyList<TermEntry> Entries { get; }
 
-    /// <summary>Загружает встроенный словарь и объединяет его с пользовательским <c>%LOCALAPPDATA%\MyASR\terms.txt</c>.</summary>
+    /// <summary>加载内置词典，并将其与用户词典 <c>%LOCALAPPDATA%\MyASR\terms.txt</c> 合并。</summary>
     public static TermDictionary LoadDefault(string? userTermsPath = null)
     {
         var builtin = ReadBuiltin();
@@ -106,7 +106,7 @@ public sealed class TermDictionary
     public static TermDictionary Merge(TermDictionary builtin, TermDictionary user) =>
         new(Deduplicate(builtin.Entries.Concat(user.Entries)));
 
-    /// <summary>Заменяет распознанные варианты произношения на канонические термины с учётом границ слов.</summary>
+    /// <summary>在考虑单词边界的前提下，将识别出的发音变体替换为规范术语。</summary>
     public string Apply(string text)
     {
         ArgumentNullException.ThrowIfNull(text);

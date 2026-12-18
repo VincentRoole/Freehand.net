@@ -10,14 +10,14 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Подставное хранилище Valkey в памяти: можно «уронить» сервер и посчитать обращения.</summary>
+/// <summary>内存中的 Valkey 伪存储：可以让服务器「宕机」并统计访问次数。</summary>
 internal sealed class FakeKeyValueStore : KeyValueStore
 {
     public SortedDictionary<string, string> Data { get; } = new(StringComparer.Ordinal);
 
     public Dictionary<string, TimeSpan?> Ttl { get; } = [];
 
-    /// <summary>Сервер недоступен: каждое обращение бросает исключение.</summary>
+    /// <summary>服务器不可用：每次访问都抛出异常。</summary>
     public bool Down { get; set; }
 
     public int Calls { get; private set; }
@@ -63,7 +63,7 @@ internal sealed class FakeKeyValueStore : KeyValueStore
     }
 }
 
-/// <summary>Часы, которые двигает тест.</summary>
+/// <summary>由测试推动的时钟。</summary>
 internal sealed class ManualTime : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = new(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
@@ -73,7 +73,7 @@ internal sealed class ManualTime : TimeProvider
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 }
 
-/// <summary>Valkey: синхронизация памяти и скиллов с подставным хранилищем, подкоманда kv, отказ подключения.</summary>
+/// <summary>Valkey：内存和技能与伪存储的同步、kv 子命令、连接失败。</summary>
 public sealed class ValkeyTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-valkey-tests-" + Guid.NewGuid().ToString("N"));
@@ -191,7 +191,7 @@ public sealed class ValkeyTests : IDisposable
         await sync.SyncAsync(Token);
 
         File.Delete(this.GlobalMemory);
-        this.store.Data.Remove("freehand:project:p1:memory");   // сервер потерял ключ
+        this.store.Data.Remove("freehand:project:p1:memory");   // 服务器丢失了该键
         await sync.SyncAsync(Token);
 
         Assert.False(this.store.Data.ContainsKey("freehand:global:memory"));
@@ -217,7 +217,7 @@ public sealed class ValkeyTests : IDisposable
         this.time.Now += TimeSpan.FromSeconds(30);
         var skipped = await sync.SyncAsync(Token);
         Assert.True(skipped.Skipped);
-        Assert.Equal(calls, this.store.Calls);   // в интервале повтора к серверу не обращаемся
+        Assert.Equal(calls, this.store.Calls);   // 在重试间隔内不访问服务器
 
         this.store.Down = false;
         this.time.Now += TimeSpan.FromSeconds(31);
@@ -248,13 +248,13 @@ public sealed class ValkeyTests : IDisposable
             Assert.SkipUnless(mklink.ExitCode == 0 && Directory.Exists(link), "нельзя создать ни символическую ссылку, ни junction");
         }
 
-        Assert.Equal("СЕКРЕТ", File.ReadAllText(this.ProjectMemory));   // ссылка рабочая
+        Assert.Equal("СЕКРЕТ", File.ReadAllText(this.ProjectMemory));   // 链接有效
         this.store.Data["freehand:project:p1:memory"] = "с сервера";
 
         var report = await this.Sync().SyncAsync(Token);
 
         Assert.DoesNotContain(this.store.Data.Values, v => v.Contains("СЕКРЕТ", StringComparison.Ordinal));
-        Assert.Equal("СЕКРЕТ", File.ReadAllText(this.ProjectMemory));   // и не перезаписана через ссылку
+        Assert.Equal("СЕКРЕТ", File.ReadAllText(this.ProjectMemory));   // 且未被通过链接覆盖
         Assert.Contains(report.Notices, n => n.Contains("ссылка", StringComparison.Ordinal));
     }
 
@@ -289,7 +289,7 @@ public sealed class ValkeyTests : IDisposable
     {
         Write(Path.Combine(this.ProjectSkills, "local-one", "SKILL.md"), "---\nname: local-one\n---\nлокальный");
         Write(Path.Combine(this.ProjectSkills, "local-one", "scripts", "run.py"), "print(1)");
-        Write(Path.Combine(this.ProjectSkills, "index.json"), "[]");   // индекс производный: не синхронизируется
+        Write(Path.Combine(this.ProjectSkills, "index.json"), "[]");   // 索引是派生的：不同步
         this.store.Data["freehand:project:p1:skill:remote-one"] =
             JsonSerializer.Serialize(new Dictionary<string, string> { ["SKILL.md"] = "удалённый", ["scripts/go.sh"] = "echo 2" });
         var sync = this.Sync();
@@ -302,7 +302,7 @@ public sealed class ValkeyTests : IDisposable
         Assert.Equal("echo 2", File.ReadAllText(Path.Combine(this.ProjectSkills, "remote-one", "scripts", "go.sh")));
         Assert.DoesNotContain(this.store.Data.Keys, k => k.Contains("index", StringComparison.Ordinal));
 
-        // обе стороны изменили один скилл
+        // 双方都修改了同一个技能
         Write(Path.Combine(this.ProjectSkills, "local-one", "SKILL.md"), "локальная правка");
         this.store.Data["freehand:project:p1:skill:local-one"] =
             JsonSerializer.Serialize(new Dictionary<string, string> { ["SKILL.md"] = "серверная правка" });
@@ -385,7 +385,7 @@ public sealed class ValkeyTests : IDisposable
         Assert.Equal("память", this.store.Data["freehand:project:p1:memory"]);
         Assert.Equal("глобальная память", this.store.Data["freehand:global:memory"]);
         Assert.True(this.store.Data.ContainsKey("freehand:project:p1:skill:x"));
-        Assert.Equal("memory\n", listed.Out);   // перечень — только ключи модели
+        Assert.Equal("memory\n", listed.Out);   // 列表 —— 仅模型的键
         Assert.Equal("подмена\n", missing.Out);
         Assert.All(
             this.store.Data.Keys.Where(k => this.store.Data[k] == "подмена"),
@@ -406,14 +406,14 @@ public sealed class ValkeyTests : IDisposable
 
         Assert.Equal(2, result.Code);
         Assert.Empty(this.store.Data);
-        Assert.Equal(0, this.connects);   // неверная команда не ждёт сервера
+        Assert.Equal(0, this.connects);   // 无效命令不等待服务器
     }
 
     [Fact]
     public async Task Kv_RejectsTooLongKey_AndTooLargeValue()
     {
         Assert.Equal(2, (await this.Kv("set", new string('k', KvCommand.MaxKeyLength + 1), "v")).Code);
-        var large = await this.Kv("set", "big", new string('я', 33));   // 66 байт UTF-8 при пределе 64
+        var large = await this.Kv("set", "big", new string('я', 33));   // 超过 64 限制时的 66 字节 UTF-8
         Assert.Equal(1, large.Code);
         Assert.Contains("64", large.Err);
         Assert.Empty(this.store.Data);
@@ -450,7 +450,7 @@ public sealed class ValkeyTests : IDisposable
     {
         var sync = this.Sync();
         var model = new FakeChatClient();
-        // «модель» правит файл памяти во время задачи
+        // 「模型」在任务期间修改内存文件
         model.Script.Enqueue(_ =>
         {
             Write(this.ProjectMemory, "запомнено в задаче");
@@ -482,7 +482,7 @@ public sealed class ValkeyTests : IDisposable
         var full = ValkeySession.PromptText(new ValkeyOptions(), memory: true, "bash", []);
         Assert.Contains("memory files and the skill directories are working copies", full);
         Assert.Contains($"`{ValkeySession.SelfCommand("bash")} kv --help`", full);
-        Assert.DoesNotContain("\\", ValkeySession.SelfCommand("bash"));   // Git Bash: прямые косые черты
+        Assert.DoesNotContain("\\", ValkeySession.SelfCommand("bash"));   // Git Bash：使用正斜杠
         Assert.DoesNotContain("must", full, StringComparison.OrdinalIgnoreCase);
 
         var noKv = ValkeySession.PromptText(new ValkeyOptions { Kv = false, Skills = false }, memory: true, "pwsh", ["конфликт X"]);
@@ -535,7 +535,7 @@ public sealed class ValkeyTests : IDisposable
         Assert.Contains("недоступен", downError.ToString());
         Assert.DoesNotContain("s3cret-pass", downError.ToString());
 
-        // неверный ключ отвергается до подключения: код 2 и ни слова о сервере
+        // 无效键在连接前即被拒绝：代码 2，且不提及服务器
         var badError = new StringWriter();
         Assert.Equal(2, await ValkeySession.RunKvAsync(["set", "a b", "v"], down, this.Work, "fh", TextReader.Null, downOutput, badError, Token));
         Assert.DoesNotContain("недоступен", badError.ToString());
@@ -575,7 +575,7 @@ public sealed class ValkeyTests : IDisposable
     [Fact]
     public async Task ClosedPort_FailsFast_WithMessageWithoutPassword()
     {
-        // Свободный порт, который никто не слушает: тест не зависит от того, запущен ли у пользователя Valkey на 6379.
+        // 没有人监听的空闲端口：测试不依赖于用户是否在 6379 上运行 Valkey。
         var port = ClosedPort();
         var options = new ValkeyOptions { Connection = $"127.0.0.1:{port}", Password = "s3cret-pass", ConnectTimeoutMs = 500 };
 
@@ -590,7 +590,7 @@ public sealed class ValkeyTests : IDisposable
     }
 }
 
-/// <summary>Раздел <c>Freehand:Valkey</c> настроек программы <c>freehand-agents</c>.</summary>
+/// <summary>程序 <c>freehand-agents</c> 设置中的 <c>Freehand:Valkey</c> 部分。</summary>
 public sealed class ValkeySettingsTests : IDisposable
 {
     private readonly string directory = Directory.CreateTempSubdirectory("freehand-valkey-settings-").FullName;

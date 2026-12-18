@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Подкоманды freehand-agents: login/status, models, check, skills, mcp, sessions, trace, gc, doctor, stats, update, limits, acp, web.</summary>
+/// <summary>freehand-agents 的子命令：login/status、models、check、skills、mcp、sessions、trace、gc、doctor、stats、update、limits、acp、web。</summary>
 public sealed class SubcommandTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-sub-").FullName;

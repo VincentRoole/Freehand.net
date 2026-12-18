@@ -3,7 +3,7 @@ using NAudio.Wave.SampleProviders;
 
 namespace Freehand.Voice.Audio;
 
-/// <summary>Преобразует произвольный float-PCM поток в 16 кГц mono float ([-1, 1]).</summary>
+/// <summary>将任意 float-PCM 流转换为 16 kHz mono float（[-1, 1]）。</summary>
 public static class Resampler
 {
     public static float[] ToMono16k(WaveFormat sourceFormat, ReadOnlySpan<float> samples)

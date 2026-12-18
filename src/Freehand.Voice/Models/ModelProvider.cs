@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 
 namespace Freehand.Voice.Models;
 
-/// <summary>Проверяет наличие файлов модели и при необходимости скачивает их с докачкой и проверкой SHA-256.</summary>
+/// <summary>检查模型文件是否存在，必要时进行断点续传下载并校验 SHA-256。</summary>
 public sealed class ModelProvider(HttpClient http, IReadOnlyDictionary<string, string>? sourceOverrides = null)
 {
     private const int BufferSize = 81920;
@@ -14,10 +14,10 @@ public sealed class ModelProvider(HttpClient http, IReadOnlyDictionary<string, s
     private readonly HttpClient http = http;
     private readonly IReadOnlyDictionary<string, string>? sourceOverrides = sourceOverrides;
 
-    /// <summary>Проверяет, что все файлы модели уже присутствуют на диске.</summary>
+    /// <summary>检查模型的全部文件是否已存在于磁盘上。</summary>
     public bool AreModelsAvailable(ModelPaths paths) => paths.IsComplete();
 
-    /// <summary>Скачивает отсутствующие файлы модели в <see cref="ModelPaths.Root"/>.</summary>
+    /// <summary>将缺失的模型文件下载到 <see cref="ModelPaths.Root"/>。</summary>
     public async Task EnsureDownloadedAsync(
         ModelPaths paths,
         IProgress<DownloadProgress>? progress,

@@ -8,7 +8,7 @@ using SnapshotStore = Freehand.Workbench.Snapshots;
 
 namespace Freehand.Web;
 
-/// <summary>Один разговор под управлением веб-сервера: ход модели, события интерфейса, очередь сообщений.</summary>
+/// <summary>由 Web 服务器管理的一个对话：模型回合、界面事件、消息队列。</summary>
 public sealed partial class SessionController
 {
     private readonly WebHub hub;
@@ -47,7 +47,7 @@ public sealed partial class SessionController
     private CancellationTokenSource? shellCancel;
     private bool shellRunning;
 
-    /// <summary>Открывает контроллер существующей сессии на диске.</summary>
+    /// <summary>打开磁盘上已有会话的控制器。</summary>
     public SessionController(WebHub hub, string dir, string id)
     {
         this.hub = hub;
@@ -108,7 +108,7 @@ public sealed partial class SessionController
                 : null,
             ToolOutputMaxChars = 40_000,
             ImageMaxBytes = imageMax > 0 ? imageMax : SessionStore.ImageOutputMax,
-            // pre_bash из ~/.freehand/config.json: запрет до выполнения команды, причина — модели (как в оригинале).
+            // 来自 ~/.freehand/config.json 的 pre_bash：命令执行前的禁止，原因返回给模型（与原版一致）。
             PreBashHook = userHooks?.PreBashHook(this.Id, this.Cwd),
         };
         var created = new Agent(new LazyChatClient(() => this.hub.ResolveChatClient(this.Cwd, this.config)), options);
@@ -120,7 +120,7 @@ public sealed partial class SessionController
 
     private sealed record QueueEntry(string Id, string Text, string Mode, List<QueueImage> Images);
 
-    /// <summary>Ленивый клиент: модель создаётся при первом запросе, чтобы открытие сессии не требовало ключа.</summary>
+    /// <summary>惰性客户端：模型在首次请求时才创建，使打开会话不需要密钥。</summary>
     private sealed class LazyChatClient : IChatClient
     {
         private readonly Func<IChatClient> resolve;
@@ -157,19 +157,19 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Каталог сессии на диске.</summary>
+    /// <summary>磁盘上的会话目录。</summary>
     public string Dir { get; }
 
-    /// <summary>Идентификатор сессии.</summary>
+    /// <summary>会话标识符。</summary>
     public string Id { get; }
 
-    /// <summary>Рабочий каталог сессии.</summary>
+    /// <summary>会话的工作目录。</summary>
     public string Cwd { get; }
 
-    /// <summary>Конфигурация сессии (config.json).</summary>
+    /// <summary>会话配置（config.json）。</summary>
     public JsonObject Config => this.config;
 
-    /// <summary>Идёт ли сейчас ход модели.</summary>
+    /// <summary>当前是否正在进行模型回合。</summary>
     public bool Busy
     {
         get
@@ -181,7 +181,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Открыт ли у сессии поток событий (страница в браузере).</summary>
+    /// <summary>会话是否已打开事件流（浏览器中的页面）。</summary>
     public bool HasListeners
     {
         get
@@ -193,7 +193,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Когда человек последний раз отправил сообщение, начавшее ход.</summary>
+    /// <summary>人最后一次发送消息并启动回合的时间。</summary>
     public double AskedAt
     {
         get
@@ -205,10 +205,10 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Разговор ядра (для сводки контекста и тестов).</summary>
+    /// <summary>核心的对话（用于上下文摘要和测试）。</summary>
     public Agent Core => this.agent;
 
-    /// <summary>Сообщает событие всем слушателям потока и запоминает его в кольцевом буфере.</summary>
+    /// <summary>向线程的所有监听者广播事件，并将其存入环形缓冲区。</summary>
     public void Emit(JsonObject eventData)
     {
         var copy = (JsonObject)eventData.DeepClone();
@@ -251,7 +251,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>События после указанного номера из кольцевого буфера; null — разрыв слишком велик.</summary>
+    /// <summary>环形缓冲区中指定编号之后的事件；null 表示间隔过大。</summary>
     public List<JsonObject>? ReplayAfter(int lastSeq)
     {
         lock (this.gate)
@@ -275,7 +275,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Подписывает поток событий: состояние (hello), пропущенные события и живые.</summary>
+    /// <summary>订阅事件流：状态（hello）、遗漏的事件和实时事件。</summary>
     public (Channel<JsonObject> Inbox, List<JsonObject>? Missed, int Seq) Subscribe(int? after)
     {
         var inbox = Channel.CreateUnbounded<JsonObject>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
@@ -291,7 +291,7 @@ public sealed partial class SessionController
         return (inbox, missed, helloSeq);
     }
 
-    /// <summary>Отписывает поток событий.</summary>
+    /// <summary>取消订阅事件流。</summary>
     public void Unsubscribe(Channel<JsonObject> inbox)
     {
         lock (this.gate)
@@ -300,7 +300,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Сохраняет в .state/meta.json счётчики ходов, токенов и стоимости с учётом прошлых запусков.</summary>
+    /// <summary>在 .state/meta.json 中保存回合数、令牌数和费用计数，并计入之前的运行。</summary>
     public void SaveUsage(string status)
     {
         lock (this.gate)
@@ -326,7 +326,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Сколько элементов в транскрипте: из памяти агента, а после перезагрузки — из context.json.</summary>
+    /// <summary>转录中的条目数：来自代理的内存，重启后则来自 context.json。</summary>
     public int TranscriptCount()
     {
         var count = this.agent.Messages.Count;
@@ -339,7 +339,7 @@ public sealed partial class SessionController
         return root?["items"] is JsonArray items ? items.Count : 0;
     }
 
-    /// <summary>Отменяет текущее предсказание и забывает ключ хода (control.invalidate_suggestion).</summary>
+    /// <summary>取消当前预测并遗忘回合键（control.invalidate_suggestion）。</summary>
     public void InvalidateSuggestion(bool persist = true)
     {
         this.suggestions.Cancel();
@@ -367,10 +367,10 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Отменяет предсказание без изменения ключа хода (при удалении разговора).</summary>
+    /// <summary>取消预测但不改变回合键（在删除对话时）。</summary>
     public void CancelSuggestion() => this.suggestions.Cancel();
 
-    /// <summary>Публикует готовое предсказание в поток событий, если ход всё ещё актуален.</summary>
+    /// <summary>如果回合仍然有效，将完成的预测发布到事件流。</summary>
     public void PublishSuggestion(SuggestionState result)
     {
         lock (this.gate)
@@ -384,7 +384,7 @@ public sealed partial class SessionController
         this.Emit(WebJson.Obj(("type", "suggestion"), ("turn", result.Turn), ("status", result.Status), ("text", result.Text)));
     }
 
-    /// <summary>Состояние сессии для интерфейса (аналог Controller.state).</summary>
+    /// <summary>用于界面的会话状态（类似 Controller.state）。</summary>
     public JsonObject State()
     {
         var info = SessionStore.Info(this.Dir);

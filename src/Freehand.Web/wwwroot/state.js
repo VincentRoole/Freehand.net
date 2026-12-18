@@ -1,4 +1,4 @@
-// Mirror browser preferences to the authenticated local service. A new HTTP port is not a new person.
+// 将浏览器偏好设置同步到已认证的本地服务。新的 HTTP 端口并不意味着新用户。
 (() => {
   const nativeGet = Storage.prototype.getItem, nativeSet = Storage.prototype.setItem;
   const nativeRemove = Storage.prototype.removeItem;
@@ -39,7 +39,7 @@
   async function flush(leaving = false) {
     clearTimeout(timer);
     if (flight && leaving !== true) { const ok = await flight; return ok ? flush() : false; }
-    // Unloading cannot wait for an older request. Its higher revision covers that request too, in case it dies.
+    // 卸载不能等待较早的请求。它更高的修订号也涵盖该请求，以防其失效。
     if (flight && leaving === true) pending = merge(sending, pending);
     if (!Object.keys(pending).length) return !lastError;
     const changes = pending;

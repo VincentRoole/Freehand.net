@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Host: login/logout/status/models для Copilot и Vertex/Google Cloud, подключения и выбор провайдера.</summary>
+/// <summary>Host：Copilot 和 Vertex/Google Cloud 的 login/logout/status/models、连接以及选择提供者。</summary>
 [Collection("Copilot")]
 public sealed class AuthGapHostTests : IDisposable
 {
@@ -210,7 +210,7 @@ public sealed class AuthGapHostTests : IDisposable
         var credential = ConnectionsStore.Credential(home, ConnectionsStore.ConfigOf(config), name => env.GetValueOrDefault(name));
         Assert.Equal("sign-in", credential.Source);
 
-        // Vertex AI Claude берёт проект из окружения gcloud и честно сообщает об отсутствии входа.
+        // Vertex AI Claude 从 gcloud 环境获取项目，并如实报告未登录的情况。
         var claudeHome = Directory.CreateDirectory(Path.Combine(this.root, "home-claude")).FullName;
         var claudeEnv = new Dictionary<string, string?>
         {

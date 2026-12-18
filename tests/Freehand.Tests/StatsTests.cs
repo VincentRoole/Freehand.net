@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Статистика токенов (/stats): сессии Freehand, Codex и Claude Code из локальных журналов (порт stats.py).</summary>
+/// <summary>令牌统计（/stats）：来自本地日志的 Freehand、Codex 和 Claude Code 会话（移植自 stats.py）。</summary>
 public sealed class StatsTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-stats-").FullName;
@@ -103,7 +103,7 @@ public sealed class StatsTests : IDisposable
         Assert.Equal(1_000_000, recentTotals.Input);
         Assert.Equal(500_000, recentTotals.Cached);
         Assert.Equal(100_000, recentTotals.Output);
-        Assert.Equal(2.05, recentTotals.Cost, 9);   // оценка по таблице: 0.5M*2 + 0.5M*0.1 + 0.1M*10
+        Assert.Equal(2.05, recentTotals.Cost, 9);   // 按表估算：0.5M*2 + 0.5M*0.1 + 0.1M*10
 
         var both = SessionStats.Collect(days: 36_500, nowUnix: now, home: home, codexRoot: emptyCodex, claudeRoot: emptyClaude);
         Assert.Equal(2, Assert.Single(both).Value.Sessions.Count);

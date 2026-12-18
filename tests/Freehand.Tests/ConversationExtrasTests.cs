@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Линейный диалог: свои команды-сообщения, !command, снимки и /undo, статистика в .state/meta.json.</summary>
+/// <summary>线性对话：自定义消息命令、!command、快照与 /undo、.state/meta.json 中的统计信息。</summary>
 public sealed class ConversationExtrasTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-dialog-").FullName;

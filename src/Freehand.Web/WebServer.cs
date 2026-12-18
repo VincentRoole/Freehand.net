@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Freehand.Web;
 
-/// <summary>Локальный HTTP-сервер Freehand на 127.0.0.1: токен, билеты, статика, API и поток событий.</summary>
+/// <summary>运行在 127.0.0.1 上的 Freehand 本地 HTTP 服务器：令牌、票据、静态文件、API 和事件流。</summary>
 public sealed partial class WebServer
 {
     private const long BodyMax = 64_000_000;
@@ -63,7 +63,7 @@ public sealed partial class WebServer
         }
     }
 
-    /// <summary>Запускает сервер на 127.0.0.1 (порт из настроек или свободный) и возвращает готовый экземпляр.</summary>
+    /// <summary>在 127.0.0.1 上启动服务器（端口来自设置或使用空闲端口），并返回就绪的实例。</summary>
     public static async Task<WebServer> StartAsync(WebServerOptions options, CancellationToken cancellationToken = default)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
@@ -88,22 +88,22 @@ public sealed partial class WebServer
         return server;
     }
 
-    /// <summary>Порт, на котором слушает сервер.</summary>
+    /// <summary>服务器监听的端口。</summary>
     public int Port => this.port;
 
-    /// <summary>Адрес страницы с токеном — его печатает freehand-web при запуске.</summary>
+    /// <summary>包含令牌的页面地址——freehand-web 启动时会打印它。</summary>
     public string Address => $"http://127.0.0.1:{this.port}/?token={this.token}";
 
-    /// <summary>Токен процесса (только для тестов и диагностики).</summary>
+    /// <summary>进程令牌（仅用于测试和诊断）。</summary>
     public string Token => this.token;
 
-    /// <summary>Центр сервера (сессии, настройки, рабочая панель).</summary>
+    /// <summary>服务器核心（会话、设置、工作面板）。</summary>
     public WebHub Hub => this.hub;
 
-    /// <summary>Понятное сообщение, если каталог статики не найден; null — статика есть.</summary>
+    /// <summary>静态文件目录未找到时的可读提示；null 表示静态文件存在。</summary>
     public string? StaticProblem => this.staticProblem;
 
-    /// <summary>Останавливает сервер и закрывает рабочую панель.</summary>
+    /// <summary>停止服务器并关闭工作面板。</summary>
     public async Task StopAsync()
     {
         await this.hub.ShutdownAsync();
@@ -117,7 +117,7 @@ public sealed partial class WebServer
         this.hub.CloseResources();
     }
 
-    /// <summary>Закрывает сервер синхронно (для finally в Program и тестах).</summary>
+    /// <summary>同步关闭服务器（供 Program 中的 finally 和测试使用）。</summary>
     public void Stop() => this.StopAsync().GetAwaiter().GetResult();
 
     private string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
@@ -149,7 +149,7 @@ public sealed partial class WebServer
         return candidates.FirstOrDefault(Directory.Exists) is { } found ? Path.GetFullPath(found) : null;
     }
 
-    /// <summary>Выдаёт билет на область path на ограниченный срок; прежний живой билет продлевается.</summary>
+    /// <summary>为 path 区域签发限时票据；原有的有效票据会被延长。</summary>
     public string IssueTicket(string scope, string held)
     {
         lock (this.gate)
@@ -168,7 +168,7 @@ public sealed partial class WebServer
         }
     }
 
-    /// <summary>Пущен ли билет к этому пути: только к своей области и только к разрешённым маршрутам сессии.</summary>
+    /// <summary>票据是否可用于该路径：只能访问自己的区域，且只能访问会话允许的路由。</summary>
     public bool TicketAllows(string ticket, string path)
     {
         string scope;

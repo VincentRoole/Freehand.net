@@ -6,16 +6,16 @@ using Freehand.Core;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Сохранённая статистика сессии из <c>.state/meta.json</c> (как в оригинале; файл переживает перезапуск).</summary>
-/// <param name="Model">Модель последнего хода.</param>
-/// <param name="ModelCalls">Сколько вызовов модели было (ходов).</param>
-/// <param name="InputTokens">Все входные токены, кэшированные включены.</param>
-/// <param name="CachedTokens">Входные токены из кэша.</param>
-/// <param name="CacheWriteTokens">Входные токены записи в кэш.</param>
-/// <param name="OutputTokens">Выходные токены.</param>
-/// <param name="CostUsd">Стоимость сессии, долларов.</param>
-/// <param name="CostKnown">Известна ли стоимость (заданы ли цены модели).</param>
-/// <param name="Updated">Когда сессия обновлялась (Unix-секунды).</param>
+/// <summary>从 <c>.state/meta.json</c> 保存的会话统计（与原版一致；文件可在重启后保留）。</summary>
+/// <param name="Model">最后一轮使用的模型。</param>
+/// <param name="ModelCalls">模型调用次数（轮数）。</param>
+/// <param name="InputTokens">所有输入令牌，含缓存的。</param>
+/// <param name="CachedTokens">来自缓存的输入令牌。</param>
+/// <param name="CacheWriteTokens">写入缓存的输入令牌。</param>
+/// <param name="OutputTokens">输出令牌。</param>
+/// <param name="CostUsd">会话费用，美元。</param>
+/// <param name="CostKnown">费用是否已知（是否设置了模型价格）。</param>
+/// <param name="Updated">会话最近更新时间（Unix 秒）。</param>
 public sealed record SessionMeta(
     string? Model,
     int ModelCalls,
@@ -28,22 +28,22 @@ public sealed record SessionMeta(
     double Updated);
 
 /// <summary>
-/// Записывает статистику токенов сессии в <c>&lt;сессия&gt;/.state/meta.json</c> после каждой задачи: по ней <c>/stats</c>
-/// и экспорт видят расходы и модель после перезапуска (в ядре Freehand.NET счётчик пока живёт только в памяти).
+/// 在每个任务结束后，把会话的令牌统计写入 <c>&lt;会话&gt;/.state/meta.json</c>：<c>/stats</c>
+/// 和导出功能据此在重启后仍能看到开销和模型（在 Freehand.NET 内核中，计数器目前仅存于内存）。
 /// </summary>
 public static class SessionUsage
 {
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true };
 
-    /// <summary>Путь файла статистики сессии.</summary>
-    /// <param name="sessionDirectory">Каталог сессии.</param>
+    /// <summary>会话统计文件的路径。</summary>
+    /// <param name="sessionDirectory">会话目录。</param>
     public static string MetaPath(string sessionDirectory) =>
         Path.Combine(sessionDirectory, ".state", "meta.json");
 
-    /// <summary>Сохраняет накопленный снимок <see cref="UsageSnapshot"/> в <c>.state/meta.json</c>; сбой записи не прерывает работу.</summary>
-    /// <param name="sessionDirectory">Каталог сессии.</param>
-    /// <param name="model">Модель, на которой шли ходы.</param>
-    /// <param name="usage">Накопленная статистика сессии.</param>
+    /// <summary>把累积的 <see cref="UsageSnapshot"/> 快照保存到 <c>.state/meta.json</c>；写入失败不会中断运行。</summary>
+    /// <param name="sessionDirectory">会话目录。</param>
+    /// <param name="model">各轮使用的模型。</param>
+    /// <param name="usage">累积的会话统计。</param>
     public static void Save(string sessionDirectory, string model, UsageSnapshot usage)
     {
         try
@@ -70,19 +70,19 @@ public static class SessionUsage
             meta["cost_known"] = usage.Cost is not null;
             meta["updated"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            // Через временный файл: оборванная запись не оставит половину статистики.
+            // 通过临时文件写入：中断的写入不会留下半份统计。
             var temporary = path + "." + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".tmp";
             File.WriteAllText(temporary, meta.ToJsonString(Readable), new UTF8Encoding(false));
             File.Move(temporary, path, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // статистика — не повод прерывать задачу
+            // 统计信息不是中断任务的理由
         }
     }
 
-    /// <summary>Читает статистику сессии; файла нет или он битый — <see langword="null"/>.</summary>
-    /// <param name="sessionDirectory">Каталог сессии.</param>
+    /// <summary>读取会话统计；文件不存在或已损坏时返回 <see langword="null"/>。</summary>
+    /// <param name="sessionDirectory">会话目录。</param>
     public static SessionMeta? Read(string sessionDirectory)
     {
         try
@@ -123,7 +123,7 @@ public static class SessionUsage
                 };
             }
 
-            // Сессии ядра пишут meta.json в корень каталога (turn, без updated и model) — читаем и его.
+            // 内核会话把 meta.json 写在目录根下（有 turn，无 updated 和 model）——也读取它。
             var calls = Number(root, "model_calls");
             if (isCore && calls == 0)
             {

@@ -6,8 +6,8 @@ using System.Text;
 namespace Freehand.Preview;
 
 /// <summary>
-/// HTML-превью на отдельном loopback-источнике (порт <c>html_preview.py</c>): только чтение файлов выданного
-/// каталога, случайный грант в адресе, песочница CSP без доступа к приложению, проверка заголовка Host.
+/// 基于独立 loopback 源（<c>html_preview.py</c> 端口）的 HTML 预览：只允许读取所提供
+/// 目录中的文件，地址中使用随机授权码，采用无法访问应用的 CSP 沙箱，并校验 Host 头。
 /// </summary>
 public sealed class HtmlPreviews : IDisposable
 {
@@ -44,12 +44,12 @@ public sealed class HtmlPreviews : IDisposable
     private CancellationTokenSource? cancellation;
     private int port;
 
-    /// <summary>Предельный размер отдаваемого файла в байтах (по умолчанию 30 МБ).</summary>
+    /// <summary>可提供的文件大小上限（以字节为单位，默认 30 MB）。</summary>
     public long AssetMax { get; init; } = 30_000_000;
 
     /// <summary>
-    /// Выдаёт адрес файла на loopback-сервере; каталог файла становится корнем гранта. Сервер поднимается при
-    /// первом вызове. Грант живёт до закрытия сервиса; старые гранты вытесняются после 128.
+    /// 返回 loopback 服务器上文件的地址；文件所在目录成为授权码的根目录。服务器在
+    /// 首次调用时启动。授权码在服务关闭前有效；超过 128 个后旧授权码被淘汰。
     /// </summary>
     public string Url(string path)
     {
@@ -96,7 +96,7 @@ public sealed class HtmlPreviews : IDisposable
         }
     }
 
-    /// <summary>Останавливает сервер и забывает все выданные гранты.</summary>
+    /// <summary>停止服务器并丢弃所有已颁发的授权码。</summary>
     public void Close()
     {
         TcpListener? server;
@@ -284,7 +284,7 @@ public sealed class HtmlPreviews : IDisposable
                                        or ObjectDisposedException or UnauthorizedAccessException or ArgumentException
                                        or NotSupportedException)
         {
-            // обрыв соединения или файл исчез — страница просто не отдаётся
+            // 连接中断或文件已消失——页面直接不再提供
         }
     }
 

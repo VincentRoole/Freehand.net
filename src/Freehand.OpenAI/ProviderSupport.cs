@@ -9,14 +9,14 @@ using OpenAIResponseCall = global::OpenAI.Responses.FunctionCallResponseItem;
 
 namespace Freehand.OpenAI;
 
-/// <summary>Чтение дополнительных настроек запроса из <see cref="ChatOptions.AdditionalProperties"/>.</summary>
+/// <summary>从 <see cref="ChatOptions.AdditionalProperties"/> 读取请求的额外设置。</summary>
 internal static class ProviderOptions
 {
-    /// <summary>Значение настройки по имени или <see langword="null"/>.</summary>
+    /// <summary>按名称获取设置值，不存在则返回 <see langword="null"/>。</summary>
     public static object? Get(AdditionalPropertiesDictionary? properties, string key) =>
         properties is not null && properties.TryGetValue(key, out var value) ? value : null;
 
-    /// <summary>Строковое представление значения настройки.</summary>
+    /// <summary>设置值的字符串表示。</summary>
     public static string? AsString(object? value) => value switch
     {
         null => null,
@@ -27,11 +27,11 @@ internal static class ProviderOptions
         _ => Convert.ToString(value, CultureInfo.InvariantCulture),
     };
 
-    /// <summary>Строковая настройка по имени.</summary>
+    /// <summary>按名称获取字符串设置。</summary>
     public static string? GetString(AdditionalPropertiesDictionary? properties, string key) =>
         AsString(Get(properties, key));
 
-    /// <summary>Логическая настройка по имени.</summary>
+    /// <summary>按名称的布尔设置。</summary>
     public static bool? GetBool(AdditionalPropertiesDictionary? properties, string key)
     {
         var value = Get(properties, key);
@@ -50,7 +50,7 @@ internal static class ProviderOptions
         };
     }
 
-    /// <summary>Целочисленная настройка по имени.</summary>
+    /// <summary>按名称的整数设置。</summary>
     public static int? GetInt(AdditionalPropertiesDictionary? properties, string key)
     {
         var value = Get(properties, key);
@@ -65,7 +65,7 @@ internal static class ProviderOptions
         };
     }
 
-    /// <summary>Отображение «префикс → значение» из словаря или JSON-объекта.</summary>
+    /// <summary>来自字典或 JSON 对象的「前缀 → 值」映射。</summary>
     public static IReadOnlyDictionary<string, string>? GetStringMap(AdditionalPropertiesDictionary? properties, string key)
     {
         var value = Get(properties, key);
@@ -119,7 +119,7 @@ internal static class ProviderOptions
         }
     }
 
-    /// <summary>Поля JSON-объекта для дополнительного тела запроса: имя и готовые байты JSON.</summary>
+    /// <summary>用于额外请求体的 JSON 对象字段：名称和已就绪的 JSON 字节。</summary>
     public static List<(string Name, byte[] Utf8Json)> GetObjectFields(AdditionalPropertiesDictionary? properties, string key)
     {
         var fields = new List<(string Name, byte[] Utf8Json)>();
@@ -164,7 +164,7 @@ internal static class ProviderOptions
         return fields;
     }
 
-    /// <summary>Усилие рассуждения из настроек или <see cref="ReasoningOptions"/>; <see langword="null"/> — не задано.</summary>
+    /// <summary>来自设置或 <see cref="ReasoningOptions"/> 的推理努力；<see langword="null"/> 表示未设置。</summary>
     public static string? ResolveReasoningEffort(ChatOptions? options)
     {
         var text = options?.AdditionalProperties is { } properties
@@ -186,24 +186,24 @@ internal static class ProviderOptions
         };
     }
 
-    /// <summary>Приводит усилие к нижнему регистру; <c>off</c> — синоним <c>none</c>.</summary>
+    /// <summary>将推理努力转为小写；<c>off</c> 是 <c>none</c> 的同义词。</summary>
     public static string NormalizeEffort(string effort)
     {
         var value = effort.Trim().ToLowerInvariant();
         return value == "off" ? "none" : value;
     }
 
-    /// <summary>Сообщение — заметка harness (порт <c>append_note</c>): на Responses она уходит developer-сообщением.</summary>
+    /// <summary>消息 —— harness 的备注（端口 <c>append_note</c>）：在 Responses 上以 developer 消息发送。</summary>
     public static bool IsNote(ChatMessage message) =>
         message.AdditionalProperties is { } properties &&
         properties.TryGetValue("freehand:note", out var value) &&
         value is bool flag && flag;
 
-    /// <summary>Текст сообщения из его текстовых частей.</summary>
+    /// <summary>从消息的文本部分提取的消息文本。</summary>
     public static string TextOf(ChatMessage message) =>
         string.Concat(message.Contents.OfType<TextContent>().Select(content => content.Text ?? string.Empty));
 
-    /// <summary>Строка результата средства для тела запроса.</summary>
+    /// <summary>用于请求体的工具结果字符串。</summary>
     public static string ResultText(object? result) => result switch
     {
         null => string.Empty,
@@ -215,7 +215,7 @@ internal static class ProviderOptions
         _ => JsonSerializer.Serialize(result, AIJsonUtilities.DefaultOptions),
     };
 
-    /// <summary>JSON аргументов вызова средства; сохранённая строка SDK предпочтительнее словаря.</summary>
+    /// <summary>工具调用参数的 JSON；优先使用 SDK 保存的字符串而非字典。</summary>
     public static string ArgumentsJson(FunctionCallContent call)
     {
         if (call.RawRepresentation is OpenAIChatToolCall chatCall)
@@ -232,19 +232,19 @@ internal static class ProviderOptions
     }
 }
 
-/// <summary>Состояние одного HTTP-вызова провайдера: заголовок сессии и «Retry-After» ответа.</summary>
+/// <summary>单次提供程序 HTTP 调用的状态：会话标头和响应的「Retry-After」。</summary>
 internal sealed class ProviderCallState
 {
-    /// <summary>Имя заголовка сессии (<c>session_id</c> или <c>x-session-id</c>).</summary>
+    /// <summary>会话标头的名称（<c>session_id</c> 或 <c>x-session-id</c>）。</summary>
     public string? SessionHeaderName { get; init; }
 
-    /// <summary>Значение заголовка сессии.</summary>
+    /// <summary>会话标头的值。</summary>
     public string? SessionHeaderValue { get; init; }
 
-    /// <summary>Задержка из <c>Retry-After</c> ответа, если сервер её прислал.</summary>
+    /// <summary>来自响应 <c>Retry-After</c> 的延迟（如果服务器已发送）。</summary>
     public TimeSpan? RetryAfter { get; private set; }
 
-    /// <summary>Запоминает заголовки ответа до того, как SDK закроет ответ.</summary>
+    /// <summary>在 SDK 关闭响应之前记住响应标头。</summary>
     public void Capture(HttpResponseMessage response)
     {
         var retry = response.Headers.RetryAfter;
@@ -266,12 +266,12 @@ internal sealed class ProviderCallState
     }
 }
 
-/// <summary>Текущее состояние вызова для обработчика HTTP (асинхронно-локальное).</summary>
+/// <summary>供 HTTP 处理器使用的当前调用状态（异步本地）。</summary>
 internal static class ProviderCallContext
 {
     private static readonly AsyncLocal<ProviderCallState?> CurrentState = new();
 
-    /// <summary>Состояние вызова в текущем асинхронном потоке.</summary>
+    /// <summary>当前异步流中的调用状态。</summary>
     public static ProviderCallState? Current
     {
         get => CurrentState.Value;
@@ -279,7 +279,7 @@ internal static class ProviderCallContext
     }
 }
 
-/// <summary>Обработчик HTTP: добавляет заголовок сессии и запоминает «Retry-After».</summary>
+/// <summary>HTTP 处理器：添加会话标头并记住「Retry-After」。</summary>
 internal sealed class ProviderHttpHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
 {
     /// <inheritdoc/>
@@ -299,10 +299,10 @@ internal sealed class ProviderHttpHandler(HttpMessageHandler inner) : Delegating
     }
 }
 
-/// <summary>Транспорт провайдера по умолчанию.</summary>
+/// <summary>提供程序的默认传输。</summary>
 internal static class ProviderTransport
 {
-    /// <summary>Обработчик с отключённым прокси для локальных адресов (как у оригинала).</summary>
+    /// <summary>对本地地址禁用代理的处理器（与原始实现一致）。</summary>
     public static HttpMessageHandler CreateInnerHandler(Uri? baseUrl)
     {
         var handler = new HttpClientHandler();
@@ -314,11 +314,11 @@ internal static class ProviderTransport
         return handler;
     }
 
-    /// <summary>Идентификатор сессии в каноническом виде UUID, если его можно разобрать.</summary>
+    /// <summary>规范 UUID 形式的会话标识符（如果可以解析）。</summary>
     public static string HeaderId(string sessionId) =>
         Guid.TryParse(sessionId, out var id) ? id.ToString("D") : sessionId;
 
-    /// <summary>Преобразование имени модели с учётом карты <c>accounts</c> (deployment в оригинале).</summary>
+    /// <summary>结合 <c>accounts</c> 映射（原始为 deployment）转换模型名称。</summary>
     public static string Deployment(string model, IReadOnlyDictionary<string, string>? accounts)
     {
         if (accounts is not null)

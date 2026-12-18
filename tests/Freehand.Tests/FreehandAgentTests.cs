@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Freehand как агент Agent Framework: запуск, стриминг, сессии и отмена с подставной моделью и настоящей оболочкой.</summary>
+/// <summary>Freehand 作为 Agent Framework 代理：使用替身模型和真实 shell 进行启动、流式传输、会话和取消。</summary>
 public sealed class FreehandAgentTests : IDisposable
 {
     private static readonly string ShellName = Shell.Detect().Name;
@@ -39,7 +39,7 @@ public sealed class FreehandAgentTests : IDisposable
         Assert.Equal("готово", response.Text);
         Assert.Equal(ChatRole.Assistant, Assert.Single(response.Messages).Role);
         Assert.Equal(2, this.model.Requests.Count);
-        // Фреймворк не добавил ни средств, ни инструкций: одно средство оболочки и системный промпт ядра.
+        // 框架没有添加任何工具或指令：只有一个 shell 工具和内核系统提示词。
         Assert.Equal(ShellName, Assert.Single(this.model.Requests[0].Options!.Tools!).Name);
         Assert.Single(this.model.Requests[0].Messages, m => m.Role == ChatRole.System);
         Assert.Contains("hi\n[exit 0, ", this.model.Requests[1].Messages
@@ -52,7 +52,7 @@ public sealed class FreehandAgentTests : IDisposable
         AIAgent agent = this.NewAgent();
         using var gate = new SemaphoreSlim(0);
         this.model.Script.Enqueue(_ => FakeChatClient.Call(ShellName, "echo hi"));
-        // Второй ход модели ждёт, пока читатель стрима не увидит вывод команды: без настоящего стриминга он его не дождётся.
+        // 模型的第二轮等待流读取器看到命令输出：没有真实流式传输，它就等不到。
         this.model.Script.Enqueue(_ => gate.Wait(TimeSpan.FromSeconds(20))
             ? FakeChatClient.Reply("готово")
             : throw new TimeoutException("обновления не пришли до завершения задачи"));
@@ -72,7 +72,7 @@ public sealed class FreehandAgentTests : IDisposable
             kinds.Add(kind);
             if (update.RawRepresentation is CommandFinishedEvent)
             {
-                // Задача ещё идёт: второй ход модели ждёт этого сигнала и без него завершиться не может.
+                // 任务仍在运行：模型第二轮在等待此信号，没有它就无法结束。
                 gate.Release();
             }
         }

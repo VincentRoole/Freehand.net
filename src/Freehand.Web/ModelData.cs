@@ -4,13 +4,13 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Web;
 
-/// <summary>Возможности моделей и уровни рассуждений из встроенного каталога и кэша models.json (аналог modelmetadata.py).</summary>
+/// <summary>来自内置目录和 models.json 缓存的模型能力与推理级别（类似 modelmetadata.py）。</summary>
 public static class ModelData
 {
-    /// <summary>Порядок уровней рассуждений; none выключает размышления.</summary>
+    /// <summary>推理级别的顺序；none 会关闭思考。</summary>
     public static readonly string[] Levels = [.. ModelMetadata.Levels];
 
-    /// <summary>Уровни модели, о которой ничего не известно.</summary>
+    /// <summary>未知模型的级别。</summary>
     public static readonly string[] DefaultEfforts = [.. ModelMetadata.DefaultEfforts];
 
     private static readonly Dictionary<string, int> ContextWindows = new(StringComparer.Ordinal)
@@ -36,7 +36,7 @@ public static class ModelData
         ["grok-4.5"] = 500000, ["grok-4"] = 256000,
     };
 
-    /// <summary>Имя модели без префикса шлюза, версии после @ и суффикса :free.</summary>
+    /// <summary>去掉网关前缀、@ 之后的版本以及 :free 后缀后的模型名。</summary>
     public static string BaseModel(string? model)
     {
         var name = (model ?? string.Empty).Split('@', 2)[0];
@@ -44,10 +44,10 @@ public static class ModelData
         return slug.ToLowerInvariant();
     }
 
-    /// <summary>Только публичные, правильно оформленные поля возможностей модели.</summary>
+    /// <summary>仅公开、格式正确的模型能力字段。</summary>
     public static JsonObject Clean(JsonObject? value) => ModelMetadata.Clean(value).ToJsonObject();
 
-    /// <summary>Уровни рассуждений для модели в этом конфиге: кэш models.json, встроенный каталог, затем уровни по умолчанию.</summary>
+    /// <summary>此配置中模型的推理级别：先查 models.json 缓存，再查内置目录，最后用默认级别。</summary>
     public static List<string> Efforts(JsonObject config, string? model, string? home)
     {
         var name = model ?? WebJson.GetString(config, "model");
@@ -66,7 +66,7 @@ public static class ModelData
         return found.Where(level => Levels.Contains(level)).ToList();
     }
 
-    /// <summary>Ближайший предлагаемый уровень к выбранному; при равенстве — более высокий, thinking не выключается.</summary>
+    /// <summary>最接近所选级别的建议级别；相同时取更高一级，thinking 不会被关闭。</summary>
     public static string FitEffort(string? effort, IReadOnlyList<string> efforts)
     {
         if (efforts.Count == 0 || (effort is not null && efforts.Contains(effort)))
@@ -90,7 +90,7 @@ public static class ModelData
             .ThenByDescending(e => Array.IndexOf(Levels, e)).First();
     }
 
-    /// <summary>Окно контекста модели: кэш models.json, известные окна, затем встроенный каталог.</summary>
+    /// <summary>模型的上下文窗口：先查 models.json 缓存，再查已知窗口，最后查内置目录。</summary>
     public static int? ContextWindow(string? model, string? home = null)
     {
         if (string.IsNullOrEmpty(model))
@@ -130,7 +130,7 @@ public static class ModelData
         return ModelMetadata.Lookup(model).ContextWindow ?? ModelMetadata.Lookup(bm).ContextWindow;
     }
 
-    /// <summary>Возможности модели для панели соединения: встроенный каталог плюс кэш models.json.</summary>
+    /// <summary>连接面板用的模型能力：内置目录加上 models.json 缓存。</summary>
     public static JsonObject Metadata(string model, string? home)
     {
         var lookup = ModelMetadata.Lookup(model);
@@ -160,7 +160,7 @@ public static class ModelData
         return ModelMetadata.Clean(result).ToJsonObject();
     }
 
-    /// <summary>Уровень рассуждений ядра по строке настроек; неизвестная строка — high.</summary>
+    /// <summary>根据设置字符串确定内核的推理级别；未知字符串为 high。</summary>
     public static ReasoningOptions? Reasoning(string? effort) => effort switch
     {
         "none" => new ReasoningOptions { Effort = ReasoningEffort.None },
@@ -171,7 +171,7 @@ public static class ModelData
         _ => new ReasoningOptions { Effort = ReasoningEffort.High },
     };
 
-    /// <summary>Метка уровня для конфига по значению перечисления ядра.</summary>
+    /// <summary>根据内核枚举值确定配置的级别标签。</summary>
     public static string EffortName(ReasoningOptions? reasoning) => reasoning?.Effort switch
     {
         ReasoningEffort.None => "none",

@@ -7,8 +7,8 @@ using Freehand.Core;
 namespace Freehand.Acp;
 
 /// <summary>
-/// Одна сессия ACP (порт <c>acp.Conversation</c>): держит агент ядра, брокер MCP, журнал <c>log/journal.jsonl</c>
-/// и превращает события ядра в уведомления <c>session/update</c>.
+/// 一个 ACP 会话（移植自 <c>acp.Conversation</c>）：持有内核代理、MCP 代理、<c>log/journal.jsonl</c> 日志，
+/// 并把内核事件转换为 <c>session/update</c> 通知。
 /// </summary>
 internal sealed class AcpSession : IDisposable
 {
@@ -62,7 +62,7 @@ internal sealed class AcpSession : IDisposable
         this.mcpRefresh = mcpRefresh;
     }
 
-    /// <summary>Идёт ли сейчас ход сессии.</summary>
+    /// <summary>当前是否正在进行会话回合。</summary>
     internal bool Active
     {
         get
@@ -74,10 +74,10 @@ internal sealed class AcpSession : IDisposable
         }
     }
 
-    /// <summary>Каталог сессии.</summary>
+    /// <summary>会话目录。</summary>
     internal string Directory => this.directory;
 
-    /// <summary>Разбирает блоки <c>prompt</c> ACP в текст и картинки; ошибки — -32602 с текстом оригинала.</summary>
+    /// <summary>将 ACP 的 <c>prompt</c> 块解析为文本和图片；错误时返回 -32602 并附原版文本。</summary>
     internal static (string Text, List<PromptImage> Images) ParsePrompt(JsonNode? blocks)
     {
         if (blocks is not JsonArray array || array.Count == 0)
@@ -183,7 +183,7 @@ internal sealed class AcpSession : IDisposable
         return (joined, images);
     }
 
-    /// <summary>Запускает ход; ошибки до старта бросаются как <see cref="AcpRpcException"/>.</summary>
+    /// <summary>启动回合；启动前的错误以 <see cref="AcpRpcException"/> 抛出。</summary>
     internal void Prompt(JsonNode? id, string pendingKey, JsonNode? blocks)
     {
         var (text, images) = ParsePrompt(blocks);
@@ -270,7 +270,7 @@ internal sealed class AcpSession : IDisposable
         }
     }
 
-    /// <summary>Отменяет идущий ход и активные вызовы сессионных MCP-серверов.</summary>
+    /// <summary>取消正在进行的回合以及活动的会话级 MCP 服务器调用。</summary>
     internal void Cancel()
     {
         CancellationTokenSource? source;
@@ -296,7 +296,7 @@ internal sealed class AcpSession : IDisposable
         this.broker.Cancel();
     }
 
-    /// <summary>Отправляет сохранённую историю сессии (сообщения, размышления, вызовы инструментов) без запуска агента.</summary>
+    /// <summary>在不启动代理的情况下发送已保存的会话历史（消息、思考、工具调用）。</summary>
     internal void Replay()
     {
         foreach (var entry in this.ReadHistory())
@@ -376,7 +376,7 @@ internal sealed class AcpSession : IDisposable
         }
     }
 
-    /// <summary>Отменяет ход, дожидается его завершения (не дольше 10 с) и закрывает брокер сессии.</summary>
+    /// <summary>取消回合，等待其完成（不超过 10 秒），并关闭会话的代理。</summary>
     internal void Close()
     {
         Task? running;
@@ -440,7 +440,7 @@ internal sealed class AcpSession : IDisposable
         }
         catch (Exception)
         {
-            // Ошибки провайдера и клиентских MCP могут нести секреты: клиенту уходит только общий текст.
+            // 提供商和客户端 MCP 的错误可能包含敏感信息：只会向客户端发送通用的文本。
             replyStatus = "error";
         }
 
@@ -692,7 +692,7 @@ internal sealed class AcpSession : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // журнал не должен ронять ход
+            // 日志不应导致回合失败
         }
     }
 

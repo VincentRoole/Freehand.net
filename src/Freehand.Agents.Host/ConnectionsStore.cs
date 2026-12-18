@@ -11,44 +11,44 @@ using Freehand.OpenAI;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Сводка именованного подключения для списка <c>/connections</c> и <c>overview</c> (без секретов).</summary>
-/// <param name="Id">Идентификатор профиля в <c>config.json</c>.</param>
-/// <param name="Name">Название, которое дал человек.</param>
-/// <param name="Provider">Протокол: <c>openai-responses</c>, <c>anthropic</c>, <c>openai-chat</c>.</param>
-/// <param name="ApiBase">Адрес API (пусто — адрес провайдера по умолчанию).</param>
-/// <param name="Model">Модель по умолчанию.</param>
-/// <param name="Auth">Как подписываются запросы: <c>auto</c>, <c>api_key</c>, <c>chatgpt</c>, <c>none</c>.</param>
-/// <param name="CredentialSource">Где взят ключ: <c>environment</c>, <c>saved</c>, <c>none</c> или пусто.</param>
-/// <param name="CredentialVariable">Имя переменной окружения для ключа (без значения).</param>
-/// <param name="Active">Активно ли подключение для новых сессий.</param>
+/// <summary>命名连接的摘要信息，用于 <c>/connections</c> 和 <c>overview</c> 列表（不含机密）。</summary>
+/// <param name="Id"><c>config.json</c> 中配置文件的标识符。</param>
+/// <param name="Name">用户起的名称。</param>
+/// <param name="Provider">协议：<c>openai-responses</c>、<c>anthropic</c>、<c>openai-chat</c>。</param>
+/// <param name="ApiBase">API 地址（为空时使用提供商默认地址）。</param>
+/// <param name="Model">默认模型。</param>
+/// <param name="Auth">请求签名方式：<c>auto</c>、<c>api_key</c>、<c>chatgpt</c>、<c>none</c>。</param>
+/// <param name="CredentialSource">密钥来源：<c>environment</c>、<c>saved</c>、<c>none</c> 或为空。</param>
+/// <param name="CredentialVariable">密钥对应的环境变量名（不含值）。</param>
+/// <param name="Active">该连接是否对新会话启用。</param>
 public sealed record ConnectionSummary(
     string Id, string Name, string Provider, string ApiBase, string Model, string Auth,
     string CredentialSource, string CredentialVariable, bool Active);
 
 /// <summary>
-/// Именованные подключения модели в <c>~/.freehand/config.json</c> (порт <c>freehand/connections.py</c> в объёме
-/// CLI/TUI): профили <c>connections</c> с активным <c>active_connection</c>, плоские ключи верхнего уровня —
-/// активное подключение для старых инструментов. Ключи хранятся в <c>auth.json</c> или окружении и никогда не
-/// печатаются.
+/// <c>~/.freehand/config.json</c> 中的命名模型连接（在 CLI/TUI 范围内对
+/// <c>freehand/connections.py</c> 的移植）：<c>connections</c> 配置带有激活的 <c>active_connection</c>，
+/// 顶层的扁平键表示旧工具使用的激活连接。密钥存储在 <c>auth.json</c> 或环境变量中，
+/// 永不打印。
 /// </summary>
 public static class ConnectionsStore
 {
-    /// <summary>Ключи подключения, которые живут и на верхнем уровне, и внутри профиля.</summary>
+    /// <summary>同时存在于顶层和配置内部的连接键。</summary>
     public static readonly IReadOnlyList<string> ConnectionKeys =
     [
         "provider", "gateway", "reasoning_effort", "model", "api_base", "auth", "api_key_env", "request_extra",
         "context_window", "max_output_tokens", "image_max_bytes", "model_options", "service_tier",
     ];
 
-    /// <summary>Ключи, относящиеся к провайдеру: при смене подключения старые удаляются.</summary>
+    /// <summary>与提供商相关的键：切换连接时会删除旧键。</summary>
     public static readonly IReadOnlyList<string> ProviderKeys =
         ["model", "api_base", "auth", "api_key_env", "request_extra", "context_window", "max_output_tokens", "image_max_bytes", "model_options", "service_tier"];
 
-    /// <summary>Допустимые протоколы подключения.</summary>
+    /// <summary>有效的连接协议。</summary>
     public static readonly IReadOnlyList<string> Providers = ["openai-responses", "anthropic", "openai-chat", "copilot"];
 
-    /// <summary>Модель по умолчанию для протокола (как <c>session.DEFAULT_MODELS</c>).</summary>
-    /// <param name="provider">Протокол.</param>
+    /// <summary>协议的默认模型（对应 <c>session.DEFAULT_MODELS</c>）。</summary>
+    /// <param name="provider">协议。</param>
     public static string? DefaultModel(string provider) => provider switch
     {
         "openai-responses" => "gpt-6.1-sol",
@@ -57,8 +57,8 @@ public static class ConnectionsStore
         _ => null,
     };
 
-    /// <summary>Адрес API по умолчанию для протокола.</summary>
-    /// <param name="provider">Протокол.</param>
+    /// <summary>协议的默认 API 地址。</summary>
+    /// <param name="provider">协议。</param>
     public static string DefaultApiBase(string provider) => provider switch
     {
         "anthropic" => "https://api.anthropic.com",
@@ -67,8 +67,8 @@ public static class ConnectionsStore
         _ => string.Empty,
     };
 
-    /// <summary>Собирает конфигурацию подключения из ключей верхнего уровня.</summary>
-    /// <param name="data">Настройки config.json.</param>
+    /// <summary>从顶层键组装连接配置。</summary>
+    /// <param name="data">config.json 设置。</param>
     public static JsonObject ConfigOf(JsonObject data)
     {
         var config = new JsonObject();
@@ -83,8 +83,8 @@ public static class ConnectionsStore
         return config;
     }
 
-    /// <summary>Держит профиль активного подключения в согласии с ключами верхнего уровня.</summary>
-    /// <param name="data">Настройки config.json.</param>
+    /// <summary>使活动连接的配置文件与顶层键保持一致。</summary>
+    /// <param name="data">config.json 设置。</param>
     public static void SyncConnection(JsonObject data)
     {
         var id = WebValue.String(data, "active_connection");
@@ -96,8 +96,8 @@ public static class ConnectionsStore
         profile["config"] = ConfigOf(data);
     }
 
-    /// <summary>Готовит профили: плоские настройки становятся профилем <c>current</c> (без записи на диск).</summary>
-    /// <param name="data">Настройки config.json.</param>
+    /// <summary>准备配置文件：扁平设置变为 <c>current</c> 配置文件（不写入磁盘）。</summary>
+    /// <param name="data">config.json 设置。</param>
     public static JsonObject Materialize(JsonObject data)
     {
         var result = (JsonObject)data.DeepClone();
@@ -120,9 +120,9 @@ public static class ConnectionsStore
         return result;
     }
 
-    /// <summary>Делает профиль активным: его ключи копируются на верхний уровень.</summary>
-    /// <param name="data">Настройки config.json (изменяются на месте).</param>
-    /// <param name="id">Идентификатор профиля.</param>
+    /// <summary>将配置文件设为活动状态：其键会被复制到顶层。</summary>
+    /// <param name="data">config.json 设置（就地修改）。</param>
+    /// <param name="id">配置文件标识符。</param>
     public static void Activate(JsonObject data, string id)
     {
         if (data["connections"] is not JsonObject profiles || profiles[id] is not JsonObject profile
@@ -154,10 +154,10 @@ public static class ConnectionsStore
         data["active_connection"] = id;
     }
 
-    /// <summary>Переводит новые сессии на провайдера (как <c>connections.switch_provider</c>): возвращает удалённые ключи.</summary>
-    /// <param name="data">Настройки config.json (изменяются на месте).</param>
-    /// <param name="provider">Протокол.</param>
-    /// <param name="extra">Дополнительные ключи: адрес, переменная ключа, модель.</param>
+    /// <summary>将新会话切换到提供方（类似 <c>connections.switch_provider</c>）：返回被删除的键。</summary>
+    /// <param name="data">config.json 设置（就地修改）。</param>
+    /// <param name="provider">协议。</param>
+    /// <param name="extra">附加键：地址、密钥变量、模型。</param>
     public static List<string> SwitchProvider(JsonObject data, string provider, IReadOnlyDictionary<string, string> extra)
     {
         var materialized = Materialize(data);
@@ -200,8 +200,8 @@ public static class ConnectionsStore
         return dropped;
     }
 
-    /// <summary>Что определяет подключение: протокол, адрес, переменная ключа, режим входа и шлюз.</summary>
-    /// <param name="config">Конфигурация подключения.</param>
+    /// <summary>连接由什么决定：协议、地址、密钥变量、登录模式和网关。</summary>
+    /// <param name="config">连接配置。</param>
     public static string[] Identity(JsonObject config)
     {
         var provider = WebValue.String(config, "provider") is { Length: > 0 } name ? name : "openai-responses";
@@ -220,9 +220,9 @@ public static class ConnectionsStore
         ];
     }
 
-    /// <summary>Переменная, из которой берётся ключ: своя у подключения, иначе ключ провайдера только на его адресе.</summary>
-    /// <param name="config">Конфигурация подключения.</param>
-    /// <param name="provider">Протокол.</param>
+    /// <summary>从中获取密钥的变量：连接自己的变量，否则仅在其地址上使用提供方的密钥。</summary>
+    /// <param name="config">连接配置。</param>
+    /// <param name="provider">协议。</param>
     public static string KeyEnv(JsonObject config, string provider)
     {
         var gatewayEnv = config["gateway"] is JsonObject gw ? WebValue.String(gw, "api_key_env") : string.Empty;
@@ -252,8 +252,8 @@ public static class ConnectionsStore
         };
     }
 
-    /// <summary>Человеческое название подключения (как <c>connections.label</c>).</summary>
-    /// <param name="config">Конфигурация подключения.</param>
+    /// <summary>连接的人类可读名称（类似 <c>connections.label</c>）。</summary>
+    /// <param name="config">连接配置。</param>
     public static string Label(JsonObject config)
     {
         if (WebValue.String(config, "provider") == "copilot")
@@ -312,10 +312,10 @@ public static class ConnectionsStore
         return Regex.IsMatch(value.TrimEnd('/'), pattern.ToString(), RegexOptions.CultureInvariant);
     }
 
-    /// <summary>Откуда берётся ключ подключения: <c>environment</c>, <c>saved</c>, <c>none</c> или пусто; значение не возвращается.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="config">Конфигурация подключения.</param>
-    /// <param name="environment">Переменные окружения; <see langword="null"/> — процесса.</param>
+    /// <summary>连接密钥的来源：<c>environment</c>、<c>saved</c>、<c>none</c> 或空；不返回值。</summary>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="config">连接配置。</param>
+    /// <param name="environment">环境变量；<see langword="null"/> 表示进程。</param>
     public static (string Source, string Variable) Credential(string home, JsonObject config, Func<string, string?>? environment = null)
     {
         var get = environment ?? Environment.GetEnvironmentVariable;
@@ -350,9 +350,9 @@ public static class ConnectionsStore
         return AuthFile.FileApiKeys(home).ContainsKey(variable) ? ("saved", variable) : (string.Empty, variable);
     }
 
-    /// <summary>Список подключений с активным; на диск ничего не пишется (миграция — только при явной записи).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="environment">Переменные окружения.</param>
+    /// <summary>包含活动连接的连接列表；不向磁盘写入任何内容（迁移仅在显式写入时进行）。</summary>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="environment">环境变量。</param>
     public static List<ConnectionSummary> Overview(string home, Func<string, string?>? environment = null)
     {
         var data = Materialize(UserConfig.Load(home));
@@ -387,8 +387,8 @@ public static class ConnectionsStore
         return result;
     }
 
-    /// <summary>Проверяет и нормализует конфигурацию подключения (порт <c>connections.validate</c> в объёме TUI).</summary>
-    /// <param name="config">Черновик конфигурации.</param>
+    /// <summary>检查并规范化连接配置（TUI 范围内的 <c>connections.validate</c> 端口）。</summary>
+    /// <param name="config">配置草稿。</param>
     public static JsonObject ValidateConfig(JsonObject config)
     {
         foreach (var (key, _) in config)
@@ -478,12 +478,12 @@ public static class ConnectionsStore
         return clean;
     }
 
-    /// <summary>Сохраняет профиль подключения в config.json; активное подключение обновляется вместе с верхним уровнем.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="id">Идентификатор профиля; пусто — новый.</param>
-    /// <param name="name">Название (1–80 символов).</param>
-    /// <param name="config">Проверенная конфигурация.</param>
-    /// <param name="makeDefault">Сделать подключение активным для новых сессий.</param>
+    /// <summary>将连接配置保存到 config.json；活动连接随上层一起更新。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
+    /// <param name="id">配置文件的标识符；为空表示新建。</param>
+    /// <param name="name">名称（1–80 个字符）。</param>
+    /// <param name="config">已验证的配置。</param>
+    /// <param name="makeDefault">将该连接设为新会话的活动连接。</param>
     public static string SaveProfile(string home, string? id, string name, JsonObject config, bool makeDefault)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 80)
@@ -516,7 +516,7 @@ public static class ConnectionsStore
             throw new ArgumentException("Choose a default model before using this connection for new conversations.");
         }
 
-        // Своё подключение получает отдельную переменную ключа, если человек не назвал общую.
+        // 如果用户没有为共享连接命名，自己的连接会获得单独的密钥变量。
         if (WebValue.String(clean, "api_key_env").Length == 0 && clean["gateway"] is null && targetId != "current"
             && WebValue.String(clean, "auth") is not ("none" or "chatgpt"))
         {
@@ -553,9 +553,9 @@ public static class ConnectionsStore
         return targetId;
     }
 
-    /// <summary>Делает профиль активным и записывает config.json.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="id">Идентификатор профиля.</param>
+    /// <summary>将配置设为活动状态并写入 config.json。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
+    /// <param name="id">配置文件的标识符。</param>
     public static void ActivateProfile(string home, string id)
     {
         var data = Materialize(UserConfig.Read(home));
@@ -574,9 +574,9 @@ public static class ConnectionsStore
         UserConfig.Save(home, data);
     }
 
-    /// <summary>Удаляет неактивный профиль и записывает config.json; ключи в auth.json остаются.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="id">Идентификатор профиля.</param>
+    /// <summary>删除非活动配置并写入 config.json；auth.json 中的密钥保留。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
+    /// <param name="id">配置文件的标识符。</param>
     public static void RemoveProfile(string home, string id)
     {
         var data = Materialize(UserConfig.Read(home));
@@ -594,10 +594,10 @@ public static class ConnectionsStore
         UserConfig.Save(home, data);
     }
 
-    /// <summary>Собирает выбор модели для подключения из config.json (для <c>/connections use</c>).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="id">Идентификатор профиля.</param>
-    /// <param name="environment">Переменные окружения.</param>
+    /// <summary>从 config.json 中收集连接的模型选择（用于 <c>/connections use</c>）。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
+    /// <param name="id">配置文件的标识符。</param>
+    /// <param name="environment">环境变量。</param>
     public static ModelSelection ResolveSelection(string home, string id, Func<string, string?>? environment = null)
     {
         var get = environment ?? Environment.GetEnvironmentVariable;
@@ -659,7 +659,7 @@ public static class ConnectionsStore
         {
             if (endpoint is not null)
             {
-                // Локальному серверу ключ не нужен, а SDK без него не работают — уходит заглушка.
+                // 本地服务器不需要密钥，但 SDK 没有它无法工作——因此发送一个占位符。
                 key = "no-key";
             }
             else if (mode == "chatgpt")
@@ -689,7 +689,7 @@ public static class ConnectionsStore
     }
 }
 
-/// <summary>Мелкие чтения из JSON-узлов без исключений: значение не того типа — пустая строка.</summary>
+/// <summary>对 JSON 节点的小型读取且不抛出异常：若值类型不符，则返回空字符串。</summary>
 internal static class WebValue
 {
     public static string String(JsonNode? node, string key) =>

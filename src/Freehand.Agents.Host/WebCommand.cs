@@ -6,25 +6,25 @@ using Freehand.Web;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Разобранные параметры подкоманды <c>web</c>.</summary>
-/// <param name="Port">Порт на 127.0.0.1; 0 — свободный.</param>
-/// <param name="NoOpen">Не открывать браузер.</param>
-/// <param name="Json">Напечатать адрес одной строкой JSON и ничего не открывать.</param>
-/// <param name="Background">Запустить сервер в фоне (переживает программу) и напечатать адрес.</param>
-/// <param name="Daemon">Фоновый сервер как таковой (скрытый параметр): без вывода в консоль.</param>
-/// <param name="Cwd">Рабочий каталог запуска.</param>
-/// <param name="StateFile">Файл состояния фонового сервера (скрытый параметр).</param>
+/// <summary>解析后的 <c>web</c> 子命令参数。</summary>
+/// <param name="Port">127.0.0.1 上的端口；0 表示自动选择空闲端口。</param>
+/// <param name="NoOpen">不打开浏览器。</param>
+/// <param name="Json">以单行 JSON 打印地址，且不打开任何内容。</param>
+/// <param name="Background">在后台启动服务器（独立于程序存活）并打印地址。</param>
+/// <param name="Daemon">后台服务器本身（隐藏参数）：不向控制台输出。</param>
+/// <param name="Cwd">启动时的工作目录。</param>
+/// <param name="StateFile">后台服务器的状态文件（隐藏参数）。</param>
 public sealed record WebOptions(int Port, bool NoOpen, bool Json, bool Background, bool Daemon, string Cwd, string? StateFile);
 
 /// <summary>
-/// Подкоманда <c>web</c>: браузерный интерфейс Freehand (порт <c>cli.py: cmd_web</c>) поверх <see cref="WebServer"/>.
-/// Сервер слушает только 127.0.0.1 и печатает адрес с одноразовым токеном. <c>--daemon</c> — тот же сервер без
-/// браузера и консольного вывода (его запускает <c>--background</c>), <c>--background</c> — убедиться, что фоновый
-/// сервер жив, или запустить его и вернуть адрес строкой JSON.
+/// <c>web</c> 子命令：Freehand 的浏览器界面（端口 <c>cli.py: cmd_web</c>），基于 <see cref="WebServer"/>。
+/// 服务器仅监听 127.0.0.1，并打印带一次性令牌的地址。<c>--daemon</c> 是同一个服务器，但
+/// 不打开浏览器、不向控制台输出（由 <c>--background</c> 启动），<c>--background</c> 则确保后台
+/// 服务器存活，否则启动它并以单行 JSON 返回地址。
 /// </summary>
 public static class WebCommand
 {
-    /// <summary>Справка подкоманды.</summary>
+    /// <summary>子命令的帮助信息。</summary>
     public const string Help = """
         freehand-agents web — браузерный интерфейс Freehand на 127.0.0.1.
 
@@ -40,9 +40,9 @@ public static class WebCommand
           -C, --cwd <каталог>  рабочий каталог запуска (по умолчанию текущий)
         """;
 
-    /// <summary>Разбирает аргументы <c>web</c>; ошибка — <see cref="ArgumentException"/>.</summary>
-    /// <param name="args">Аргументы после <c>web</c>.</param>
-    /// <param name="defaultCwd">Рабочий каталог по умолчанию.</param>
+    /// <summary>解析 <c>web</c> 的参数；出错时抛出 <see cref="ArgumentException"/>。</summary>
+    /// <param name="args"><c>web</c> 之后的参数。</param>
+    /// <param name="defaultCwd">默认工作目录。</param>
     public static WebOptions Parse(IReadOnlyList<string> args, string defaultCwd)
     {
         var port = 0;
@@ -105,9 +105,9 @@ public static class WebCommand
         return new WebOptions(port, noOpen, json, background, daemon, Path.GetFullPath(cwd), stateFile);
     }
 
-    /// <summary>Выполняет <c>web</c>.</summary>
-    /// <param name="args">Аргументы после <c>web</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>执行 <c>web</c>。</summary>
+    /// <param name="args"><c>web</c> 之后的参数。</param>
+    /// <param name="context">启动上下文。</param>
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CommandContext context)
     {
         if (args.Any(a => a is "-h" or "--help" or "/?"))
@@ -184,7 +184,7 @@ public static class WebCommand
                         }
                         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
                         {
-                            // браузер не открылся — адрес уже напечатан
+                            // 浏览器未打开——地址已打印出来
                         }
                     }
                 }
@@ -225,7 +225,7 @@ public static class WebCommand
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // файл состояния мог остаться — следующий запуск его заменит
+                    // 状态文件可能残留——下次运行会将其覆盖
                 }
             }
         }
@@ -375,7 +375,7 @@ public static class WebCommand
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // журнал фонового сервера необязателен
+            // 后台服务器的日志是可选的
         }
     }
 

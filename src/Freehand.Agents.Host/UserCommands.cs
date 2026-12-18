@@ -4,22 +4,22 @@ using Freehand.Core;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Команда-сообщение: встроенная (<c>/init</c>, <c>/review</c>), файл пользователя или проект&nbsp;— и навык.</summary>
-/// <param name="Name">Имя без косой черты.</param>
-/// <param name="Description">Описание для меню <c>/</c>.</param>
-/// <param name="Kind">Вид: <c>builtin</c>, <c>file</c> или <c>skill</c>.</param>
-/// <param name="Path">Путь к файлу команды или навыка; у встроенной пусто.</param>
+/// <summary>命令消息：内置的（<c>/init</c>、<c>/review</c>）、用户文件或项目&nbsp;— 或技能。</summary>
+/// <param name="Name">不带斜杠的名称。</param>
+/// <param name="Description">用于 <c>/</c> 菜单的描述。</param>
+/// <param name="Kind">类型：<c>builtin</c>、<c>file</c> 或 <c>skill</c>。</param>
+/// <param name="Path">命令或技能文件的路径；内置命令为空。</param>
 public sealed record UserCommandInfo(string Name, string Description, string Kind, string Path);
 
 /// <summary>
-/// Пользовательские команды-сообщения (порт <c>freehand/usercommands.py</c>): встроенные <c>/init</c> и <c>/review</c>,
-/// свои команды из <c>~/.freehand/commands/NAME.md</c> и <c>&lt;корень&gt;/.freehand/commands/NAME.md</c>, а также навыки по имени.
-/// Набранное как <c>/name слова</c> раскрывается в текст до отправки модели: слова встают на место <c>$ARGUMENTS</c>
-/// или дописываются в конец. Файл может начинаться строкой <c>---</c> с <c>description: …</c> для меню.
+/// 用户命令消息（移植自 <c>freehand/usercommands.py</c>）：内置的 <c>/init</c> 和 <c>/review</c>，
+/// 来自 <c>~/.freehand/commands/NAME.md</c> 和 <c>&lt;根目录&gt;/.freehand/commands/NAME.md</c> 的自定义命令，以及按名称访问的技能。
+/// 输入的 <c>/name 词语</c> 在发送给模型之前会被展开：词语替换到 <c>$ARGUMENTS</c> 的位置，
+/// 或追加到末尾。文件可以以包含 <c>description: …</c> 的 <c>---</c> 行开头，用于菜单显示。
 /// </summary>
 public static partial class UserCommands
 {
-    /// <summary>Встроенные команды: описание для меню и текст сообщения.</summary>
+    /// <summary>内置命令：菜单描述和消息文本。</summary>
     public static readonly IReadOnlyDictionary<string, (string About, string Body)> Builtin =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
@@ -39,10 +39,10 @@ public static partial class UserCommands
     [GeneratedRegex(@"^[a-z0-9][a-z0-9_-]{0,39}\z")]
     private static partial Regex NamePattern();
 
-    /// <summary>Каталоги команд: сначала личный, затем (в доверенном проекте) от корня репозитория и от рабочего каталога.</summary>
-    /// <param name="cwd">Рабочий каталог.</param>
-    /// <param name="project">Учитывать ли проектные команды.</param>
-    /// <param name="home">Домашний каталог Freehand; <see langword="null"/> — <see cref="FreehandPaths.Home"/>.</param>
+    /// <summary>命令目录：先是个人目录，然后（在受信任的项目中）是仓库根目录和工作目录下的目录。</summary>
+    /// <param name="cwd">工作目录。</param>
+    /// <param name="project">是否考虑项目命令。</param>
+    /// <param name="home">Freehand 主目录；<see langword="null"/> — <see cref="FreehandPaths.Home"/>。</param>
     public static List<string> CommandDirectories(string cwd, bool project = true, string? home = null)
     {
         var dirs = new List<string> { Path.Combine(home ?? FreehandPaths.Home(), "commands") };
@@ -60,12 +60,12 @@ public static partial class UserCommands
         return dirs;
     }
 
-    /// <summary>Все доступные команды: имя, описание, вид и путь. Имена из <paramref name="taken"/> (свои команды Freehand) не попадают.</summary>
-    /// <param name="cwd">Рабочий каталог.</param>
-    /// <param name="project">Учитывать ли проектные команды и навыки.</param>
-    /// <param name="taken">Занятые имена: с косой чертой или без.</param>
-    /// <param name="skills">Навыки, доступные по имени (описания обрезаются до 200 символов).</param>
-    /// <param name="home">Домашний каталог Freehand; <see langword="null"/> — <see cref="FreehandPaths.Home"/>.</param>
+    /// <summary>所有可用命令：名称、描述、类型和路径。<paramref name="taken"/>（Freehand 自有命令）中的名称不包含在内。</summary>
+    /// <param name="cwd">工作目录。</param>
+    /// <param name="project">是否考虑项目命令和技能。</param>
+    /// <param name="taken">已被占用的名称：带或不带斜杠。</param>
+    /// <param name="skills">可按名称访问的技能（描述截断为 200 个字符）。</param>
+    /// <param name="home">Freehand 主目录；<see langword="null"/> — <see cref="FreehandPaths.Home"/>。</param>
     public static List<UserCommandInfo> Available(
         string cwd,
         bool project = true,
@@ -140,14 +140,14 @@ public static partial class UserCommands
     }
 
     /// <summary>
-    /// Текст, которым является набранное <c>/name слова</c>, или <see langword="null"/>, если такой команды нет.
+    /// 输入的 <c>/name 词语</c> 所对应的文本，若不存在该命令则为 <see langword="null"/>。
     /// </summary>
-    /// <param name="cwd">Рабочий каталог.</param>
-    /// <param name="text">Строка ввода целиком.</param>
-    /// <param name="project">Учитывать ли проектные команды и навыки.</param>
-    /// <param name="taken">Занятые имена: с косой чертой или без.</param>
-    /// <param name="skills">Навыки, доступные по имени.</param>
-    /// <param name="home">Домашний каталог Freehand; <see langword="null"/> — <see cref="FreehandPaths.Home"/>.</param>
+    /// <param name="cwd">工作目录。</param>
+    /// <param name="text">完整的输入字符串。</param>
+    /// <param name="project">是否考虑项目命令和技能。</param>
+    /// <param name="taken">已被占用的名称：带或不带斜杠。</param>
+    /// <param name="skills">可按名称访问的技能。</param>
+    /// <param name="home">Freehand 主目录；<see langword="null"/> — <see cref="FreehandPaths.Home"/>。</param>
     public static string? Expand(
         string cwd,
         string text,
@@ -206,8 +206,8 @@ public static partial class UserCommands
         return body.Trim();
     }
 
-    /// <summary>Строки <c>key: value</c> между двумя строками <c>---</c>, которыми открывается файл (как в SKILL.md).</summary>
-    /// <param name="text">Текст файла.</param>
+    /// <summary>位于文件开头两条 <c>---</c> 行之间的 <c>key: value</c> 行（类似 SKILL.md）。</summary>
+    /// <param name="text">文件文本。</param>
     public static Dictionary<string, string> FrontMatter(string text)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -252,8 +252,8 @@ public static partial class UserCommands
         return result;
     }
 
-    /// <summary>Текст файла без начального блока <c>--- … ---</c>.</summary>
-    /// <param name="text">Текст файла.</param>
+    /// <summary>去掉开头 <c>--- … ---</c> 块后的文件文本。</summary>
+    /// <param name="text">文件文本。</param>
     public static string WithoutFrontMatter(string text)
     {
         var lines = SplitLines(text);
@@ -271,7 +271,7 @@ public static partial class UserCommands
         return text;
     }
 
-    /// <summary>Первая непустая строка без начальных символов <c>#</c>.</summary>
+    /// <summary>第一个非空行，去掉开头的 <c>#</c> 字符。</summary>
     private static string FirstLine(string text)
     {
         foreach (var line in SplitLines(WithoutFrontMatter(text)))
@@ -287,7 +287,7 @@ public static partial class UserCommands
 
     private static string[] SplitLines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
 
-    // Корень репозитория: ближайший каталог с .git (папка или файл рабочего дерева) вверх по родителям.
+    // 仓库根目录：沿父目录向上最近的包含 .git 的目录（工作树文件夹或文件）。
     private static string? GitRoot(string directory)
     {
         for (var current = directory; ; )

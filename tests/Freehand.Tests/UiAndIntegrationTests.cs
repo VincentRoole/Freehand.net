@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Команды TUI, точки интеграции с ядром и чтение статистики сессий ядра.</summary>
+/// <summary>TUI 命令、与内核的集成点以及读取内核的会话统计。</summary>
 public sealed class UiAndIntegrationTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-ui2-").FullName;

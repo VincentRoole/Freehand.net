@@ -5,16 +5,16 @@ using System.Threading.Channels;
 namespace Freehand.Acp;
 
 /// <summary>
-/// Stdio-транспорт ACP: строки JSON-RPC через stdin/stdout, кадр не больше 16 МиБ. Вывод ограничен очередью:
-/// писатель следит за застреванием клиента, который перестал читать, и отпускает отправителей через
-/// <c>STALL_S</c>, считая такого клиента ушедшим (порт <c>acp.Stdio</c>).
+/// ACP 的 stdio 传输：通过 stdin/stdout 传输 JSON-RPC 行，帧大小不超过 16 MiB。输出由队列限制：
+/// 写入器会监控不再读取数据而卡住的客户端，并通过 <c>STALL_S</c> 释放发送方，
+/// 将这样的客户端视为已离开（移植自 <c>acp.Stdio</c>）。
 /// </summary>
 public static class AcpStdio
 {
-    /// <summary>Предельный размер одного входящего кадра ACP.</summary>
+    /// <summary>单个 ACP 入站帧的最大大小。</summary>
     public const int MaxFrameBytes = 16 * 1024 * 1024;
 
-    /// <summary>Читает ACP из <paramref name="input"/> и пишет в <paramref name="output"/> до EOF или отмены.</summary>
+    /// <summary>从 <paramref name="input"/> 读取 ACP 并写入 <paramref name="output"/>，直到 EOF 或取消。</summary>
     public static async Task<int> RunAsync(
         Stream input, Stream output, AcpServerOptions options,
         CancellationToken cancellationToken = default, TimeSpan? stallTimeout = null)
@@ -123,7 +123,7 @@ public static class AcpStdio
         },
     };
 
-    /// <summary>Ограниченная очередь исходящих кадров с потоковым писателем и порогом застревания.</summary>
+    /// <summary>带流式写入器和卡顿阈值的受限出站帧队列。</summary>
     private sealed class BoundedWriter
     {
         private readonly Stream output;

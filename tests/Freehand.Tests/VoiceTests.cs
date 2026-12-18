@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Модульные тесты локального голосового ввода (модели, ASR-сервис, словарь, вставка в редактор).</summary>
+/// <summary>本地语音输入的单元测试（模型、ASR 服务、词典、插入编辑器）。</summary>
 public sealed class VoiceTests : IDisposable
 {
     private readonly string tempDir = Directory.CreateTempSubdirectory("freehand-voice-").FullName;
@@ -40,19 +40,19 @@ public sealed class VoiceTests : IDisposable
             TermsEnabled: true,
             ModelSources: null);
 
-        // Явный выбор перекрывает всё.
+        // 显式选择优先于一切。
         var explicitChoice = MyAsrUserConfig.SelectModel(modelsRoot, ModelCatalog.GigaAmV3E2eFp32.Id, myAsrConfig);
         Assert.Equal(ModelCatalog.GigaAmV3E2eFp32.Id, explicitChoice.Id);
 
-        // Без явного выбора берётся установленная модель из настроек MyASR.
+        // 未显式选择时，取 MyASR 设置中已安装的模型。
         var fromMyAsr = MyAsrUserConfig.SelectModel(modelsRoot, null, myAsrConfig);
         Assert.Equal(ModelCatalog.GigaAmV3E2eInt8.Id, fromMyAsr.Id);
 
-        // Без настроек MyASR берётся первая установленная на диске по приоритету каталога.
+        // 无 MyASR 设置时，按目录优先级取磁盘上第一个已安装的模型。
         var fromDisk = MyAsrUserConfig.SelectModel(modelsRoot, null, MyAsrUserConfig.Empty);
         Assert.Equal(ModelCatalog.GigaAmV3E2eFp32.Id, fromDisk.Id);
 
-        // На пустом каталоге — модель по умолчанию.
+        // 目录为空时 —— 使用默认模型。
         var emptyDir = Path.Combine(this.tempDir, "empty");
         var defaultChoice = MyAsrUserConfig.SelectModel(emptyDir, null, MyAsrUserConfig.Empty);
         Assert.Equal(ModelCatalog.Default.Id, defaultChoice.Id);
@@ -89,7 +89,7 @@ public sealed class VoiceTests : IDisposable
         service.StartCapture("fake-mic");
         Assert.Equal(AsrState.Recording, service.State);
 
-        // Добавляем 0.5 секунды аудио (8000 сэмплов >= MinSamples 4800).
+        // 添加 0.5 秒音频（8000 个采样 >= MinSamples 4800）。
         mic.PushSamples(new float[8000]);
 
         var result = await service.StopAndRecognizeAsync();

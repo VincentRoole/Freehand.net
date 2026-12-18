@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Ввод: картинки, бюджет вложений, @file и дополнение, !command (порт inputs.py и attachments.py).</summary>
+/// <summary>输入：图片、附件预算、@file 与补全、!command（移植 inputs.py 和 attachments.py）。</summary>
 public sealed class InputsTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-inputs-").FullName;

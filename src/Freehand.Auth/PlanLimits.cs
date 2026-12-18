@@ -7,24 +7,24 @@ using System.Text.Json.Nodes;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Остаток тарифного плана по службам (порт <c>limits.py</c>). Для ChatGPT числа отдаёт Codex CLI через его
-/// app-server по JSON-RPC (<c>account/read</c>, <c>account/rateLimits/read</c>); ответы имеют форму оригинала.
+/// 各服务的套餐余量（<c>limits.py</c> 端口）。对于 ChatGPT，数字由 Codex CLI 通过其
+/// app-server 经 JSON-RPC 返回（<c>account/read</c>、<c>account/rateLimits/read</c>）；响应保持原始格式。
 /// </summary>
 public sealed class PlanLimits
 {
-    /// <summary>Сколько секунд кэшируется прочитанный остаток.</summary>
+    /// <summary>读取到的余量的缓存秒数。</summary>
     public const int CacheSeconds = 60;
 
-    /// <summary>Таймаут запуска app-server Codex, в секундах.</summary>
+    /// <summary>启动 Codex app-server 的超时时间，单位为秒。</summary>
     public const int CodexTimeoutSeconds = 15;
 
-    /// <summary>Таймаут установки Codex через npm, в секундах.</summary>
+    /// <summary>通过 npm 安装 Codex 的超时时间，单位为秒。</summary>
     public const int InstallTimeoutSeconds = 300;
 
-    /// <summary>Команда установки Codex CLI.</summary>
+    /// <summary>安装 Codex CLI 的命令。</summary>
     public const string CodexInstall = "npm install -g @openai/codex";
 
-    /// <summary>Команда входа в Codex CLI.</summary>
+    /// <summary>登录 Codex CLI 的命令。</summary>
     public const string CodexLogin = "codex login";
 
     private readonly string? codexPath;
@@ -32,27 +32,27 @@ public sealed class PlanLimits
     private readonly Dictionary<string, (DateTimeOffset At, JsonObject Value)> cache = new(StringComparer.Ordinal);
     private readonly object gate = new();
 
-    /// <summary>Создаёт читатель остатков; пути программ можно подставить для тестов.</summary>
-    /// <param name="codexPath">Путь к Codex CLI; <see langword="null"/> — искать в PATH и типичных местах.</param>
-    /// <param name="npmPath">Путь к npm; <see langword="null"/> — искать в PATH и рядом с node.</param>
+    /// <summary>创建余量读取器；可为测试替换程序路径。</summary>
+    /// <param name="codexPath">Codex CLI 的路径；<see langword="null"/> 表示在 PATH 和常见位置中查找。</param>
+    /// <param name="npmPath">npm 的路径；<see langword="null"/> 表示在 PATH 和 node 附近查找。</param>
     public PlanLimits(string? codexPath = null, string? npmPath = null)
     {
         this.codexPath = codexPath;
         this.npmPath = npmPath;
     }
 
-    /// <summary>Поиск Codex для тестов; <see langword="null"/> — обычный поиск.</summary>
+    /// <summary>为测试查找 Codex；<see langword="null"/> 表示常规查找。</summary>
     internal Func<string?>? CodexFinder { get; init; }
 
-    /// <summary>Поиск npm для тестов; <see langword="null"/> — обычный поиск.</summary>
+    /// <summary>为测试查找 npm；<see langword="null"/> 表示常规查找。</summary>
     internal Func<string?>? NpmFinder { get; init; }
 
-    /// <summary>Подмена JSON-RPC для тестов без процесса.</summary>
+    /// <summary>替换 JSON-RPC，用于无进程的测试。</summary>
     internal Func<string, IReadOnlyList<(string Method, JsonObject? Parameters)>, TimeSpan, IReadOnlyList<JsonObject>>? RpcOverride { get; init; }
 
     internal static string Version => typeof(PlanLimits).Assembly.GetName().Version?.ToString(3) ?? "0";
 
-    /// <summary>Путь к Codex CLI: из PATH или из типичных мест (включая каталог node).</summary>
+    /// <summary>Codex CLI 的路径：来自 PATH 或常见位置（包括 node 目录）。</summary>
     public string? FindCodex()
     {
         if (this.CodexFinder is not null)
@@ -110,7 +110,7 @@ public sealed class PlanLimits
         return null;
     }
 
-    /// <summary>Путь к npm: из PATH или рядом с node.</summary>
+    /// <summary>npm 的路径：来自 PATH 或位于 node 旁边。</summary>
     public string? FindNpm()
     {
         if (this.NpmFinder is not null)
@@ -161,7 +161,7 @@ public sealed class PlanLimits
         return null;
     }
 
-    /// <summary>Остаток тарифа ChatGPT по данным Codex CLI (без поля <c>checked</c>).</summary>
+    /// <summary>根据 Codex CLI 数据得出的 ChatGPT 套餐余量（不含 <c>checked</c> 字段）。</summary>
     public JsonObject ChatGpt()
     {
         JsonObject Base() => new()
@@ -247,7 +247,7 @@ public sealed class PlanLimits
         return answer;
     }
 
-    /// <summary>Устанавливает Codex CLI фиксированной командой npm (как попросили из интерфейса).</summary>
+    /// <summary>使用固定的 npm 命令安装 Codex CLI（应界面要求）。</summary>
     public JsonObject InstallCodex()
     {
         var npm = this.FindNpm();
@@ -294,7 +294,7 @@ public sealed class PlanLimits
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
                 {
-                    // Процесс уже завершился.
+                    // 进程已经退出。
                 }
 
                 return new JsonObject { ["ok"] = false, ["detail"] = "The installation did not finish in time." };
@@ -318,7 +318,7 @@ public sealed class PlanLimits
         }
     }
 
-    /// <summary>Устанавливает программу, сообщающую остаток службы, и сбрасывает кэш этой службы.</summary>
+    /// <summary>安装报告服务余量的程序，并重置该服务的缓存。</summary>
     public JsonObject Install(string service)
     {
         if (!string.Equals(service, "chatgpt", StringComparison.Ordinal))
@@ -336,8 +336,8 @@ public sealed class PlanLimits
     }
 
     /// <summary>
-    /// Остаток одной службы или <see langword="null"/>, если её никто не умеет сообщать. Ответ кэшируется на минуту,
-    /// если <paramref name="fresh"/> не задан.
+    /// 单个服务的余量；若没有程序能报告它，则为 <see langword="null"/>。若未指定 <paramref name="fresh"/>，
+    /// 响应会缓存一分钟。
     /// </summary>
     public JsonObject? Read(string service, bool fresh = false)
     {
@@ -382,7 +382,7 @@ public sealed class PlanLimits
             && (extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase)
                 || extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)))
         {
-            // npm на Windows ставит .cmd-оболочки; CreateProcess запускает их только через cmd.exe.
+            // npm 在 Windows 上安装的是 .cmd 包装脚本；CreateProcess 只能通过 cmd.exe 启动它们。
             info.FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
             info.Arguments = "/d /s /c \"\"" + executable + "\" " + string.Join(" ", args.Select(QuoteForCmd)) + "\"";
         }
@@ -501,7 +501,7 @@ public sealed class PlanLimits
     }
 }
 
-/// <summary>Запуск app-server Codex и обмен строками JSON-RPC через stdin/stdout (порт <c>limits._rpc</c>).</summary>
+/// <summary>启动 Codex 的 app-server，并通过 stdin/stdout 交换 JSON-RPC 字符串（端口 <c>limits._rpc</c>）。</summary>
 internal static class CodexRpc
 {
     public static IReadOnlyList<JsonObject> Run(
@@ -535,7 +535,7 @@ internal static class CodexRpc
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
                 {
-                    // Процесс уже завершился.
+                    // 进程已经退出。
                 }
             });
             timeoutCts.CancelAfter(timeout);
@@ -568,7 +568,7 @@ internal static class CodexRpc
                         }
                         catch (JsonException)
                         {
-                            // Посторонняя строка или уведомление без id — пропускаем.
+                            // 无关字符串或没有 id 的通知——跳过。
                         }
                     }
                 }
@@ -621,7 +621,7 @@ internal static class CodexRpc
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
                 {
-                    // Процесс уже завершился.
+                    // 进程已经退出。
                 }
             }
         }

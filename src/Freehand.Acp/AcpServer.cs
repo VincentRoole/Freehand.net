@@ -8,9 +8,9 @@ using System.Text.RegularExpressions;
 namespace Freehand.Acp;
 
 /// <summary>
-/// ACP v1 поверх JSON-RPC 2.0 (порт <c>acp.Server</c>): <c>initialize</c>, <c>session/new</c>, <c>session/load</c>,
-/// <c>session/prompt</c> (с потоком <c>session/update</c>) и <c>session/cancel</c>. Транспорт задаёт вызывающий:
-/// <see cref="AcpStdio"/> для stdio или прямой вызов <see cref="Receive"/> в тестах.
+/// 基于 JSON-RPC 2.0 的 ACP v1（端口 <c>acp.Server</c>）：<c>initialize</c>、<c>session/new</c>、<c>session/load</c>、
+/// <c>session/prompt</c>（带 <c>session/update</c> 流）和 <c>session/cancel</c>。传输方式由调用方指定：
+/// 测试中使用 <see cref="AcpStdio"/> 进行 stdio 或直接调用 <see cref="Receive"/>。
 /// </summary>
 public sealed class AcpServer
 {
@@ -25,14 +25,14 @@ public sealed class AcpServer
     private readonly Dictionary<string, AcpSession> sessions = new(StringComparer.Ordinal);
     private bool initialized;
 
-    /// <summary>Создаёт сервер с приёмником исходящих сообщений JSON (в stdio — ограниченный писатель).</summary>
+    /// <summary>创建服务器并接收 JSON 输出消息的接收器（在 stdio 中为受限写入器）。</summary>
     public AcpServer(Action<JsonNode> send, AcpServerOptions options)
     {
         this.send = send ?? throw new ArgumentNullException(nameof(send));
         this.options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
-    /// <summary>Разбирает и обрабатывает одно входящее сообщение ACP (строка без завершающего перевода строки).</summary>
+    /// <summary>解析并处理单个传入的 ACP 消息（不含末尾换行符的字符串）。</summary>
     public void Receive(string raw)
     {
         JsonNode? parsed;
@@ -67,7 +67,7 @@ public sealed class AcpServer
             {
                 if (this.pending.Contains(key))
                 {
-                    // Не отвечать вторым ответом с идентификатором ещё идущего запроса.
+                    // 不要对仍在进行中的请求标识符发送第二个响应。
                     this.WriteErrorLocked(null, -32600, "Duplicate outstanding request id");
                     return;
                 }
@@ -111,7 +111,7 @@ public sealed class AcpServer
         }
         catch (Exception)
         {
-            // Ошибки провайдера и MCP-серверов могут нести секреты: диагностика протокола их не повторяет.
+            // 提供商和 MCP 服务器的错误可能包含机密信息：协议诊断不会重复它们。
             reply = ErrorReply(-32603, "Freehand could not complete the request.");
         }
 
@@ -121,7 +121,7 @@ public sealed class AcpServer
         }
     }
 
-    /// <summary>Разбирает UTF-8 строго; битые байты дают ответ -32700 «Parse error».</summary>
+    /// <summary>严格解析 UTF-8；损坏的字节返回 -32700 «Parse error»。</summary>
     public void ReceiveUtf8(ReadOnlySpan<byte> raw)
     {
         string text;
@@ -138,7 +138,7 @@ public sealed class AcpServer
         this.Receive(text);
     }
 
-    /// <summary>Отменяет ходы и закрывает все сессии и их MCP-брокеры.</summary>
+    /// <summary>取消回合并关闭所有会话及其 MCP 代理。</summary>
     public void Close()
     {
         List<AcpSession> snapshot;
@@ -158,10 +158,10 @@ public sealed class AcpServer
         }
     }
 
-    /// <summary>Отправляет исходящее сообщение сессии (уведомление <c>session/update</c>).</summary>
+    /// <summary>发送会话的输出消息（<c>session/update</c> 通知）。</summary>
     internal void Send(JsonNode message) => this.send(message);
 
-    /// <summary>Отправляет ответ на запрос и снимает его идентификатор из ожидающих.</summary>
+    /// <summary>发送对请求的响应并从待处理列表中移除其标识符。</summary>
     internal void Finish(JsonNode? id, string? key, JsonObject reply)
     {
         lock (this.gate)

@@ -5,12 +5,12 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Web;
 
-/// <summary>Журнал сессии, таймлайн и история для интерфейса (аналог export.py и control.history).</summary>
+/// <summary>用于界面的会话日志、时间线和历史记录（相当于 export.py 和 control.history）。</summary>
 public static class SessionJournal
 {
     private static readonly object JournalGate = new();
 
-    /// <summary>Дописывает событие в журнал сессии (log/journal.jsonl).</summary>
+    /// <summary>将事件追加到会话日志（log/journal.jsonl）中。</summary>
     public static void Append(string dir, JsonObject entry)
     {
         var folder = Path.Combine(dir, "log");
@@ -24,7 +24,7 @@ public static class SessionJournal
         }
     }
 
-    /// <summary>События журнала сессии; битые строки пропускаются.</summary>
+    /// <summary>会话日志事件；跳过损坏的行。</summary>
     public static List<JsonObject> Journal(string dir)
     {
         var path = Path.Combine(dir, "log", "journal.jsonl");
@@ -68,7 +68,7 @@ public static class SessionJournal
         return result;
     }
 
-    /// <summary>Текст человека без блока контекста, который Freehand ставит перед первым сообщением.</summary>
+    /// <summary>Freehand 放在第一条消息之前的上下文块之外的人类文本。</summary>
     public static string UserText(string text)
     {
         if (text.StartsWith("<context>", StringComparison.Ordinal))
@@ -80,7 +80,7 @@ public static class SessionJournal
         return text.Trim();
     }
 
-    /// <summary>Обрезает длинный текст посередине с пометкой, сколько символов пропущено.</summary>
+    /// <summary>从中间截断长文本，并标注省略的字符数。</summary>
     public static string Clip(string text, int limit = SessionStore.OutputMax)
     {
         if (text.Length <= limit)
@@ -93,7 +93,7 @@ public static class SessionJournal
         return text[..half] + $"\n… {omitted} characters …\n" + text[^half..];
     }
 
-    /// <summary>Записи таймлайна сессии из журнала (аналог export.timeline).</summary>
+    /// <summary>从日志中获取会话时间线记录（相当于 export.timeline）。</summary>
     public static List<JsonObject> Timeline(string dir)
     {
         var raw = new List<JsonObject>();
@@ -261,7 +261,7 @@ public static class SessionJournal
         return result;
     }
 
-    /// <summary>История сессии как события интерфейса (аналог control.history).</summary>
+    /// <summary>作为界面事件的会话历史（相当于 control.history）。</summary>
     public static JsonArray History(string dir)
     {
         var output = new JsonArray();
@@ -401,7 +401,7 @@ public static class SessionJournal
         return output;
     }
 
-    /// <summary>Примечание о правке контекста в токенах или элементах (аналог ui.edit_note).</summary>
+    /// <summary>关于按 token 或元素编辑上下文的备注（相当于 ui.edit_note）。</summary>
     public static string EditNote(JsonObject data)
     {
         var before = WebJson.GetInt(data, "tokens_before");
@@ -415,7 +415,7 @@ public static class SessionJournal
         return $"{WebJson.GetInt(data, "before")} → {WebJson.GetInt(data, "after")} items";
     }
 
-    /// <summary>Примечание о просмотренных картинках (аналог ui.viewed_note).</summary>
+    /// <summary>关于已查看图片的备注（相当于 ui.viewed_note）。</summary>
     public static string ViewedNote(JsonArray viewed)
     {
         var sizes = new List<string>();
@@ -432,7 +432,7 @@ public static class SessionJournal
         return $"{viewed.Count} image{(viewed.Count == 1 ? string.Empty : "s")} · {shown}";
     }
 
-    /// <summary>Примечание о сжатии контекста (аналог ui.compaction_note).</summary>
+    /// <summary>关于上下文压缩的备注（相当于 ui.compaction_note）。</summary>
     public static string CompactionNote(JsonObject data)
     {
         var error = WebJson.GetString(data, "error");
@@ -448,7 +448,7 @@ public static class SessionJournal
                + $"~{WebJson.GetInt(data, "estimated_tokens_after"):N0} tokens; original transcript archived";
     }
 
-    /// <summary>Краткое число токенов: 48200 → 48.2K, 1000000 → 1.0M.</summary>
+    /// <summary>简短的 token 数：48200 → 48.2K，1000000 → 1.0M。</summary>
     public static string Kfmt(int value) => value switch
     {
         >= 1_000_000 => (value / 1_000_000.0).ToString("0.0", CultureInfo.InvariantCulture) + "M",

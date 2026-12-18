@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Приёмник Serilog в память.</summary>
+/// <summary>接收 Serilog 日志到内存。</summary>
 internal sealed class MemorySink : ILogEventSink
 {
     public List<LogEvent> Events { get; } = [];
@@ -15,7 +15,7 @@ internal sealed class MemorySink : ILogEventSink
     public void Emit(LogEvent logEvent) => this.Events.Add(logEvent);
 }
 
-/// <summary>Журнал: все события ядра записываются, ключ API — никогда.</summary>
+/// <summary>日志：内核的所有事件都会记录，API 密钥绝不记录。</summary>
 public sealed class JournalTests
 {
     private const string Key = "sk-ant-api03-SECRETSECRETSECRET";

@@ -1,6 +1,6 @@
-/* Colours of the file-type icons in file-icons.js: Pierre's palette, from @pierre/trees 1.0.0
-   (Apache License 2.0). Classes, not style attributes, because the page's Content-Security-Policy allows none.
-   Generated with the icons by scripts/file-icons.mjs. */
+/* file-icons.js 中文件类型图标的颜色：Pierre 的调色板，来自 @pierre/trees 1.0.0
+   （Apache License 2.0）。使用类而非 style 属性，因为页面的 Content-Security-Policy 不允许后者。
+   由 scripts/file-icons.mjs 根据这些图标生成。 */
 .fi-default { --fi-light: #84848a; --fi-dark: #adadb1; }
 .fi-astro { --fi-light: #a631be; --fi-dark: #d568ea; }
 .fi-babel { --fi-light: #d5a910; --fi-dark: #ffd452; }
@@ -57,7 +57,7 @@
 .fi-font { --fi-light: #84848a; --fi-dark: #adadb1; }
 .fi-nextjs { --fi-light: #84848a; --fi-dark: #adadb1; }
 .fi-stylelint { --fi-light: #84848a; --fi-dark: #adadb1; }
-/* drawn filled; the line icons around them (svg.i) would give every shape an outline */
+/* 绘制为填充；周围的线条图标（svg.i）会给每个形状加上轮廓 */
 .file-type[class*=" fi-"] { color: var(--fi-light); stroke: none; }
 :root[data-theme="dark"] .file-type[class*=" fi-"] { color: var(--fi-dark); }
 @media (prefers-color-scheme: dark) {

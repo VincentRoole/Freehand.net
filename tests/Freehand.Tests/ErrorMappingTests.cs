@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Перевод ошибок API по статусу в понятный текст и отказ классификатора безопасности.</summary>
+/// <summary>按状态将 API 错误翻译为易懂的文本，以及安全分类器的拒绝。</summary>
 public sealed class ErrorMappingTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-errors-" + Guid.NewGuid().ToString("N"));

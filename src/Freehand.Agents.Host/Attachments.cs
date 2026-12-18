@@ -1,31 +1,31 @@
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Бюджеты картинок, приложенных человеком (порт <c>freehand/attachments.py</c>): до 8 штук на сообщение,
-/// исходный файл до 20 МБ, вложение — до 4 МБ. Сжатие больших картинок требует декодера PNG/JPEG/GIF/WebP,
-/// которого в этой сборке нет: такая картинка не прикладывается с понятной причиной.
+/// 人工附着的图片预算（移植自 <c>freehand/attachments.py</c>）：每条消息最多 8 张，
+/// 原始文件不超过 20 MB，附件不超过 4 MB。压缩大图需要 PNG/JPEG/GIF/WebP 解码器，
+/// 而本构建中没有：此类图片将不附上，并给出易懂的原因。
 /// </summary>
 public static class ImageAttachments
 {
-    /// <summary>Предел размера исходного файла картинки.</summary>
+    /// <summary>原始图片文件的大小上限。</summary>
     public const int InputMax = 20_000_000;
 
-    /// <summary>Сколько картинок можно приложить к одному сообщению.</summary>
+    /// <summary>一条消息最多可以附多少张图片。</summary>
     public const int ImagesMax = 8;
 
-    /// <summary>Предел размера вложения: восемь base64-вложений должны помещаться в конверт сообщения 64 МБ.</summary>
+    /// <summary>附件大小上限：八个 base64 附件必须能装进 64 MB 的消息信封。</summary>
     public const int OutputMax = 4_000_000;
 
-    /// <summary>Ниже этого предела уменьшать картинку бессмысленно — она не прикладывается.</summary>
+    /// <summary>低于此阈值再缩小图片没有意义——它不会被附加。</summary>
     public const int OutputMin = 1024;
 
-    /// <summary>Бюджет вложения сессии: <c>image_max_bytes</c> настройки, но не больше <see cref="OutputMax"/>.</summary>
-    /// <param name="imageMaxBytes">Настройка сессии; пусто или не положительное — <see cref="OutputMax"/>.</param>
+    /// <summary>会话的附件预算：设置中的 <c>image_max_bytes</c>，但不超过 <see cref="OutputMax"/>。</summary>
+    /// <param name="imageMaxBytes">会话设置；为空或非正数——使用 <see cref="OutputMax"/>。</param>
     public static int Budget(int? imageMaxBytes) =>
         imageMaxBytes is > 0 ? Math.Min(imageMaxBytes.Value, OutputMax) : OutputMax;
 
-    /// <summary>Читает файл картинки не больше чем на байт сверх <see cref="InputMax"/> — лишнее уже не поместится.</summary>
-    /// <param name="path">Путь к файлу.</param>
+    /// <summary>读取图片文件，最多超出 <see cref="InputMax"/> 一个字节——再多就装不下了。</summary>
+    /// <param name="path">文件路径。</param>
     public static byte[] Read(string path)
     {
         using var stream = File.OpenRead(path);
@@ -45,8 +45,8 @@ public static class ImageAttachments
         return buffer.ToArray();
     }
 
-    /// <summary>MIME-тип картинки по сигнатуре байтов или <see langword="null"/> — это не PNG, JPEG, GIF или WebP.</summary>
-    /// <param name="data">Содержимое файла.</param>
+    /// <summary>根据字节签名判断图片的 MIME 类型；返回 <see langword="null"/>——不是 PNG、JPEG、GIF 或 WebP。</summary>
+    /// <param name="data">文件内容。</param>
     public static string? Mime(byte[] data)
     {
         if (data.Length >= 8 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
@@ -75,10 +75,10 @@ public static class ImageAttachments
         return null;
     }
 
-    /// <summary>Проверяет картинку и возвращает её байты как вложение. Подходящая по размеру картинка не перекодируется.</summary>
-    /// <param name="data">Содержимое файла.</param>
-    /// <param name="limit">Предел размера вложения в байтах.</param>
-    /// <exception cref="ArgumentException">Файл слишком велик, не является картинкой или не уменьшается без декодера.</exception>
+    /// <summary>检查图片并将其字节作为附件返回。大小合适的图片不会被重新编码。</summary>
+    /// <param name="data">文件内容。</param>
+    /// <param name="limit">附件大小上限（字节）。</param>
+    /// <exception cref="ArgumentException">文件过大、不是图片，或无法在不解码的情况下缩小。</exception>
     public static byte[] Prepare(byte[] data, int limit)
     {
         if (data.Length > InputMax)
@@ -101,7 +101,7 @@ public static class ImageAttachments
             throw new ArgumentException("too large");
         }
 
-        // Оригинал здесь уменьшает картинку через Pillow; в .NET-хосте декодера нет (см. итоговый отчёт).
+        // 原版在这里通过 Pillow 缩小图片；.NET 主机中没有解码器（见最终报告）。
         throw new ArgumentException("too large after resizing (image re-encoding is not available)");
     }
 }

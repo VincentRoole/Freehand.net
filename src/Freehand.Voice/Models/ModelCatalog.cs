@@ -1,13 +1,13 @@
 namespace Freehand.Voice.Models;
 
-/// <summary>Один файл внутри каталога ASR-модели.</summary>
+/// <summary>ASR 模型目录中的一个文件。</summary>
 public sealed record ModelFileEntry(
     string LocalName,
     string SourceRelativePath,
     long Size,
     string? Sha256);
 
-/// <summary>Описание ASR-модели GigaAM RNN-T.</summary>
+/// <summary>ASR 模型 GigaAM RNN-T 的描述。</summary>
 public sealed record ModelDescriptor(
     string Id,
     string DisplayName,
@@ -16,7 +16,7 @@ public sealed record ModelDescriptor(
     IReadOnlyList<ModelFileEntry> Files,
     int MaxSymbolsPerStep = 10);
 
-/// <summary>Прогресс загрузки файла модели.</summary>
+/// <summary>模型文件的下载进度。</summary>
 public sealed record DownloadProgress(
     string FileName,
     long BytesDownloaded,
@@ -25,7 +25,7 @@ public sealed record DownloadProgress(
     int FileIndex,
     int FileCount);
 
-/// <summary>Имена локальных файлов ONNX-артефактов GigaAM RNN-T.</summary>
+/// <summary>GigaAM RNN-T 的 ONNX 产物的本地文件名。</summary>
 public static class GigaAmFiles
 {
     public const string Encoder = "v3_rnnt_encoder.onnx";
@@ -34,7 +34,7 @@ public static class GigaAmFiles
     public const string Vocab = "v3_vocab.txt";
 }
 
-/// <summary>Каталог поддерживаемых локальных моделей GigaAM (совместим с раскладкой MyASR).</summary>
+/// <summary>支持的本地 GigaAM 模型目录（与 MyASR 的目录布局兼容）。</summary>
 public static class ModelCatalog
 {
     private const string GigaAmV3Base = "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/main/";
@@ -120,14 +120,14 @@ public static class ModelCatalog
             new(GigaAmFiles.Vocab, GigaAmFiles.Vocab, 198, null),
         ]);
 
-    /// <summary>Все поддерживаемые модели в порядке предпочтения при автовыборе.</summary>
+    /// <summary>自动选择时按优先级排列的所有支持模型。</summary>
     public static IReadOnlyList<ModelDescriptor> All { get; } =
         [GigaAmV4E2eInt8, GigaAmV4E2eFp32, GigaAmV3E2eFp32, GigaAmV3E2eInt8, GigaAmV3Int8, GigaAmV3];
 
-    /// <summary>Модель по умолчанию при отсутствии установленных моделей на диске.</summary>
+    /// <summary>磁盘上没有已安装模型时使用的默认模型。</summary>
     public static ModelDescriptor Default => GigaAmV4E2eInt8;
 
-    /// <summary>Ищет модель по идентификатору или имени папки (без учёта регистра).</summary>
+    /// <summary>按标识符或文件夹名称查找模型（不区分大小写）。</summary>
     public static ModelDescriptor? TryFind(string? idOrFolder)
     {
         if (string.IsNullOrWhiteSpace(idOrFolder))

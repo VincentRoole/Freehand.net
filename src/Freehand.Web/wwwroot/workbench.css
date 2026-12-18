@@ -33,7 +33,7 @@
 .file-row:last-child { border-bottom: 0; }
 .file-row:hover { background: var(--hover); }
 .file-row.selected { background: var(--press); }
-/* a file is a name with its kind beside it, read from the left, as a file browser has it */
+/* 文件是名称加旁边它的种类，从左往右读，就像文件浏览器那样 */
 .file-row .file-name.btn { justify-content: flex-start; gap: 9px; padding: 5px 6px; font: 400 13px/1.4 var(--sans);
   color: var(--ink); }
 .file-row .file-name .i { width: 15px; height: 15px; color: var(--muted); }
@@ -96,7 +96,7 @@
   #drawer-tools select { max-width: 140px; }
   .terminal-screen { font-size: 12px; }
 }
-/* Git changes: names left-aligned with a coloured status, the open file marked */
+/* Git 变更：名称左对齐并带有彩色状态，打开的文件有标记 */
 .git-files .file-name { justify-content: flex-start; gap: 8px; }
 .git-files .wb-row.on { background: var(--side); }
 .git-st { font: 600 11px/1 var(--mono); min-width: 1.6em; text-align: center; padding: 2px 4px; border-radius: 4px;
@@ -108,9 +108,9 @@
 .workbench .fine-print { font-size: 11.5px; color: var(--faint); }
 .workbench .usage-empty { padding: 18px 0; text-align: center; color: var(--faint); border: 1px dashed var(--hair);
   border-radius: 10px; }
-/* Activity: a row per conversation, kept and changed in place. Its state on the left, what it is and how far it
-   has got in the middle, its clock on the right and a stop under it while the row is pointed at; rows parted by
-   hairlines, nothing boxed */
+/* 活动：每个会话一行，原地保留和更改。其状态在左边，它是什么以及进行到
+   哪一步在中间，它的时钟在右边，指针悬停在该行时其下方显示停止按钮；各行以
+   发丝线分隔，不加框 */
 .act-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .act-bar .act-all { margin-left: auto; font-size: 12px; padding: 3px 10px; }
 .act-bar .act-all[hidden] { display: none; }
@@ -133,8 +133,8 @@
 .act-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .act-card.entering { animation: rise-in .22s var(--ease, ease) both; }
 .act-card.leaving { opacity: 0; transform: translateX(12px); padding-top: 0; padding-bottom: 0; pointer-events: none; }
-/* state: the sidebar's dots, the same, so a conversation reads alike in both places: working in the logo's colours
-   flowing, finished while you were elsewhere green, failed red */
+/* 状态：侧边栏的圆点，两者相同，使会话在两处看起来一致：进行中为 logo 的颜色
+   流动，你在别处时已完成为绿色，失败为红色 */
 .act-dot { grid-area: dot; justify-self: center; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%;
   background: var(--hair); }
 .act-dot.working { background: linear-gradient(135deg, #ffc42e, #ff8a2a, #ff4a4a, #ff4d8d, #d43dd0, #7a4dff, #3a78ff,
@@ -147,7 +147,7 @@
 .act-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-now { font-size: 12px; color: var(--soft); min-width: 0; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; margin-top: 3px; }
-/* what it runs, as words in the line, not a box */
+/* 它运行的内容，以行内文字呈现，不加框 */
 .act-now.cmd { display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .act-now .shimmer { color: var(--soft); }
 .act-now.cmd .i { width: 13px; height: 13px; flex: none; color: var(--faint); }
@@ -162,7 +162,7 @@
 .act-actions { grid-area: actions; display: flex; justify-content: flex-end; align-self: end; }
 .act-actions:empty { display: none; }
 .act-actions .btn { font-size: 12px; padding: 3px 10px; }
-/* square with rounded corners, as the message box's stop is */
+/* 带圆角的方形，与消息框的停止按钮一致 */
 .act-stop, .act-review { width: 26px; height: 26px; border-radius: 8px; color: var(--muted); background: var(--fill); }
 .act-stop .i { width: 12px; height: 12px; fill: currentColor; }
 .act-review .i { width: 14px; height: 14px; }
@@ -172,10 +172,10 @@
 .act-stop:disabled { opacity: .6; }
 .act-card .act-empty { grid-column: 1 / -1; }
 
-/* Keep the provenance beside the editable limits, including on narrow settings pages. */
+/* 把来源信息保留在可编辑的限制旁边，包括在窄的设置页面上。 */
 .model-limit-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
-/* a connection's saved model list: the checklist wraps below the card's title row, checkboxes stay small and
-   the filter/add/tools row lines up on the right */
+/* 一个连接的已保存模型列表：清单在卡片标题行下方换行，复选框保持小巧，
+   筛选/添加/工具行在右侧对齐 */
 dialog.settings .card.conn-sub.model-list-card { flex-wrap: wrap; }
 dialog.settings .card.conn-sub .model-list-tools { display: flex; flex-wrap: wrap; gap: 8px;
   justify-content: flex-end; }

@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Именованные подключения config.json и демон постоянного MCP-сервера.</summary>
+/// <summary>config.json 中的命名连接和常驻 MCP-服务器守护进程。</summary>
 public sealed class ConnectionsAndDaemonTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-conn-").FullName;

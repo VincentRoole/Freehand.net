@@ -5,14 +5,14 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
-/// <summary>Рабочая панель человека: файлы, Git, скрипты, навыки, состояние интерфейса (аналог workbench.py).</summary>
+/// <summary>人的工作面板：文件、Git、脚本、技能、界面状态（类似 workbench.py）。</summary>
 public sealed partial class Workbench
 {
-    /// <summary>Ключи состояния интерфейса помимо начинающихся с freehand.</summary>
+    /// <summary>除以 freehand 开头之外的界面状态键。</summary>
     public static readonly HashSet<string> UiKeys =
         new(["folded", "next", "theme", "sidebar", "drawer", "codeWrap", "wide", "noside"], StringComparer.Ordinal);
 
-    /// <summary>Какие настройки показывает и принимает расширенная панель.</summary>
+    /// <summary>扩展面板显示和接受哪些设置。</summary>
     public static readonly HashSet<string> AdvancedKeys = new(StringComparer.Ordinal)
     {
         "provider", "model", "api_base", "api_key_env", "auth", "reasoning_effort", "gateway", "request_extra",
@@ -36,30 +36,30 @@ public sealed partial class Workbench
     private readonly Lock gate = new();
     private readonly double started = WebJson.Now();
 
-    /// <summary>Создаёт рабочую панель при центре сервера.</summary>
+    /// <summary>在服务器中心创建工作面板。</summary>
     public Workbench(WebHub hub)
     {
         this.hub = hub;
         Directory.CreateDirectory(hub.Home);
     }
 
-    /// <summary>Открытые встроенные терминалы (в том числе завершившиеся до закрытия).</summary>
+    /// <summary>已打开的内置终端（包括在关闭前已结束的）。</summary>
     public IReadOnlyDictionary<string, TerminalSession> Terminals => this.terminals;
 
-    /// <summary>Идёт ли хотя бы в одном терминале процесс.</summary>
+    /// <summary>是否至少有一个终端中正在运行进程。</summary>
     public bool TerminalsRunning() => this.terminals.Values.Any(t => t.Running);
 
-    /// <summary>Терминалы, принадлежащие разговору.</summary>
+    /// <summary>属于某个会话的终端。</summary>
     public List<TerminalSession> TerminalsOwnedBy(string sid) =>
         this.terminals.Values.Where(t => t.Owner == sid).ToList();
 
-    /// <summary>Добавляет новый терминал в список открытых.</summary>
+    /// <summary>将新终端添加到已打开列表。</summary>
     public void AddTerminal(TerminalSession terminal) => this.terminals[terminal.Id] = terminal;
 
-    /// <summary>Забывает терминал (после закрытия или удаления разговора).</summary>
+    /// <summary>遗忘终端（在关闭或删除会话之后）。</summary>
     public void RemoveTerminal(string id) => this.terminals.TryRemove(id, out _);
 
-    /// <summary>Закрывает все терминалы при остановке сервера.</summary>
+    /// <summary>在服务器停止时关闭所有终端。</summary>
     public void CloseAllTerminals()
     {
         foreach (var terminal in this.terminals.Values.ToList())
@@ -70,7 +70,7 @@ public sealed partial class Workbench
         this.terminals.Clear();
     }
 
-    /// <summary>Проверка условия с ошибкой панели (аналог workbench.require).</summary>
+    /// <summary>带面板错误信息的条件检查（类似 workbench.require）。</summary>
     public static void Require(bool condition, string message, int status = 400)
     {
         if (!condition)
@@ -79,7 +79,7 @@ public sealed partial class Workbench
         }
     }
 
-    /// <summary>Путь внутри корня: без управляющих символов и выхода за корень (аналог inside).</summary>
+    /// <summary>根目录内的路径：不含控制字符且不越出根目录（类似 inside）。</summary>
     public static string Inside(string root, string? raw, bool exists = true)
     {
         raw ??= ".";
@@ -93,7 +93,7 @@ public sealed partial class Workbench
         return full;
     }
 
-    /// <summary>Сессия и её рабочий каталог из запроса панели (аналог Workbench.context).</summary>
+    /// <summary>来自面板请求的会话及其工作目录（类似 Workbench.context）。</summary>
     public (SessionController Controller, string Cwd) Context(JsonObject data)
     {
         var sid = WebJson.GetString(data, "session");
@@ -105,7 +105,7 @@ public sealed partial class Workbench
         return (controller, cwd);
     }
 
-    /// <summary>Разговор с папкой и проектом или (до разговора) проект боковой панели (аналог Workbench.place).</summary>
+    /// <summary>带文件夹和项目的会话，或（会话之前）侧边栏项目（类似 Workbench.place）。</summary>
     public (SessionController? Controller, string Cwd, string? Project) Place(JsonObject data)
     {
         if (WebJson.GetString(data, "session").Length > 0)
@@ -133,7 +133,7 @@ public sealed partial class Workbench
         return (null, full, full);
     }
 
-    /// <summary>Убеждается, что в папке никто не работает (аналог Workbench.idle_folder).</summary>
+    /// <summary>确保没有人在该文件夹中工作（类似 Workbench.idle_folder）。</summary>
     public void IdleFolder(string cwd, bool terminals = false)
     {
         var full = Path.GetFullPath(cwd);
@@ -155,7 +155,7 @@ public sealed partial class Workbench
         }
     }
 
-    /// <summary>Чей-то файл настроек не читается — сообщение для Service health (аналог config_problem).</summary>
+    /// <summary>某人的设置文件无法读取 —— 用于 Service health 的消息（类似 config_problem）。</summary>
     public string? ConfigProblem()
     {
         try
@@ -169,7 +169,7 @@ public sealed partial class Workbench
         }
     }
 
-    /// <summary>Строки git status с признаком непроверенного фильтра (аналог status_rows).</summary>
+    /// <summary>带未验证过滤器标记的 git status 行（类似 status_rows）。</summary>
     public static List<JsonObject> StatusRows(string root)
     {
         var fields = GitTools.ReadGit(root,
@@ -200,7 +200,7 @@ public sealed partial class Workbench
         return rows;
     }
 
-    /// <summary>Куда Git отправит ветку с upstream: удалённый репозиторий и ссылка (аналог push_target).</summary>
+    /// <summary>Git 会将带 upstream 的分支推送到的位置：远程仓库和引用（类似 push_target）。</summary>
     public static (string Remote, string Ref)? PushTarget(string root, string branch)
     {
         if (branch.Length == 0 || branch.StartsWith('-'))
@@ -240,7 +240,7 @@ public sealed partial class Workbench
         return (remote, reference);
     }
 
-    /// <summary>Полное состояние Git для панели (аналог git_status).</summary>
+    /// <summary>用于面板的完整 Git 状态（类似 git_status）。</summary>
     public static JsonObject GitStatus(string cwd)
     {
         var root = GitTools.Root(cwd) ?? throw new WorkbenchException("This folder is not a Git repository.", 409);
@@ -293,7 +293,7 @@ public sealed partial class Workbench
             ("stashes", Read("stash", "list").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList()));
     }
 
-    /// <summary>Сохранённое состояние интерфейса (аналог workbench_state.read).</summary>
+    /// <summary>已保存的界面状态（类似 workbench_state.read）。</summary>
     public JsonObject StateRead()
     {
         lock (StateGate)
@@ -302,7 +302,7 @@ public sealed partial class Workbench
         }
     }
 
-    /// <summary>Патч состояния интерфейса: строки и словари черновиков по ключам (аналог workbench_state.patch).</summary>
+    /// <summary>界面状态补丁：按键的行和草稿字典（类似 workbench_state.patch）。</summary>
     public void StatePatch(JsonObject changes, string client, int seq)
     {
         Require(changes.Count <= 100, "Invalid UI state patch.");
@@ -352,7 +352,7 @@ public sealed partial class Workbench
         }
     }
 
-    /// <summary>Скрипты проекта из настроек (аналог workbench.scripts).</summary>
+    /// <summary>来自设置的脚本的项目（类似 workbench.scripts）。</summary>
     public JsonArray Scripts(string? project)
     {
         var saved = SessionStore.LoadSettings(this.hub.Home)["project_scripts"] as JsonObject;
@@ -373,7 +373,7 @@ public sealed partial class Workbench
         return result;
     }
 
-    /// <summary>Сохраняет скрипты проекта в настройки (аналог save_scripts).</summary>
+    /// <summary>将项目脚本保存到设置中（类似 save_scripts）。</summary>
     public JsonArray SaveScripts(string project, JsonArray? items)
     {
         Require(items is not null && items.Count <= 30, "Save up to 30 scripts.");

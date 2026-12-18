@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Локальный сервис HTML-превью: изолированный loopback-источник, CSP, гранты и защита путей.</summary>
+/// <summary>本地 HTML 预览服务：隔离的 loopback 源、CSP、授权与路径保护。</summary>
 public sealed class HtmlPreviewTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-preview-tests-" + Guid.NewGuid().ToString("N"));

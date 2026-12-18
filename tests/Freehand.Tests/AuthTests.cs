@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Вход с ChatGPT против подставного сервера: браузер имитируется запросом к локальному callback.</summary>
+/// <summary>针对假服务器的 ChatGPT 登录：浏览器通过向本地 callback 发送请求来模拟。</summary>
 public sealed class AuthTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-auth-").FullName;

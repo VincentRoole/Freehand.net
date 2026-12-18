@@ -14,9 +14,9 @@ using Serilog.Events;
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Интерактивный консольный интерфейс в стиле OpenCode (ANSI/VT100 TUI):
-/// прокручиваемая лента диалога, редактор ввода с историей и slash-командами,
-/// фиксированный нижний статус-бар со статистикой токенов и выбор модели по <c>Ctrl+P</c> / <c>Ctrl+M</c>.
+/// OpenCode 风格的交互式控制台界面（ANSI/VT100 TUI）：
+/// 可滚动的对话记录带、带历史记录和 slash 命令的输入编辑器，
+/// 以及固定于底部、显示 token 统计的状态栏，通过 <c>Ctrl+P</c> / <c>Ctrl+M</c> 选择模型。
 /// </summary>
 public sealed partial class OpenCodeConsole
 {
@@ -31,7 +31,7 @@ public sealed partial class OpenCodeConsole
         "/git", "/commit", "/push", "/pull", "/branch", "/worktree", "/merge-back", "/connections", "/suggest",
     ];
 
-    // Цвета ролей — из палитры темы (style.py): тёмная и светлая, переключается /theme.
+    // 角色颜色 — 来自主题调色板（style.py）：深色与浅色，通过 /theme 切换。
     private string Dim => this.palette.Ansi("dim");
     private string ItalicDim => "\x1b[3m" + this.palette.Ansi("dim");
     private string Cyan => this.palette.Ansi("accent");
@@ -78,7 +78,7 @@ public sealed partial class OpenCodeConsole
     private int width;
     private int height;
 
-    /// <summary>Создаёт интерактивную консоль OpenCode.</summary>
+    /// <summary>创建 OpenCode 交互式控制台。</summary>
     public OpenCodeConsole(
         FreehandSettings settings,
         ModelSelection initialSelection,
@@ -119,12 +119,12 @@ public sealed partial class OpenCodeConsole
     }
 
     /// <summary>
-    /// Ставит строку заглушки хука в ленту. Хуки срабатывают и в потоке ядра, поэтому строка ждёт в очереди
-    /// и выводится тем же потоком, что и остальная лента задачи.
+    /// 将钩子占位符行放入消息流。钩子也会在核心线程中触发，因此该行在队列中等待，
+    /// 并由与任务其余消息流相同的线程输出。
     /// </summary>
     public void ShowHook(string line) => this.hookLines.Enqueue(line);
 
-    /// <summary>Прерывает текущую задачу агента (вызывается из обработчика <c>Console.CancelKeyPress</c>).</summary>
+    /// <summary>中断当前代理任务（由 <c>Console.CancelKeyPress</c> 处理程序调用）。</summary>
     public bool CancelCurrent()
     {
         lock (this.cancelGate)
@@ -140,10 +140,10 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    // Команды, которые можно выполнять, пока модель работает (как BUSY_OK в оригинале).
+    // 模型运行期间可以执行的命令（类似原版中的 BUSY_OK）。
     private static bool IsBusyAllowedCommand(string cmd) => cmd is "/help" or "/status" or "/usage" or "/thinking" or "/theme" or "/skills";
 
-    /// <summary>Запускает интерактивный TUI-цикл до выхода пользователя.</summary>
+    /// <summary>运行交互式 TUI 循环，直到用户退出。</summary>
     public async Task<int> RunAsync()
     {
         EnableVirtualTerminal();
@@ -182,11 +182,11 @@ public sealed partial class OpenCodeConsole
                     this.history.Add(trimmed);
                 }
 
-                // Строка с ведущим пробелом — буквальный текст для модели, а не команда (как в оригинале).
+                // 带有前导空格的行 — 作为字面文本发送给模型，而非命令（与原版相同）。
                 var literal = input.Length > 0 && char.IsWhiteSpace(input[0]);
 
-                // `!command` — своя команда человека: вывод в ленту и, если не `!!`, контекстом следующему сообщению
-                // (или на следующем шаге модели, если ход уже идёт).
+                // `!command` — 用户自定义命令：输出到消息流，如果不是 `!!`，则作为下一条消息的上下文
+                // （如果回合已在进行中，则作为模型的下一步）。
                 if (!literal && trimmed.StartsWith('!'))
                 {
                     await this.RunUserShellAsync(trimmed);
@@ -204,7 +204,7 @@ public sealed partial class OpenCodeConsole
                         {
                             if (!IsBusyAllowedCommand(cmd))
                             {
-                                // Команда не может выполниться посреди хода: строка возвращается в ввод.
+                                // 命令无法在回合进行中执行：该行将返回输入。
                                 this.prefill = input;
                                 this.WriteTranscript(
                                     $"{Dim}{cmd} выполнится после конца хода; строка возвращена в ввод (Esc или Ctrl+C останавливает модель).{Reset}");
@@ -217,7 +217,7 @@ public sealed partial class OpenCodeConsole
                             continue;
                         }
 
-                        // Своя команда или навык — это сообщение модели: ставим в очередь идущего хода.
+                        // 自定义命令或技能是发给模型的消息：加入正在进行的回合队列。
                         var expandedBusy = this.ExpandSlashMessage(trimmed);
                         if (expandedBusy is not null)
                         {
@@ -267,7 +267,7 @@ public sealed partial class OpenCodeConsole
             : string.Empty;
         var sessionLabel = this.session is FreehandSession fs ? Path.GetFileName(fs.Directory) : "in-memory";
 
-        // Приветствие с брайлевским знаком f и спектром логотипа (brand.py); без брайля — тот же текст.
+        // 欢迎语包含盲文符号 f 和徽标光谱（brand.py）；无盲文时显示相同文本。
         var lines = new List<string>
         {
             $"{Dim}Режим:{Reset} {Bold}{modeLabel}{Reset}  {Dim}Модель:{Reset} {Bold}{this.currentSelection.Name}/{this.currentSelection.Connection.Model}{Reset}",
@@ -297,7 +297,7 @@ public sealed partial class OpenCodeConsole
         this.WriteTranscript(string.Empty);
     }
 
-    /// <summary>Вставляет распознанный текст между <paramref name="prefix"/> и <paramref name="suffix"/> с аккуратными пробелами.</summary>
+    /// <summary>将识别出的文本以整洁的空格插入到 <paramref name="prefix"/> 与 <paramref name="suffix"/> 之间。</summary>
     public static (string Text, int Cursor) InsertVoiceText(string prefix, string suffix, string dictated)
     {
         var clean = dictated.Trim();
@@ -357,7 +357,7 @@ public sealed partial class OpenCodeConsole
 
                 var key = Console.ReadKey(intercept: true);
 
-                // Alt+D — локальный голосовой ввод (работает в обеих раскладках RU/EN).
+                // Alt+D — 本地语音输入（在 RU/EN 两种键盘布局下均可用）。
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Alt)
                     && !key.Modifiers.HasFlag(ConsoleModifiers.Control)
                     && key.Key == ConsoleKey.D)
@@ -379,7 +379,7 @@ public sealed partial class OpenCodeConsole
                     continue;
                 }
 
-                // Ctrl+P (везде) или Ctrl+M (Windows Terminal / ConHost) — переключение модели.
+                // Ctrl+P（所有环境）或 Ctrl+M（Windows Terminal / ConHost）— 切换模型。
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control)
                     && (key.Key == ConsoleKey.P || (OperatingSystem.IsWindows() && key.Key == ConsoleKey.M)))
                 {
@@ -394,7 +394,7 @@ public sealed partial class OpenCodeConsole
                     continue;
                 }
 
-                // Esc — остановить идущий ход (как в оригинале); без хода очищает строку ввода.
+                // Esc — 停止正在进行的回合（与原版相同）；无回合时清空输入行。
                 if (key.Key == ConsoleKey.Escape && key.Modifiers == 0)
                 {
                     ctrlCPrimed = false;
@@ -494,7 +494,7 @@ public sealed partial class OpenCodeConsole
                     continue;
                 }
 
-                // Alt+Enter или Shift+Enter — вставка переноса строки.
+                // Alt+Enter 或 Shift+Enter — 插入换行符。
                 if (key.Key == ConsoleKey.Enter && (key.Modifiers.HasFlag(ConsoleModifiers.Alt) || key.Modifiers.HasFlag(ConsoleModifiers.Shift)))
                 {
                     buffer.Insert(cursor, '\n');
@@ -513,7 +513,7 @@ public sealed partial class OpenCodeConsole
                     continue;
                 }
 
-                // Ctrl+V — картинка из буфера обмена: в строку встаёт [Image #n], байты уходят с сообщением.
+                // Ctrl+V — 来自剪贴板的图片：输入行中插入 [Image #n]，图片字节随消息一起发送。
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.V)
                 {
                     var token = this.PasteClipboardImage();
@@ -564,7 +564,7 @@ public sealed partial class OpenCodeConsole
                         cursor = buffer.Length;
                         break;
                     case ConsoleKey.UpArrow:
-                        // ↑ на пустом вводе во время хода: вернуть последнее поставленное в очередь сообщение.
+                        // 回合进行中在空输入上按 ↑：恢复最后一个加入队列的消息。
                         if (this.busy && buffer.Length == 0 && this.TryTakeBackQueued(out var takenBack))
                         {
                             buffer.Append(takenBack);
@@ -632,12 +632,12 @@ public sealed partial class OpenCodeConsole
             }
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
             {
-                // ход не дождался — процесс завершается, фоновые потоки daemon-ные
+                // 步骤未等到结果 —— 进程退出，后台线程随 daemon 一起结束
             }
         }
     }
 
-    /// <summary>Сообщает о завершении задачи: строка в ленте и три коротких звуковых сигнала.</summary>
+    /// <summary>报告任务完成：输出一行横幅并发出三声短促的提示音。</summary>
     private void NotifyTaskCompleted()
     {
         this.WriteTranscript($"{Green}✓ Задача завершена.{Reset}");
@@ -660,10 +660,10 @@ public sealed partial class OpenCodeConsole
     }
 
     /// <summary>
-    /// Команда <c>/details</c>: отчёт о предыдущей сессии (или о сессии с указанным именем), сохранение в историю;
-    /// <c>/details full [имя]</c> — с запросами, командами и вызовами MCP/скиллов;
-    /// <c>/details commands [имя]</c> — только команды и вызовы;
-    /// <c>/details all</c> — загрузить все сессии, <c>/details history [с] [по]</c> — история за период, <c>/details db</c> — путь к базе.
+    /// <c>/details</c> 命令：查看上一次会话（或指定名称会话）的报告并保存到历史；
+    /// <c>/details full [名称]</c> —— 包含请求、命令以及 MCP/技能调用；
+    /// <c>/details commands [名称]</c> —— 仅显示命令和调用；
+    /// <c>/details all</c> —— 加载所有会话，<c>/details history [从] [到]</c> —— 查询时间范围内的历史，<c>/details db</c> —— 显示数据库路径。
     /// </summary>
     private void ShowSessionDetails(string arg)
     {
@@ -740,7 +740,7 @@ public sealed partial class OpenCodeConsole
             : $"{Dim}Загружено из базы {store.DatabasePath}{Reset}");
     }
 
-    /// <summary>Выводит историю детализаций за период: <c>/details history [с] [по]</c>, даты ГГГГ-ММ-ДД.</summary>
+    /// <summary>输出时间范围内的明细历史：<c>/details history [从] [到]</c>，日期格式为 YYYY-MM-DD。</summary>
     private void ShowDetailsHistory(SessionDetailsStore store, string[] args)
     {
         DateTime? from = null;
@@ -780,7 +780,7 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    /// <summary>Соответствие MCP-инструментов их серверам для отчёта о сессии.</summary>
+    /// <summary>MCP 工具与其所属服务器的对应关系，用于生成会话报告。</summary>
     private Dictionary<string, string> ToolServers()
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -795,7 +795,7 @@ public sealed partial class OpenCodeConsole
         return map;
     }
 
-    /// <summary>Сохраняет текущую сессию в историю после задачи; сбой записи не прерывает работу.</summary>
+    /// <summary>任务结束后将当前会话保存到历史；写入失败不会中断运行。</summary>
     private void SaveCurrentSessionDetails()
     {
         if (this.session is not FreehandSession fs)
@@ -1127,7 +1127,7 @@ public sealed partial class OpenCodeConsole
                 return true;
 
             default:
-                // Проверяем, не совпадает ли /<имя> с именем одного из скиллов.
+                // 检查 /<名称> 是否与某个技能的名称相同。
                 var candidate = cmd[1..];
                 if (this.skills.TryGet(candidate, out _))
                 {
@@ -1135,8 +1135,8 @@ public sealed partial class OpenCodeConsole
                     return true;
                 }
 
-                // Свои команды (~/.freehand/commands/*.md), /init, /review и навыки — это сообщение модели:
-                // раскрывается в текст до отправки, как в оригинале (usercommands.expand).
+                // 自定义命令（~/.freehand/commands/*.md）、/init、/review 以及技能 —— 都是发给模型的消息：
+                // 在发送前展开为文本，与原版一致（usercommands.expand）。
                 var expanded = UserCommands.Expand(
                     this.workingDirectory, input, project: true, taken: SlashCommands, skills: this.skills.Skills, home: FreehandPaths.Home());
                 if (expanded is not null)
@@ -1479,7 +1479,7 @@ public sealed partial class OpenCodeConsole
         return Task.CompletedTask;
     }
 
-    // Раскрывает свою команду или навык в текст сообщения (как в HandleSlashCommandAsync, но без запуска).
+    // 将自定义命令或技能展开为消息文本（类似 HandleSlashCommandAsync，但不实际执行）。
     private string? ExpandSlashMessage(string input)
     {
         var space = input.IndexOf(' ');
@@ -1508,8 +1508,8 @@ public sealed partial class OpenCodeConsole
             : $"Используй скилл «{skill.Name}» (каталог: {skill.Directory}) для выполнения задачи.\n\nИнструкции скилла:\n{body}\n\nЗадача:\n{taskText}";
     }
 
-    // Сообщение человека, пока модель работает: текст уходит в очередь ядра (следующий шаг хода),
-    // сообщение с картинками возвращается в ввод до конца хода (как в оригинале).
+    // 模型运行期间收到用户消息：文本进入核心队列（作为该步骤的下一步），
+    // 带图片的消息在本步骤结束前返回输入框（与原版一致）。
     private void HandleBusyUserMessage(string input, string trimmed)
     {
         var (images, _, problems) = this.ComposeImages(trimmed, consume: false);
@@ -1577,7 +1577,7 @@ public sealed partial class OpenCodeConsole
             + $"(↑ на пустом вводе вернёт сообщение){Reset}");
     }
 
-    // ↑ на пустом вводе во время хода: забрать последнее поставленное в очередь сообщение из inbox ядра.
+    // 在步骤进行中于空输入处按 ↑：从核心的 inbox 中取回最近一条已入队的消息。
     private bool TryTakeBackQueued(out string text)
     {
         text = string.Empty;
@@ -1605,7 +1605,7 @@ public sealed partial class OpenCodeConsole
 
     private void StartTurn(string task, List<(string Label, byte[] Data)> images)
     {
-        // Вывод `!command` и заметки /undo идут модели перед сообщением человека; снимок файлов — до первого запроса.
+        // `!command` 的输出和 /undo 的说明会在用户消息之前发给模型；文件快照则在第一次请求之前发送。
         var outgoing = this.pendingContext.Length > 0 ? this.pendingContext + "\n\n" + task : task;
         this.pendingContext = string.Empty;
         this.BeginTurnSnapshot(task);
@@ -1638,7 +1638,7 @@ public sealed partial class OpenCodeConsole
             while (!token.IsCancellationRequested)
             {
                 await this.RunSingleTurnAsync(currentOutgoing, currentImages, token);
-                // Успешный ход: steer, пришедший после последнего шага модели, становится следующим ходом.
+                // 步骤成功：在模型最后一步之后到达的 steer 将成为下一个步骤。
                 IReadOnlyList<QueuedMessage> leftovers = this.agent is FreehandAgent faNext && this.session is FreehandSession fsNext
                     ? faNext.TakePending(fsNext)
                     : [];
@@ -1680,7 +1680,7 @@ public sealed partial class OpenCodeConsole
         }
         finally
         {
-            // Неотправленные сообщения возвращаются в ввод, а не теряются.
+            // 未发送的消息会返回输入框，而不是丢失。
             var pending = new List<string>();
             if (this.agent is FreehandAgent fa && this.session is FreehandSession fs)
             {
@@ -1733,7 +1733,7 @@ public sealed partial class OpenCodeConsole
             this.NotifyTaskCompleted();
             this.SaveCurrentSessionDetails();
 
-            // Синхронизация с Valkey после задачи (в том числе прерванной).
+            // 任务结束后与 Valkey 同步（包括被中断的任务）。
             if (this.afterTask is not null)
             {
                 await this.afterTask();
@@ -1752,7 +1752,7 @@ public sealed partial class OpenCodeConsole
                 }
             }
 
-            // Статистика сессии переживает перезапуск: /stats и экспорт читают её из .state/meta.json.
+            // 会话统计数据可在重启后保留：/stats 和导出功能会从 .state/meta.json 读取它。
             if (this.session is FreehandSession fsUsage && (this.lastUsage ?? this.GetAgentUsage()) is { } finalUsage)
             {
                 SessionUsage.Save(fsUsage.Directory, this.currentSelection.Connection.Model, finalUsage);
@@ -1913,7 +1913,7 @@ public sealed partial class OpenCodeConsole
                         continue;
                 }
 
-                // Стандартные обновления Microsoft Agent Framework (HarnessAgent).
+                // 标准 Microsoft Agent Framework (HarnessAgent) 更新。
                 foreach (var content in update.Contents)
                 {
                     switch (content)
@@ -2116,7 +2116,7 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    // Переключает модель и агента на готовый выбор (из настроек или подключения config.json).
+    // 将模型和代理切换为预置选择（来自设置或 config.json 连接配置）。
     private void ApplySelection(ModelSelection next)
     {
         this.journal.AddSecret(next.Connection.ApiKey);
@@ -2164,11 +2164,11 @@ public sealed partial class OpenCodeConsole
     private void RenderModelPicker(IReadOnlyList<ModelChoice> items, int selectedIndex, string filter)
     {
         var maxItems = Math.Min(Math.Max(3, this.height - 8), Math.Max(1, items.Count));
-        var boxLines = maxItems + 2; // заголовок + элементы + рамка
+        var boxLines = maxItems + 2; // 标题 + 元素 + 边框
         var startRow = Math.Max(1, this.height - 3 - boxLines);
 
         var sb = new StringBuilder();
-        sb.Append("\x1b[?25l"); // скрыть курсор
+        sb.Append("\x1b[?25l"); // 隐藏光标
         var header = $" Выбор AI-модели (↑/↓, Enter, Esc) | фильтр: {filter} ";
         sb.Append($"\x1b[{startRow};1H\x1b[2K{Bold}{Cyan}{Fit(header, this.width)}{Reset}");
 
@@ -2260,12 +2260,12 @@ public sealed partial class OpenCodeConsole
             var sb = new StringBuilder();
             sb.Append("\x1b[?25l");
 
-            // Разделитель или подсказка дополнения: команды «/» и файлы «@» (свои команды и навыки — тоже в меню).
+            // 分隔符或补全提示：命令「/」和文件「@」（自定义命令和技能也在菜单中）。
             var sepText = this.BuildCompletionHint(inputText, cursor) ?? new string('─', Math.Max(1, this.width));
 
             sb.Append($"\x1b[{sepRow};1H\x1b[2K{Dim}{Fit(sepText, this.width)}{Reset}");
 
-            // Строка ввода с горизонтальной прокруткой для длинного текста
+            // 输入行，长文本时支持水平滚动
             var display = inputText.Replace('\n', '↵');
             var promptPrefix = "> ";
             var maxInputWidth = Math.Max(1, this.width - promptPrefix.Length - 1);
@@ -2275,12 +2275,12 @@ public sealed partial class OpenCodeConsole
                 : string.Empty;
             sb.Append($"\x1b[{inputRow};1H\x1b[2K{Bold}{Cyan}{promptPrefix}{Reset}{visible}");
 
-            // Статус-бар (2 строки); в нижней — подсказки и полоса контекста (meter.py)
+            // 状态栏（2 行）；底行显示提示和上下文条（meter.py）
             var state = this.BuildStatusState();
             sb.Append($"\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}");
             sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
 
-            // Позиционируем курсор в строке ввода
+            // 将光标定位到输入行
             var cursorCol = Math.Min(this.width, promptPrefix.Length + (cursor - windowStart) + 1);
             sb.Append($"\x1b[{inputRow};{cursorCol}H\x1b[?25h");
             Console.Write(sb.ToString());

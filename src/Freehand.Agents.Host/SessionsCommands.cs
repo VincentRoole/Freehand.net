@@ -8,25 +8,25 @@ using Freehand.Core;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Сводка сессии для <c>sessions list</c>, <c>stats</c> и выбора по префиксу.</summary>
-/// <param name="Id">Имя каталога сессии.</param>
-/// <param name="Directory">Полный путь каталога.</param>
-/// <param name="Cwd">Рабочий каталог сессии (пусто — неизвестен).</param>
-/// <param name="Updated">Когда сессия последний раз обновлялась (локальное время).</param>
-/// <param name="Model">Модель последнего хода.</param>
-/// <param name="Calls">Сколько было вызовов модели.</param>
-/// <param name="InputTokens">Все входные токены.</param>
-/// <param name="Title">Первая строка первого сообщения человека.</param>
+/// <summary>会话摘要，用于 <c>sessions list</c>、<c>stats</c> 和按前缀选择。</summary>
+/// <param name="Id">会话目录名。</param>
+/// <param name="Directory">目录的完整路径。</param>
+/// <param name="Cwd">会话的工作目录（为空表示未知）。</param>
+/// <param name="Updated">会话最后一次更新的时间（本地时间）。</param>
+/// <param name="Model">最后一轮使用的模型。</param>
+/// <param name="Calls">调用模型的次数。</param>
+/// <param name="InputTokens">所有输入 token。</param>
+/// <param name="Title">第一条人类消息的第一行。</param>
 public sealed record SessionRecord(
     string Id, string Directory, string Cwd, DateTimeOffset Updated, string? Model, int Calls, long InputTokens, string Title);
 
-/// <summary>Команды <c>sessions</c>, <c>trace</c> и <c>skills</c> (порт <c>cli.py: cmd_sessions, cmd_trace, cmd_skills</c>).</summary>
+/// <summary><c>sessions</c>、<c>trace</c> 和 <c>skills</c> 命令（移植自 <c>cli.py: cmd_sessions, cmd_trace, cmd_skills</c>）。</summary>
 public static class SessionsCommands
 {
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>Все сессии каталога <c>&lt;home&gt;/sessions</c>, свежие первыми.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>目录 <c>&lt;home&gt;/sessions</c> 下的所有会话，最新的排在前面。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
     public static List<SessionRecord> ReadAll(string home)
     {
         var root = Path.Combine(home, "sessions");
@@ -47,8 +47,8 @@ public static class SessionsCommands
         return [.. result.OrderByDescending(r => r.Updated)];
     }
 
-    /// <summary>Читает одну сессию; каталог без следов сессии — <see langword="null"/>.</summary>
-    /// <param name="directory">Каталог сессии.</param>
+    /// <summary>读取单个会话；目录中没有会话痕迹时返回 <see langword="null"/>。</summary>
+    /// <param name="directory">会话目录。</param>
     public static SessionRecord? Read(string directory)
     {
         var id = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)));
@@ -103,9 +103,9 @@ public static class SessionsCommands
         return new SessionRecord(id, Path.GetFullPath(directory), cwd, updated.ToLocalTime(), model.Length > 0 ? model : null, calls, input, title);
     }
 
-    /// <summary>Команда <c>sessions [list|export|rm] [ID] ...</c>.</summary>
-    /// <param name="args">Аргументы после <c>sessions</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>sessions [list|export|rm] [ID] ...</c>。</summary>
+    /// <param name="args">跟在 <c>sessions</c> 之后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static int Sessions(IReadOnlyList<string> args, CommandContext context)
     {
         var action = "list";
@@ -202,7 +202,7 @@ public static class SessionsCommands
                     }
                     catch (IOException)
                     {
-                        // осиротевший trace не мешает удалению сессии
+                        // 孤立的 trace 不会妨碍删除会话
                     }
                 }
             }
@@ -242,9 +242,9 @@ public static class SessionsCommands
         return 0;
     }
 
-    /// <summary>Команда <c>trace [ID] [--request N] [--verify] [-o FILE]</c>.</summary>
-    /// <param name="args">Аргументы после <c>trace</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>trace [ID] [--request N] [--verify] [-o FILE]</c>。</summary>
+    /// <param name="args">跟在 <c>trace</c> 之后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static int Trace(IReadOnlyList<string> args, CommandContext context)
     {
         string? id = null, output = null;
@@ -382,8 +382,8 @@ public static class SessionsCommands
         return 0;
     }
 
-    /// <summary>Команда <c>skills</c>: навыки, о которых узнает сессия в текущей папке.</summary>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>skills</c>：会话在当前文件夹中可发现的技能。</summary>
+    /// <param name="context">运行上下文。</param>
     public static int Skills(CommandContext context)
     {
         var cwd = Path.GetFullPath(context.WorkingDirectory);
@@ -392,7 +392,7 @@ public static class SessionsCommands
         var skills = registry.Skills;
         if (!trusted)
         {
-            // В недоверенной папке её навыки не показываются: только личные (вне рабочего каталога).
+            // 在不受信任的文件夹中，不显示其技能：只显示个人技能（工作目录之外的）。
             var prefix = Path.TrimEndingDirectorySeparator(cwd) + Path.DirectorySeparatorChar;
             var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             skills = [.. skills.Where(s => !Path.GetFullPath(s.FilePath).StartsWith(prefix, comparison))];
@@ -438,9 +438,9 @@ public static class SessionsCommands
         return dirs;
     }
 
-    /// <summary>Ищет сессию по уникальному префиксу имени каталога.</summary>
-    /// <param name="sessionsRoot">Каталог сессий.</param>
-    /// <param name="prefix">Префикс имени.</param>
+    /// <summary>按目录名的唯一前缀查找会话。</summary>
+    /// <param name="sessionsRoot">会话目录。</param>
+    /// <param name="prefix">名称前缀。</param>
     public static string? FindSession(string sessionsRoot, string prefix)
     {
         if (!Directory.Exists(sessionsRoot))

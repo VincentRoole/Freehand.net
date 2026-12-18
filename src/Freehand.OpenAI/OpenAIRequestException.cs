@@ -8,8 +8,8 @@ using System.Text.RegularExpressions;
 namespace Freehand.OpenAI;
 
 /// <summary>
-/// Ошибка HTTP-запроса к OpenAI или совместимому endpoint с понятным текстом, признаком повтора и «Retry-After».
-/// Наследует <see cref="ClientResultException"/>, чтобы журнал и ядро узнавали HTTP-статус.
+/// 对 OpenAI 或兼容 endpoint 的 HTTP 请求错误，包含清晰的文本、是否可重试的标志以及「Retry-After」。
+/// 继承 <see cref="ClientResultException"/>，以便日志和内核能识别 HTTP 状态。
 /// </summary>
 public sealed class OpenAIRequestException : ClientResultException
 {
@@ -33,7 +33,7 @@ public sealed class OpenAIRequestException : ClientResultException
         this.IsRetryable = isRetryable;
         this.RetryAfter = retryAfter;
         this.ErrorCode = errorCode;
-        // Общие ключи для ядра: оно не ссылается на сборки провайдеров и читает признаки из Data.
+        // 面向内核的通用键：内核不引用提供程序程序集，而是从 Data 中读取标志。
         this.Data["HttpStatus"] = status;
         this.Data["IsRetryable"] = isRetryable;
         if (retryAfter is { } wait)
@@ -48,16 +48,16 @@ public sealed class OpenAIRequestException : ClientResultException
         }
     }
 
-    /// <summary>Можно ли повторить запрос (408/409/429/5xx и сетевые сбои без неисправимого кода).</summary>
+    /// <summary>是否可以重试请求（408/409/429/5xx 以及无不可恢复错误码的网络故障）。</summary>
     public bool IsRetryable { get; }
 
-    /// <summary>Задержка из заголовка или тела ответа <c>Retry-After</c>.</summary>
+    /// <summary>来自响应头或响应体的 <c>Retry-After</c> 延迟。</summary>
     public TimeSpan? RetryAfter { get; }
 
-    /// <summary>Код ошибки сервиса (<c>error.code</c> или <c>error.type</c>), если он есть.</summary>
+    /// <summary>服务的错误代码（<c>error.code</c> 或 <c>error.type</c>），如果存在的话。</summary>
     public string? ErrorCode { get; }
 
-    /// <summary>Переводит ответ с ошибкой по статусу в понятное сообщение.</summary>
+    /// <summary>根据状态将错误响应转换为清晰的提示消息。</summary>
     internal static OpenAIRequestException Translate(
         ClientResultException exception, ProviderCallState? state, Uri? baseUrl, string model)
     {
@@ -69,7 +69,7 @@ public sealed class OpenAIRequestException : ClientResultException
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException)
         {
-            // Тело уже прочитано или ответ закрыт — обойдёмся статусом.
+            // 响应体已读取或响应已关闭——仅凭状态即可。
         }
 
         ParseBody(body, out var errorCode, out var detail);
@@ -83,7 +83,7 @@ public sealed class OpenAIRequestException : ClientResultException
             message, status, retryAfter, retryable, errorCode, exception, exception.GetRawResponse());
     }
 
-    /// <summary>Сетевой сбой или таймаут: ответа нет, повтор обычно имеет смысл.</summary>
+    /// <summary>网络故障或超时：没有响应，重试通常是有意义的。</summary>
     internal static OpenAIRequestException TranslateNetwork(Exception exception, ProviderCallState? state, Uri? baseUrl)
     {
         var host = baseUrl?.Host ?? "api.openai.com";
@@ -195,7 +195,7 @@ public sealed class OpenAIRequestException : ClientResultException
         }
         catch (JsonException)
         {
-            // Не JSON — ниже возьмём заголовок HTML или обрезанный текст.
+            // 非 JSON——下面将改用 HTML 头部或截断的文本。
         }
 
         var title = Regex.Match(text, "<title>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
@@ -254,7 +254,7 @@ public sealed class OpenAIRequestException : ClientResultException
         }
         catch (JsonException)
         {
-            // Тело не JSON.
+            // 响应体不是 JSON。
         }
 
         return null;

@@ -5,17 +5,17 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Auth;
 
-/// <summary>Общие разбор и кодирование для входа ChatGPT (порт <c>runtime/auth.py</c>).</summary>
+/// <summary>ChatGPT 登录的通用解析与编码（移植自 <c>runtime/auth.py</c>）。</summary>
 internal static class AuthHelpers
 {
-    /// <summary>Кодирование base64url без выравнивающих <c>=</c>.</summary>
+    /// <summary>不带填充字符 <c>=</c> 的 base64url 编码。</summary>
     public static string Base64Url(byte[] data) =>
         Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    /// <summary>Кодирование строки UTF-8 в base64url.</summary>
+    /// <summary>将 UTF-8 字符串编码为 base64url。</summary>
     public static string Base64Url(string text) => Base64Url(Encoding.UTF8.GetBytes(text));
 
-    /// <summary>Разбор base64url с восстановлением выравнивания.</summary>
+    /// <summary>解析 base64url 并恢复填充。</summary>
     public static byte[] FromBase64Url(string text)
     {
         var normalized = text.Replace('-', '+').Replace('_', '/');
@@ -23,11 +23,11 @@ internal static class AuthHelpers
         return Convert.FromBase64String(normalized + new string('=', padding));
     }
 
-    /// <summary>Строковое поле объекта или <see langword="null"/>, если поля нет или оно не строка.</summary>
+    /// <summary>对象的字符串字段，如果字段不存在或不是字符串则返回 <see langword="null"/>。</summary>
     public static string? StringField(JsonObject? obj, string name) =>
         obj?[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    /// <summary>Числовое поле объекта или <see langword="null"/>.</summary>
+    /// <summary>对象的数值字段，否则返回 <see langword="null"/>。</summary>
     public static double? NumberField(JsonObject? obj, string name)
     {
         if (obj?[name] is JsonValue value)
@@ -57,7 +57,7 @@ internal static class AuthHelpers
         return null;
     }
 
-    /// <summary>Числовое значение JSON-узла (строки не принимаются); <see langword="null"/>, если это не число.</summary>
+    /// <summary>JSON 节点的数值（不接受字符串）；如果不是数字则返回 <see langword="null"/>。</summary>
     public static double? NumberValue(JsonNode? node)
     {
         if (node is JsonValue value)
@@ -81,11 +81,11 @@ internal static class AuthHelpers
         return null;
     }
 
-    /// <summary>Логическое значение поля (истина только для JSON <c>true</c>).</summary>
+    /// <summary>字段的布尔值（仅 JSON <c>true</c> 视为真）。</summary>
     public static bool BoolField(JsonObject? obj, string name) =>
         obj?[name] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
 
-    /// <summary>Питоновская истинность значения JSON: <see langword="null"/>, <c>false</c>, <c>0</c> и пустая строка ложны.</summary>
+    /// <summary>JSON 值的 Python 真值：<see langword="null"/>、<c>false</c>、<c>0</c> 和空字符串为假。</summary>
     public static bool Truthy(JsonNode? node)
     {
         if (node is null)
@@ -124,7 +124,7 @@ internal static class AuthHelpers
         return true;
     }
 
-    /// <summary>Код ошибки из тела ответа: <c>error.code</c>, <c>error.type</c>, строка <c>error</c> или <c>code</c>.</summary>
+    /// <summary>从响应体中获取错误代码：<c>error.code</c>、<c>error.type</c>、字符串 <c>error</c> 或 <c>code</c>。</summary>
     public static string? ErrorCode(string body)
     {
         JsonNode? parsed;
@@ -158,7 +158,7 @@ internal static class AuthHelpers
         return string.IsNullOrEmpty(rootCode) ? null : rootCode;
     }
 
-    /// <summary>Полезная нагрузка JWT без проверки подписи; при ошибке разбора — <see cref="AuthException"/>.</summary>
+    /// <summary>不验证签名的 JWT 有效载荷；解析失败时抛出 <see cref="AuthException"/>。</summary>
     public static JsonObject JwtClaims(string token)
     {
         try
@@ -178,7 +178,7 @@ internal static class AuthHelpers
         }
     }
 
-    /// <summary>Проверка утверждений ID token (iss, aud, exp, nonce, sub) по правилам OpenID Connect.</summary>
+    /// <summary>按照 OpenID Connect 规则校验 ID token 的声明（iss、aud、exp、nonce、sub）。</summary>
     public static JsonObject CheckIdToken(string idToken, string clientId, string nonce, string authBase, double now)
     {
         var claims = JwtClaims(idToken);
@@ -218,7 +218,7 @@ internal static class AuthHelpers
         return claims;
     }
 
-    /// <summary>Имя ошибки в духе Python для текста <c>token refresh failed (…)</c>.</summary>
+    /// <summary>仿 Python 风格的错误名称，用于文本 <c>token refresh failed (…)</c>。</summary>
     public static string ErrorTypeName(Exception exception) => exception switch
     {
         OperationCanceledException or TimeoutException => "TimeoutError",
@@ -227,7 +227,7 @@ internal static class AuthHelpers
         _ => exception.GetType().Name,
     };
 
-    /// <summary>Метка времени UTC в формате <c>YYYY-MM-DDTHH:MM:SSZ</c>.</summary>
+    /// <summary>格式为 <c>YYYY-MM-DDTHH:MM:SSZ</c> 的 UTC 时间戳。</summary>
     public static string Timestamp(DateTimeOffset time) =>
         time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 }

@@ -5,9 +5,9 @@ using System.Text.Json.Nodes;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Состояние одного хода Copilot: события <c>session.event</c> превращаются в потоковые события Responses и в
-/// итоговый ответ (порт <c>copilot_bridge.Turn</c>). Инструменты только объявляются — их вызовы возвращаются
-/// Freehand и не исполняются внутри SDK.
+/// 单次 Copilot 回合的状态：<c>session.event</c> 事件被转换为 Responses 流式事件以及
+/// 最终响应（<c>copilot_bridge.Turn</c> 的移植）。工具仅作声明——其调用会返回给
+/// Freehand，而不会在 SDK 内部执行。
 /// </summary>
 internal sealed class CopilotTurn
 {
@@ -59,7 +59,7 @@ internal sealed class CopilotTurn
 
             if (kind == "session.usage_info")
             {
-                // Событие может прийти до turn_start; неверные выборки игнорируем, прежний предел сохраняем.
+                // 事件可能在 turn_start 之前到达；忽略无效的采样值，保留之前的上限。
                 var limit = StrictInt(data["tokenLimit"]);
                 if (limit is > 0)
                 {
@@ -128,7 +128,7 @@ internal sealed class CopilotTurn
                     this.refusal = AuthHelpers.BoolField(data, "contentFilterTriggered") || this.finish == "content_filter";
                     break;
                 case "session.error":
-                    // Намеренное ограничение одного хода SDK — передача хода Freehand, а не ошибка модели.
+                    // SDK 单回合的有意限制——将回合交还给 Freehand，而非模型错误。
                     if (AuthHelpers.StringField(data, "errorType") == "max_tool_turns" && this.complete)
                     {
                         break;

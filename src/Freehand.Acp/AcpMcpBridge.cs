@@ -6,26 +6,26 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Acp;
 
-/// <summary>Клиент частного сокета брокера сессии (аналог <c>acp_mcp.Remote</c> и <c>mcp._sock_call</c>).</summary>
+/// <summary>会话代理私有套接字的客户端（类似 <c>acp_mcp.Remote</c> 和 <c>mcp._sock_call</c>）。</summary>
 public static class AcpMcpBridge
 {
     private const int MaxBytes = 16 * 1024 * 1024;
     private static readonly Regex SafeExtension = new(@"\A[a-z0-9]{1,10}\z", RegexOptions.CultureInvariant);
 
-    /// <summary>Список инструментов сервера сессии (массив описаний MCP).</summary>
-    /// <exception cref="AcpMcpException">Сервер удалён, соединение недоступно или запрос не удался (без секретов).</exception>
+    /// <summary>会话服务器的工具列表（MCP 描述数组）。</summary>
+    /// <exception cref="AcpMcpException">服务器已删除、连接不可用或请求失败（不含机密信息）。</exception>
     public static Task<JsonNode> ToolsAsync(
         string directory, string name, double timeout = 120, CancellationToken cancellationToken = default) =>
         RequestAsync(directory, name, "tools", null, null, timeout, cancellationToken);
 
-    /// <summary>Вызывает инструмент сервера сессии; результат — объект <c>CallToolResult</c>.</summary>
-    /// <exception cref="AcpMcpException">Сервер удалён, соединение недоступно или запрос не удался (без секретов).</exception>
+    /// <summary>调用会话服务器的工具；结果为 <c>CallToolResult</c> 对象。</summary>
+    /// <exception cref="AcpMcpException">服务器已删除、连接不可用或请求失败（不含机密信息）。</exception>
     public static Task<JsonNode> CallAsync(
         string directory, string name, string tool, JsonObject arguments, double timeout = 120,
         CancellationToken cancellationToken = default) =>
         RequestAsync(directory, name, "call", tool, arguments, timeout, cancellationToken);
 
-    /// <summary>Текст результата инструмента MCP (как <c>mcp.result_text</c>): текстовые части и ссылки на файлы.</summary>
+    /// <summary>MCP 工具的结果文本（类似 <c>mcp.result_text</c>）：文本部分及文件链接。</summary>
     public static string ResultText(JsonObject result)
     {
         var parts = new List<string>();

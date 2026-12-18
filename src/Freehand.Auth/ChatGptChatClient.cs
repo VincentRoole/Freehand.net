@@ -9,19 +9,19 @@ using OpenAI.Responses;
 
 namespace Freehand.Auth;
 
-/// <summary>Состояние одного HTTP-вызова: заголовок сессии и «Retry-After» ответа.</summary>
+/// <summary>单次 HTTP 调用的状态：会话标头和响应的「Retry-After」。</summary>
 internal sealed class AuthCallState
 {
-    /// <summary>Имя заголовка сессии (<c>session_id</c>).</summary>
+    /// <summary>会话头名称（<c>session_id</c>）。</summary>
     public string? HeaderName { get; init; }
 
-    /// <summary>Значение заголовка сессии.</summary>
+    /// <summary>会话头的值。</summary>
     public string? HeaderValue { get; init; }
 
-    /// <summary>Задержка из <c>Retry-After</c> ответа, если сервер её прислал.</summary>
+    /// <summary>响应中 <c>Retry-After</c> 的延迟（如果服务器返回了它）。</summary>
     public TimeSpan? RetryAfter { get; private set; }
 
-    /// <summary>Запоминает заголовки ответа до того, как SDK закроет ответ.</summary>
+    /// <summary>在 SDK 关闭响应之前记住响应头。</summary>
     public void Capture(HttpResponseMessage response)
     {
         var retry = response.Headers.RetryAfter;
@@ -43,7 +43,7 @@ internal sealed class AuthCallState
     }
 }
 
-/// <summary>Обработчик HTTP: добавляет заголовок сессии, запоминает «Retry-After» и не владеет внутренним обработчиком.</summary>
+/// <summary>HTTP 处理程序：添加会话头、记住“Retry-After”，且不拥有内部处理程序。</summary>
 internal sealed class AuthResponseHandler : HttpMessageHandler
 {
     private readonly HttpMessageInvoker invoker;
@@ -51,7 +51,7 @@ internal sealed class AuthResponseHandler : HttpMessageHandler
 
     public AuthResponseHandler(HttpMessageHandler inner, AuthCallState state)
     {
-        // Внутренний обработчик принадлежит вызывающему (в тестах он общий для нескольких попыток).
+        // 内部处理程序归调用方所有（在测试中它由多次尝试共享）。
         this.invoker = new HttpMessageInvoker(inner, disposeHandler: false);
         this.state = state;
     }
@@ -84,8 +84,8 @@ internal sealed class AuthResponseHandler : HttpMessageHandler
 }
 
 /// <summary>
-/// Клиент модели для входа с ChatGPT: всегда потоковый запрос к Responses API (этого требует маршрут тарифа),
-/// обновление токена перед вызовом и один повтор после 401.
+/// 用于 ChatGPT 登录的模型客户端：始终向 Responses API 发起流式请求（计费路由要求如此），
+/// 调用前更新令牌，并在 401 后重试一次。
 /// </summary>
 internal sealed class ChatGptChatClient : IChatClient
 {
@@ -129,7 +129,7 @@ internal sealed class ChatGptChatClient : IChatClient
             }
             catch (ClientResultException ex) when (ex.Status == 401 && attempt == 0)
             {
-                // Первый 401: обновляем токен и повторяем запрос один раз.
+                // 首次 401：更新令牌并重试请求一次。
             }
             catch (ClientResultException ex)
             {
@@ -214,7 +214,7 @@ internal sealed class ChatGptChatClient : IChatClient
             : new global::OpenAI.OpenAIClientOptions { Endpoint = this.settings.BaseUrl };
         options.Transport = new HttpClientPipelineTransport(
             new HttpClient(new AuthResponseHandler(this.handler, state), disposeHandler: true));
-        // Повторы делает ядро, SDK не должен повторять сам.
+        // 重试由核心完成，SDK 不应自行重试。
         options.RetryPolicy = new ClientRetryPolicy(0);
         return new global::OpenAI.OpenAIClient(new ApiKeyCredential(token), options)
             .GetResponsesClient()
@@ -261,7 +261,7 @@ internal sealed class ChatGptChatClient : IChatClient
                 StoredOutputEnabled = false,
                 ReasoningOptions = reasoning,
                 ParallelToolCallsEnabled = callOptions.AllowMultipleToolCalls ?? true,
-                // Вход с ChatGPT требует потокового ответа; max_output_tokens этот маршрут отвергает.
+                // ChatGPT 登录要求流式响应；该路由会拒绝 max_output_tokens。
                 StreamingEnabled = true,
             };
             foreach (var item in items)
@@ -280,7 +280,7 @@ internal sealed class ChatGptChatClient : IChatClient
                 raw.PromptCacheKey = session;
             }
 
-            // request_extra применяется последним и перекрывает штатные поля.
+            // request_extra 最后应用并覆盖默认字段。
             foreach (var (name, json) in extras)
             {
                 raw.Patch.Set(Encoding.UTF8.GetBytes("$." + name), json);
@@ -301,7 +301,7 @@ internal sealed class ChatGptChatClient : IChatClient
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException)
         {
-            // Тело уже прочитано или ответ закрыт.
+            // 主体已被读取或响应已关闭。
         }
 
         if (string.IsNullOrWhiteSpace(body))

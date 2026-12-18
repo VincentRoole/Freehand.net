@@ -1,12 +1,12 @@
-// Text into markup, for the page of `freehand web`: the model's Markdown, language-aware code, and diffs.
-// Everything is escaped first and only then given the few tags below, so nothing the model (or a file) writes becomes
-// markup of its own; web links are http(s), and local links are buttons whose paths are checked by the server.
+// 将文本转换为标记，用于 `freehand web` 页面：模型的 Markdown、感知语言的代码块，以及差异对比。
+// 所有内容都先转义，然后才应用下面这几个标签，因此模型（或文件）写出的任何内容都不会变成
+// 自身的标记；网页链接是 http(s)，本地链接是按钮，其路径由服务器校验。
 "use strict";
 
 const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENTITIES[c]);
 
-// Local, original line icons. A web link's site icon is the one remote image (see `webIcon`).
+// 本地原创线条图标。网页链接的站点图标是唯一的远程图片（见 `webIcon`）。
 const GLYPHS = {
   copy: "M9 9h10v10H9zM5 15V5h10", wrap: "M4 6h16M4 11h12a4 4 0 0 1 0 8h-4m3-3-3 3 3 3M4 16h3",
   text: "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5",
@@ -33,15 +33,15 @@ function legacyKind(ext) {
             .test(ext) ? "code"
             : "file";
 }
-// The coloured icon of file-icons.js when the page has it, chosen as Pierre's file tree chooses: the whole name, then
-// the longest extension ("test.ts" before "ts"). `type-<kind>` stays for the places styled by the broad kind.
+// 当页面引入 file-icons.js 时使用的彩色图标，选择方式与 Pierre 的文件树一致：先匹配完整名称，再
+// 匹配最长的扩展名（"test.ts" 优先于 "ts"）。`type-<kind>` 保留给按大类样式化的位置。
 function fileIcon(path) {
   const name = String(path).split(/[?#]/)[0].replace(/[\\/]+$/, "").split(/[\\/]/).pop();
   const ext = name.split(".").pop().toLowerCase();
   const kind = legacyKind(ext);
   if (typeof FILE_ICONS === "undefined") return glyph(kind, `i file-type type-${kind}`);
   const parts = name.split(".");
-  let token = FILE_ICONS.names[name.toLowerCase()] || FILE_ICONS.exts[name];          // "Dockerfile", "AUTHORS"
+  let token = FILE_ICONS.names[name.toLowerCase()] || FILE_ICONS.exts[name];          // "Dockerfile"、"AUTHORS"
   for (let i = 1; !token && i < parts.length; i++) {
     const tail = parts.slice(i).join(".");
     token = FILE_ICONS.exts[tail] || FILE_ICONS.exts[tail.toLowerCase()];
@@ -51,10 +51,10 @@ function fileIcon(path) {
     + `${FILE_ICONS.symbols[token]}</svg>`;
 }
 
-// ---- web links ------------------------------------------------------------------------------------------------------
-// A web link starts with its site's icon, so it reads as a link and not as coloured text. Icons come from Google's
-// favicon service; a host that names something on this machine or a private network never leaves the page, and gets
-// the local globe, as does a site whose icon failed to load (`faviconFailed` is filled by the page).
+// ---- 网页链接 ------------------------------------------------------------------------------------------------------
+// 网页链接以所属网站的图标开头，因此读起来像链接而不是彩色文字。图标来自 Google 的
+// favicon 服务；指向本机或私有网络上内容的域名永远不会离开页面，并会获得
+// 本地球图标，图标加载失败的网站也是如此（`faviconFailed` 由页面填充）。
 const faviconFailed = new Set();
 const PRIVATE_SUFFIXES = ("localhost local localdomain home.arpa arpa ts.net alt corp example home internal intranet "
   + "invalid lan onion private test").split(" ");
@@ -63,19 +63,19 @@ const INTERNAL_LABELS = new Set(["corp", "internal", "intranet"]);
 function publicHost(href) {
   const m = /^https?:\/\/(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)/i.exec(href);
   const host = m ? m[1].toLowerCase().replace(/\.$/, "") : "";
-  // an address by number (IPv4, IPv6) is local or private far more often than not; it is never sent
+  // 按数字表示的地址（IPv4、IPv6）十有八九是本地或私有地址；它永远不会被发送
   if (!host.includes(".") || host.includes(":") || host.includes("..") || /^[\d.]+$/.test(host)) return null;
   if (!/^[a-z0-9.-]+$/.test(host)) return null;
   const labels = host.split(".");
-  // a numeric or hex last label is an address in disguise (0x7f.1 is 127.0.0.1); no top-level domain looks like one
+  // 数字或十六进制的最后一段标签是伪装成地址的形式（0x7f.1 即 127.0.0.1）；没有哪个顶级域名看起来像地址
   if (/^(?:\d+|0x[0-9a-f]*)$/.test(labels[labels.length - 1])) return null;
   if (PRIVATE_SUFFIXES.some((t) => host === t || host.endsWith("." + t))) return null;
   if (labels.some((l) => INTERNAL_LABELS.has(l))) return null;
   return host;
 }
 
-// Code hosts get their own monochrome mark in the link's colour: one colour reads on both themes,
-// and no external request is made. Marks from Simple Icons (CC0), https://simpleicons.org.
+// 代码托管源会以链接颜色的单色标记单独显示：一种颜色可同时适配两套主题，
+// 并且不会发起任何外部请求。图标来自 Simple Icons（CC0 协议），https://simpleicons.org。
 const BRAND_PATHS = {
   github: "M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04"
     + "-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.08"
@@ -123,7 +123,7 @@ const BRAND_PATHS = {
   sourcehut: "M12 0C5.371 0 0 5.371 0 12s5.371 12 12 12 12-5.371 12-12S18.629 0 12 0Zm0 21.677A9.675 9.675 0 0 1 2"
     + ".323 12 9.675 9.675 0 0 1 12 2.323 9.675 9.675 0 0 1 21.677 12 9.675 9.675 0 0 1 12 21.677Z",
 };
-// a host and its subdomains (gist.github.com); a user's own site on github.io keeps its own icon
+// 一个主机及其子域名（gist.github.com）；用户自己在 github.io 上的站点保留其自身的图标
 const BRAND_HOSTS = [["github.com", "github"], ["githubusercontent.com", "github"], ["ghe.com", "github"],
   ["gitlab.com", "gitlab"], ["bitbucket.org", "bitbucket"], ["codeberg.org", "codeberg"], ["gitea.com", "gitea"],
   ["gitee.com", "gitee"], ["sr.ht", "sourcehut"]];
@@ -144,15 +144,15 @@ function webIcon(href) {
     + ` referrerpolicy="no-referrer" draggable="false">`;
 }
 
-// The icon and the first character (a bare address's scheme) share a line: an icon alone at a line's end is no link.
+// 图标和第一个字符（裸地址的 scheme）共占一行：单独位于行尾的图标不是链接。
 function webLink(href, text) {
   const first = /^(?:https?:\/\/|&[#\w]+;|[\uD800-\uDBFF][\uDC00-\uDFFF]|[^<&\u0000-\u0003\s])/.exec(text)?.[0] ?? "";
   return `<a class="web-link" href="${href}" target="_blank" rel="noopener noreferrer" title="${href}">`
     + `<span class="web-lead">${webIcon(href)}${first}</span>${text.slice(first.length)}</a>`;
 }
 
-// ---- code -----------------------------------------------------------------------------------------------------------
-// Language-specific lexical rules, not a shared bag of keywords: prose in TeX must remain prose.
+// ---- 代码 -----------------------------------------------------------------------------------------------------------
+// 特定于语言的词法规则，而不是共享的关键字集合：TeX 中的正文必须保持为正文。
 const CODE_ALIASES = {
   py: "python", python3: "python", js: "javascript", node: "javascript", nodejs: "javascript", jsx: "javascript",
   ts: "typescript", tsx: "typescript", sh: "bash", shell: "bash", zsh: "bash", yml: "yaml", tex: "latex",
@@ -331,7 +331,7 @@ function codeBlock(code, lang) {
     + `<pre><code>${highlight(code, lang)}</code></pre></div>`;
 }
 
-// ---- math -----------------------------------------------------------------------------------------------------------
+// ---- 数学 -----------------------------------------------------------------------------------------------------------
 const SYMBOLS = {
   alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ",
   vartheta: "ϑ", iota: "ι", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", varpi: "ϖ", rho: "ρ",
@@ -367,7 +367,7 @@ const SYMBOLS = {
   square: "□", Box: "□", blacksquare: "■", dashv: "⊣", vDash: "⊨", Vdash: "⊩", ltimes: "⋉", rtimes: "⋊",
   bowtie: "⋈", wr: "≀", complement: "∁", wp: "℘", imath: "ı", jmath: "ȷ", smallsetminus: "∖", checkmark: "✓",
 };
-// \not before a relation: the struck glyph where Unicode has one, else a combining stroke over what follows.
+// 关系符前的 \not：Unicode 有对应字符时用被划掉的字形，否则在后续内容上加组合删除线。
 const NEGATED = { "=": "≠", "&lt;": "≮", "&gt;": "≯", "∈": "∉", "∋": "∌", "⊂": "⊄", "⊃": "⊅", "⊆": "⊈", "⊇": "⊉",
   "≡": "≢", "∼": "≁", "≃": "≄", "≅": "≇", "≈": "≉", "∃": "∄", "∣": "∤", "∥": "∦", "≤": "≰", "≥": "≱", "≺": "⊀",
   "≻": "⊁", "⊢": "⊬", "⊨": "⊭" };
@@ -381,7 +381,7 @@ const MATH_ALPHABETS = {
   mathfrak: { upper: 0x1d504, lower: 0x1d51e, exceptions: { C: "ℭ", H: "ℌ", I: "ℑ", R: "ℜ", Z: "ℨ" } },
 };
 MATH_ALPHABETS.mathscr = MATH_ALPHABETS.mathcal;
-// The wide ones are the characters Chromium stretches over the whole base: ^, ¯ and → stay one letter wide.
+// 宽字符是 Chromium 会拉伸覆盖整个底式的字符：^、¯ 和 → 保持一个字母的宽度。
 const ACCENTS = { hat: "^", widehat: "\u0302", tilde: "~", widetilde: "~", dot: "˙", ddot: "¨", vec: "→",
   acute: "´", grave: "`", check: "ˇ", breve: "˘", bar: "¯", overline: "‾", overrightarrow: "\u20d7",
   overleftarrow: "←", overbrace: "⏞", underbrace: "⏟", underline: "_" };
@@ -390,15 +390,15 @@ const MATH_SPACES = { ",": ".167em", ":": ".222em", ";": ".278em", "!": "-.167em
 const MATH_ENVS = new Set(("matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases aligned align align* "
   + "gathered gather gather* split equation equation* displaymath array dcases "
   + "multline multline* eqnarray eqnarray*").split(" "));
-// Environments that are math with no dollars around them, which is how a model sometimes writes a numbered equation.
+// 周围没有美元符号的数学环境，模型有时会这样书写带编号的公式。
 const BARE_ENVS = /^\s*\\begin\{(equation\*?|align\*?|gather\*?)\}/;
 const TEXT_SPACES = { ",": "\u2009", ":": "\u2005", ";": "\u2004", "!": "", quad: "\u2003", qquad: "\u2003\u2003" };
 const MATH_STYLES = { mathrm: "normal", mathit: "italic", mathbf: "bold", boldsymbol: "bold-italic",
   bm: "bold-italic", mathsf: "sans-serif", mathtt: "monospace", mathcal: "script", mathscr: "script",
   mathfrak: "fraktur" };
 
-// Native MathML supplies layout, stretchy fences and accessibility without a font download or a TeX runtime.
-// This is a bounded, deliberately non-executable TeX subset. Unknown or unfinished input stays visible as source.
+// 原生 MathML 提供布局、可伸缩的括号和无障碍支持，无需下载字体或运行 TeX。
+// 这是一个有界的、刻意不可执行的 TeX 子集。未知或未完成的输入将保持为源码可见。
 function tex(source, display = false, nested = 0) {
   const src = String(source);
   if (src.length > 12000 || nested > 4) return null;
@@ -453,14 +453,14 @@ function tex(source, display = false, nested = 0) {
   const table = (env = "") => {
     const rows = [];
     let alignment = "", cells = [], bars = [], ruled = false;
-    const rules = [];                                 // rows with an \hline above them
+    const rules = [];                                 // 上方有 \hline 的行
     if (env === "array") {
       skip();
       if (/^\[[tbc]\]/.test(src.slice(at))) at += 3;
       const spec = raw().replace(/\s/g, ""), columns = spec.replace(/\|/g, "");
       if (!/^[lcr|]{1,64}$/.test(spec) || !/^[lcr]{1,32}$/.test(columns)) fail();
       alignment = [...columns].map((c) => ({ l: "left", c: "center", r: "right" })[c]).join(" ");
-      // a | in the column spec is a rule on that side of the column it touches
+      // 列规格中的 a | 是该列所接触那一侧的分隔线
       let column = 0;
       for (const c of spec) { if (c === "|") bars.push(column); else column++; }
     }
@@ -488,7 +488,7 @@ function tex(source, display = false, nested = 0) {
       if (src[at] === "&") { at++; continue; }
       if (!src.startsWith("\\\\", at)) fail();
       at += 2;
-      // \\[6pt] asks for more room under the row; the length is not something to print
+      // \\[6pt] 要求在行下方留出更多空间；该长度不是要打印的内容
       at += (/^\*?(?:\[\s*-?[\d.]+\s*[a-z]{2}\s*\])?/.exec(src.slice(at)) || [""])[0].length;
       rows.push(cells);
       cells = [];
@@ -506,10 +506,10 @@ function tex(source, display = false, nested = 0) {
       alignment = Array.from({ length: columns }, (_, i) => i % 2 ? "left" : "right").join(" ");
     } else if (env === "cases" || env === "dcases") alignment = "left left";
     else if (env.startsWith("eqnarray")) alignment = "right center left";
-    const multline = env.startsWith("multline") && rows.length > 1;   // first line left, last right, the rest centred
+    const multline = env.startsWith("multline") && rows.length > 1;   // 第一行左对齐，最后一行右对齐，其余居中
     const aligned = /^(align|split)/.test(env);
     const attrs = ` columnalign="${alignment || "center"}" class="${aligned ? "m-aligned" : "m-matrix"}"`;
-    // MathML Core (Chromium) uses CSS alignment/spacing rather than the legacy mtable attributes.
+    // MathML Core（Chromium）使用 CSS 对齐/间距，而不是旧版的 mtable 属性。
     const aligns = (alignment || "center").split(" ");
     const html = tag("mtable", rows.map((r, y) => tag("mtr", r.map((cell, i) => {
       const align = multline && !y ? "left" : multline && y === rows.length - 1 ? "right"
@@ -541,7 +541,7 @@ function tex(source, display = false, nested = 0) {
       skip();
       let index = "";
       if (src[at] === "[") {
-        // the index ends at its own bracket, not at one inside it: \sqrt[a[0]]{x}
+        // 索引止于它自己的右括号，而不是其中的括号：\sqrt[a[0]]{x}
         let close = ++at, open = 1;
         for (; close < src.length; close++) {
           if (src[close] === "\\") close++;
@@ -584,7 +584,7 @@ function tex(source, display = false, nested = 0) {
       const attrs = name === "textbf" ? ' class="m-textbf"'
         : name === "textit" ? ' class="m-textit"' : "";
       if (name === "operatorname") return { html: tag("mo", esc(plain(text)), attrs), limits };
-      // $...$ inside \text{...} goes back to math, as in "if $x > 0$"; a lone dollar is a dollar
+      // \text{...} 内的 $...$ 会回到数学模式，如 "if $x > 0$"；单独的美元符号就是一个美元符号
       const parts = text.split(/(?<!\\)\$/);
       if (parts.length < 3 || parts.length % 2 === 0) return { html: tag("mtext", esc(plain(text)), attrs) };
       return { html: row(parts.map((part, i) => {
@@ -598,7 +598,7 @@ function tex(source, display = false, nested = 0) {
         const letter = alphabet.exceptions[c] || String.fromCodePoint(c.charCodeAt(0)
           + (/[A-Z]/.test(c) ? alphabet.upper - 65 : alphabet.lower - 97));
         return tag("mi", letter, ' mathvariant="normal"');
-      }).replace(/<mn>(\d+)<\/mn>/g, (whole, digits) => !alphabet.digit ? whole    // the indicator 𝟙
+      }).replace(/<mn>(\d+)<\/mn>/g, (whole, digits) => !alphabet.digit ? whole    // 指示函数 𝟙
         : tag("mn", [...digits].map((d) => String.fromCodePoint(alphabet.digit + Number(d))).join("")));
       return { html: body };
     }
@@ -628,7 +628,7 @@ function tex(source, display = false, nested = 0) {
       return { html: row(`<mspace width="${display ? "1em" : ".444em"}"></mspace>` + op("(") + tag("mi", "mod")
         + '<mspace width=".333em"></mspace>' + group() + op(")")) };
     }
-    if (/^[lr][vV]ert$/.test(name)) {                 // said to open or close, so both bars are set alike
+    if (/^[lr][vV]ert$/.test(name)) {                 // 据说用于开启或关闭，因此两条竖线样式一致
       return { html: op(SYMBOLS[name], ` form="${name[0] === "l" ? "prefix" : "postfix"}" stretchy="false"`) };
     }
     if (name === "not") {
@@ -741,7 +741,7 @@ function tex(source, display = false, nested = 0) {
   try { return table(); } catch { return null; }
 }
 
-// Keep the original TeX in semantics for assistive tools; unsupported input is escaped, never silently dropped.
+// 将原始 TeX 保留在 semantics 中以供辅助工具使用；不支持的输入会被转义，绝不静默丢弃。
 function mathHtml(source, display, block = false) {
   source = source.trim();
   const drawn = tex(source, display), cls = display ? "math display" : "math";
@@ -753,18 +753,18 @@ function mathHtml(source, display, block = false) {
     + `</math></${tag}>`;
 }
 
-// Currency and shell variables are not math. Escaped dollars stay text, including inside an unfinished stream.
+// 货币和 shell 变量不是数学。转义的美元符号保持为文本，包括在未闭合的流中。
 const INLINE_MATH = new RegExp([
   /(?<!\\)\\\(([\s\S]+?)\\\)/.source, /(?<!\\)\\\[([\s\S]+?)\\\]/.source,
-  /(?<!\\)\$\$([\s\S]+?)(?<=(?<!\\)(?:\\\\)*)\$\$/.source,   // a row's \\ before the end does not escape it
+  /(?<!\\)\$\$([\s\S]+?)(?<=(?<!\\)(?:\\\\)*)\$\$/.source,   // 一行末尾之前的 \\ 不会转义行尾
   /(?<![\\$\w])\$(?=\S)((?:\\\$|[^$\n])+?)(?<=\S)(?<!\\)\$(?![\w$({])/.source,
 ].join("|"), "g");
-// Short names, numbers and punctuation with no word among them are a formula too: f(x), O(n), (a, b), -x, n!.
+// 只含短名称、数字和标点而无其他单词的组合也是公式：f(x)、O(n)、(a, b)、-x、n!。
 const PLAIN_MATH = /^(?=.*[A-Za-z\d])(?!.*[A-Za-z]{3})[A-Za-z\d'()[\],.!:;*/\s-]+$/;
 const looksLikeMath = (s) => /^\d+$/.test(s) || /^[A-Za-z]$/.test(s)
   || (/[\\^_=+<>{}|]|^[A-Za-z]{1,2}('*)$|^[A-Za-z]\w?\s*[-*/]\s*\w|\d/.test(s) || PLAIN_MATH.test(s))
   && !/^\d+([.,]\d+)?$/.test(s.trim());
-// Where a line holds math, so that a | or a \| in a formula is left to the formula.
+// 当一行包含数学时，公式中的 | 或 \| 留给公式本身处理。
 function mathSpans(line) {
   const spans = [];
   for (const m of line.replace(/`[^`\n]+`/g, (code) => " ".repeat(code.length)).matchAll(INLINE_MATH)) {
@@ -808,11 +808,11 @@ function inline(source) {
   s = esc(s);
   const links = [];
   const hold = (html) => { links.push(html); return `\u0001${links.length - 1}\u0001`; };
-  // an image of the machine's own (a path) is shown, fetched through the session; one on the web stays a link
+  // 机器自己的图片（一个路径）会显示出来，通过会话获取；网络上的图片仍保持为链接
   s = s.replace(/!\[([^\]\n]*)\]\(([^\s)]+)\)/g, (_, alt, src) => hold(/^https?:\/\//.test(src)
     ? webLink(src, alt || src)
     : `<img class="md-img" alt="${alt}" data-path="${src}">`));
-  // an address may hold parentheses of its own (Wikipedia's do): a pair inside it is part of it
+  // 地址本身可能含有括号（Wikipedia 的就是这样）：其中的成对括号是地址的一部分
   const link = (href, text) => hold(webLink(href, text));
   const destination = new RegExp(/\[([^\]\n]+)\]\([ \t]*/.source
     + /(&lt;[^\n]*?&gt;|(?:[^\s()\u0000-\u0003]|\([^\s()\u0000-\u0003]*\))+)/.source
@@ -844,15 +844,15 @@ function markdown(source) {
   const lines = String(source).replace(/\r\n?/g, "\n").split("\n");
   const out = [];
   let para = [];
-  // a line break the model wrote stays one, as in the terminal and in other chat interfaces
+  // 模型写入的换行保持为换行，就像在终端和其他聊天界面中一样
   const flush = () => { if (para.length) { out.push(`<p>${inline(para.join("\n"))}</p>`); para = []; } };
-  const cells = (row) => {                            // a | inside `code` or $math$ is not a column's edge
+  const cells = (row) => {                            // `code` 或 $math$ 中的 | 不是列的边界
     const out = [], text = row.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, ""), spans = mathSpans(text);
     let cell = "", code = false;
     for (let at = 0; at < text.length; at++) {
       const ch = text[at];
       if (ch === "`") code = !code;
-      if (ch !== "|" || spans.some(([from, to]) => at >= from && at < to)) cell += ch;   // \| in math is a norm
+      if (ch !== "|" || spans.some(([from, to]) => at >= from && at < to)) cell += ch;   // 数学中的 \| 是范数
       else if (cell.endsWith("\\")) cell = cell.slice(0, -1) + "|";
       else if (code) cell += ch;
       else { out.push(cell.trim()); cell = ""; }
@@ -860,7 +860,7 @@ function markdown(source) {
     out.push(cell.trim());
     return out;
   };
-  // Display math from line i, on one line or several: where it ends, and its html when nothing follows the close.
+  // 来自第 i 行的块级数学，可能占一行或多行：它结束的位置，以及闭合后无内容时的 html。
   const displayMath = (i) => {
     const open = /^\s*(\$\$|\\\[)/.exec(lines[i]), bare = !open && BARE_ENVS.exec(lines[i]);
     if (!open && !bare) return null;
@@ -998,8 +998,8 @@ function diffHtml(patch, split = false) {
       current.rows.push(line);
     }
   }
-  // each line with its number (the new file's, or the old one's for a removed line): a click on the number
-  // comments on that line
+  // 每行连同其行号（新文件的行号，删除行则用旧文件的行号）：点击行号可
+  // 查看该行的评论
   const cell = (row, lang) => {
     if (row === undefined) return '<div class="d-empty"></div>';
     const { line, num } = row;
@@ -1015,7 +1015,7 @@ function diffHtml(patch, split = false) {
   };
   return files.map((f) => {
     const lang = langOf(f.path);
-    while (f.rows.length && f.rows[f.rows.length - 1] === "") f.rows.pop();      // the patch's last newline
+    while (f.rows.length && f.rows[f.rows.length - 1] === "") f.rows.pop();      // 补丁末尾的换行符
     let oldNo = 0, newNo = 0;
     const numbered = f.rows.map((line) => {
       const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);

@@ -5,12 +5,12 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
-/// <summary>Разбор context.json, навыки и блок контекста первого сообщения (аналог session.py и usercommands.py).</summary>
+/// <summary>解析 context.json、技能以及第一条消息的上下文块（类似 session.py 和 usercommands.py）。</summary>
 public static class SessionContext
 {
     private static readonly Regex CommandName = new("^[a-z0-9][a-z0-9_-]{0,39}$", RegexOptions.Compiled);
 
-    /// <summary>Первые слова человека в сессии из context.json — без блока контекста впереди.</summary>
+    /// <summary>会话中人在 context.json 里的最初几句话——前面不带上下文块。</summary>
     public static string FirstUserText(string dir)
     {
         var context = WebJson.ReadObject(Path.Combine(dir, "context.json"));
@@ -29,7 +29,7 @@ public static class SessionContext
             var text = ContentText(item);
             if (text.TrimStart().StartsWith("[harness]", StringComparison.Ordinal))
             {
-                continue;                       // память и служебные заметки ядра — не слова человека
+                continue;                       // 内核的记忆和服务性备注——不属于人的话语
             }
 
             var end = text.LastIndexOf("</context>", StringComparison.Ordinal);
@@ -51,7 +51,7 @@ public static class SessionContext
         return string.Empty;
     }
 
-    /// <summary>Роль сообщения в context.json — строка user/assistant/... (у MEAI может быть объектом со value).</summary>
+    /// <summary>消息在 context.json 中的角色——user/assistant/... 字符串（MEAI 中可能是带 value 的对象）。</summary>
     public static bool IsUserRole(JsonObject item)
     {
         var role = item["role"];
@@ -68,7 +68,7 @@ public static class SessionContext
         return false;
     }
 
-    /// <summary>Текст сообщения context.json из полей content/contents.</summary>
+    /// <summary>context.json 消息来自 content/contents 字段的文本。</summary>
     public static string ContentText(JsonObject item)
     {
         var content = item["content"] ?? item["contents"];
@@ -93,7 +93,7 @@ public static class SessionContext
         return builder.ToString();
     }
 
-    /// <summary>Заголовок из первой строки: слишком длинный обрезается по слову с многоточием.</summary>
+    /// <summary>取自第一行的标题：过长时按词截断并加省略号。</summary>
     public static string ClipTitle(string line, int limit = 80)
     {
         if (line.Length <= limit)
@@ -111,7 +111,7 @@ public static class SessionContext
         return cut.TrimEnd(' ', ',', ';', ':', '-') + "…";
     }
 
-    /// <summary>Разбор простого front matter файла SKILL.md или команды: строки key: value между двумя ---.</summary>
+    /// <summary>解析 SKILL.md 文件或命令的简单 front matter：两个 --- 之间的 key: value 行。</summary>
     public static Dictionary<string, string> FrontMatter(string text)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -149,7 +149,7 @@ public static class SessionContext
         return result;
     }
 
-    /// <summary>Навыки в формате Agent Skills: личные и (в доверенной папке) проекта.</summary>
+    /// <summary>Agent Skills 格式的技能：个人技能以及（在受信任文件夹内的）项目技能。</summary>
     public static JsonArray Skills(string home, string cwd, bool project)
     {
         var dirs = new List<string> { Path.Combine(home, "skills") };
@@ -212,7 +212,7 @@ public static class SessionContext
         return result;
     }
 
-    /// <summary>Блок контекста перед первым сообщением: окружение, инструкции, навыки (аналог session.context_block).</summary>
+    /// <summary>第一条消息前的上下文块：环境、指令、技能（类似 session.context_block）。</summary>
     public static string ContextBlock(string home, string cwd, bool project)
     {
         static string ShellChoice()
@@ -323,7 +323,7 @@ public static class SessionContext
         return "<context>\n" + string.Join('\n', parts) + "\n</context>\n\n";
     }
 
-    /// <summary>Команды-сообщения вида /name (аналог usercommands.available): встроенные, навыки и файлы.</summary>
+    /// <summary>形如 /name 的命令消息（类似 usercommands.available）：内置命令、技能和文件。</summary>
     public static JsonArray Commands(string home, string cwd, bool project, IEnumerable<string> taken)
     {
         var found = new Dictionary<string, JsonObject>(StringComparer.Ordinal)
@@ -419,7 +419,7 @@ public static class SessionContext
         return result;
     }
 
-    /// <summary>Раскрывает сообщение /name слова в текст команды (аналог usercommands.expand); иначе null.</summary>
+    /// <summary>将 /name 消息展开为命令文本（类似 usercommands.expand）；否则返回 null。</summary>
     public static string? Expand(string home, string cwd, bool project, string text, IEnumerable<string> taken)
     {
         var stripped = text.Trim();

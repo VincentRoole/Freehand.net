@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Цикл агента, файл контекста и счётчик с подставной моделью; команды выполняет настоящая оболочка.</summary>
+/// <summary>代理循环、上下文文件和配合假模型的计数器；命令由真实 shell 执行。</summary>
 public sealed class AgentTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-tests-" + Guid.NewGuid().ToString("N"));
@@ -58,7 +58,7 @@ public sealed class AgentTests : IDisposable
     public async Task ContextFileEditedDuringTurn_IsSentOnNextTurn()
     {
         var agent = this.NewAgent();
-        // Модель правит свой контекст во время хода (как своей командой): остаётся одно сообщение с картинкой.
+        // 模型在自己的回合中修改自己的上下文（就像执行自己的命令一样）：只剩一条带图片的消息。
         agent.Event += e =>
         {
             if (e is CommandFinishedEvent)
@@ -79,7 +79,7 @@ public sealed class AgentTests : IDisposable
         Assert.Equal("EDITED", second[1].Text);
         Assert.DoesNotContain(second, m => m.Text == "задача");
         Assert.Contains(second[1].Contents, c => c is DataContent { MediaType: "image/png" });
-        // сообщения текущего хода (вызов и его результат) идут после версии из файла
+        // 当前回合的消息（调用及其结果）位于文件中版本之后
         Assert.IsType<FunctionCallContent>(Assert.Single(second[2].Contents, c => c is FunctionCallContent));
         Assert.Contains("loaded your edited context.json (1 -> 1 messages", second[^1].Text);
         Assert.Single(this.events.OfType<ContextEditedEvent>());
@@ -133,7 +133,7 @@ public sealed class AgentTests : IDisposable
         Assert.StartsWith("[harness] turn 2 | context 100 / 128,000 tokens | total in 1,100 (cached 400) out 60 | ", lines[1]);
         Assert.All(lines, l => Assert.DoesNotContain("$", l));
         Assert.EndsWith(" min elapsed", lines[1]);
-        // строка уходит модели: последняя в разговоре и в файле контекста
+        // 该字符串发送给模型：它是对话和上下文文件中的最后一条
         Assert.Equal(lines[0], this.model.Requests[1].Messages[^1].Text);
         var file = File.ReadAllText(agent.ContextPath);
         Assert.Contains("[harness] turn 1 |", file);
@@ -143,7 +143,7 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task MeterLine_ShowsCost_WhenPricingGiven()
     {
-        // (600 × 2000 + 400 × 500 + 50 × 8000) / 1e6 = 1.80; затем (100 × 2000 + 10 × 8000) / 1e6 = 0.28
+        // (600 × 2000 + 400 × 500 + 50 × 8000) / 1e6 = 1.80；然后 (100 × 2000 + 10 × 8000) / 1e6 = 0.28
         var agent = this.NewAgent(new ModelPricing(2000m, 8000m, 500m));
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo a"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));

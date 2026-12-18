@@ -10,10 +10,10 @@ using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Провайдер Gemini на Vertex AI: OpenAI-совместимый Chat Completions по адресу
-/// <c>https://aiplatform.googleapis.com/v1/projects/&lt;project&gt;/locations/&lt;location&gt;/endpoints/openapi</c>.
-/// Запросы подписываются access token входа Google Cloud (<c>Authorization: Bearer</c>), а при 401 токен
-/// обновляется и запрос повторяется один раз (порт <c>providers.Chat</c> с <c>auth: "google"</c>).
+/// Vertex AI 上的 Gemini 提供商：在地址
+/// <c>https://aiplatform.googleapis.com/v1/projects/&lt;project&gt;/locations/&lt;location&gt;/endpoints/openapi</c> 上使用与 OpenAI 兼容的 Chat Completions。
+/// 请求使用 Google Cloud 登录的 access token 签名（<c>Authorization: Bearer</c>），当返回 401 时
+/// 会刷新令牌并重试一次（<c>auth: "google"</c> 的 <c>providers.Chat</c> 端口）。
 /// </summary>
 public sealed class GoogleVertexChatClientProvider : IChatClientProvider
 {
@@ -21,12 +21,12 @@ public sealed class GoogleVertexChatClientProvider : IChatClientProvider
     private readonly Func<string, string?>? env;
     private readonly TimeProvider? time;
 
-    /// <summary>Провайдер по умолчанию: окружение процесса и системные часы.</summary>
+    /// <summary>默认提供商：进程环境和系统时钟。</summary>
     public GoogleVertexChatClientProvider()
     {
     }
 
-    /// <summary>Провайдер с подставным HTTP-обработчиком, окружением и часами (для тестов).</summary>
+    /// <summary>带伪造 HTTP 处理程序、环境和时钟的提供商（用于测试）。</summary>
     public GoogleVertexChatClientProvider(HttpMessageHandler? handler = null, Func<string, string?>? env = null, TimeProvider? time = null)
     {
         this.handler = handler;
@@ -41,7 +41,7 @@ public sealed class GoogleVertexChatClientProvider : IChatClientProvider
     public IChatClient CreateChatClient(ChatProviderSettings settings) =>
         this.CreateChatClient(settings, this.handler ?? CreateInnerHandler(settings.BaseUrl));
 
-    /// <summary>Создаёт клиента поверх готового обработчика HTTP (для тестов).</summary>
+    /// <summary>在现成的 HTTP 处理程序之上创建客户端（用于测试）。</summary>
     internal IChatClient CreateChatClient(ChatProviderSettings settings, HttpMessageHandler handler)
     {
         if (settings.BaseUrl is null)
@@ -64,7 +64,7 @@ public sealed class GoogleVertexChatClientProvider : IChatClientProvider
     }
 }
 
-/// <summary>Клиент Gemini на Vertex AI поверх Chat Completions OpenAI SDK с токеном Google Cloud.</summary>
+/// <summary>基于 OpenAI SDK 的 Chat Completions 并使用 Google Cloud 令牌的 Vertex AI 上的 Gemini 客户端。</summary>
 internal sealed class GoogleVertexChatClient : IChatClient
 {
     private readonly ChatProviderSettings settings;
@@ -97,7 +97,7 @@ internal sealed class GoogleVertexChatClient : IChatClient
             }
             catch (ClientResultException ex) when (ex.Status == 401 && attempt == 0)
             {
-                // Просроченный или отозванный токен: обновляем и повторяем один раз.
+                // 令牌已过期或被撤销：刷新并重试一次。
             }
             catch (ClientResultException ex)
             {
@@ -200,7 +200,7 @@ internal sealed class GoogleVertexChatClient : IChatClient
     private IChatClient CreateInner(string token)
     {
         var options = new OpenAIClientOptions { Endpoint = this.settings.BaseUrl };
-        // Обработчик принадлежит вызывающему (в тестах общий для нескольких попыток) — не освобождаем его.
+        // 处理程序归调用方所有（在测试中多次尝试共用）——不释放它。
         options.Transport = new HttpClientPipelineTransport(new HttpClient(this.handler, disposeHandler: false));
         options.RetryPolicy = new ClientRetryPolicy(0);
         return new ChatClient(this.settings.Model, new ApiKeyCredential(token), options).AsIChatClient();
@@ -216,7 +216,7 @@ internal sealed class GoogleVertexChatClient : IChatClient
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or IOException)
         {
-            // тело уже прочитано или ответ закрыт
+            // 主体已读取或响应已关闭
         }
 
         if (string.IsNullOrWhiteSpace(body))

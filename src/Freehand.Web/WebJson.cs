@@ -6,24 +6,24 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Web;
 
-/// <summary>Общие приёмы работы с JSON протокола веб-сервера: узлы, разбор полей, атомарная запись файлов.</summary>
+/// <summary>Web 服务器协议的 JSON 通用处理方式：节点、字段解析、文件的原子写入。</summary>
 public static class WebJson
 {
-    /// <summary>Параметры сериализации в том же духе, что у оригинала: без экранирования кириллицы и без отступов.</summary>
+    /// <summary>与原版风格一致的序列化参数：不转义西里尔字符且不带缩进。</summary>
     public static readonly JsonSerializerOptions Compact = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         WriteIndented = false,
     };
 
-    /// <summary>Параметры записи файлов: отступы и неэкранированная кириллица.</summary>
+    /// <summary>文件写入参数：带缩进且不转义西里尔字符。</summary>
     public static readonly JsonSerializerOptions Indented = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         WriteIndented = true,
     };
 
-    /// <summary>Отсоединённый узел JSON для произвольного значения (объект, список, число, строка, null).</summary>
+    /// <summary>用于任意值（对象、列表、数字、字符串、null）的独立 JSON 节点。</summary>
     public static JsonNode? Node(object? value)
     {
         if (value is null)
@@ -39,7 +39,7 @@ public static class WebJson
         return JsonSerializer.SerializeToNode(value, Compact);
     }
 
-    /// <summary>Объект JSON из пар ключ — значение; значения копируются, поэтому один узел нельзя вставить дважды.</summary>
+    /// <summary>由键值对构成的 JSON 对象；值会被复制，因此同一个节点不能插入两次。</summary>
     public static JsonObject Obj(params (string Key, object? Value)[] items)
     {
         var result = new JsonObject();
@@ -51,7 +51,7 @@ public static class WebJson
         return result;
     }
 
-    /// <summary>Массив JSON из значений.</summary>
+    /// <summary>由值构成的 JSON 数组。</summary>
     public static JsonArray Array(IEnumerable<object?> items)
     {
         var result = new JsonArray();
@@ -63,7 +63,7 @@ public static class WebJson
         return result;
     }
 
-    /// <summary>Строковое поле объекта; числа и логические значения приводятся к строке.</summary>
+    /// <summary>对象的字符串字段；数字和布尔值会被转换为字符串。</summary>
     public static string GetString(JsonObject? obj, string key, string fallback = "")
     {
         if (obj is null || !obj.TryGetPropertyValue(key, out var node) || node is null)
@@ -92,7 +92,7 @@ public static class WebJson
         return fallback;
     }
 
-    /// <summary>Целое поле объекта; при отсутствии или нечисловом значении — значение по умолчанию.</summary>
+    /// <summary>对象的整数字段；当字段缺失或值不是数字时，返回默认值。</summary>
     public static int GetInt(JsonObject? obj, string key, int fallback = 0)
     {
         if (obj is null || !obj.TryGetPropertyValue(key, out var node) || node is null || node is not JsonValue value)
@@ -119,12 +119,12 @@ public static class WebJson
         return fallback;
     }
 
-    /// <summary>Логическое поле объекта: истинно только для JSON true (строки и числа не считаются).</summary>
+    /// <summary>对象的布尔字段：只有 JSON true 才视为真（字符串和数字不算）。</summary>
     public static bool IsTrue(JsonObject? obj, string key) =>
         obj is not null && obj.TryGetPropertyValue(key, out var node) && node is JsonValue value
         && value.TryGetValue<bool>(out var flag) && flag;
 
-    /// <summary>Логическое поле объекта с запасным значением, когда поля нет.</summary>
+    /// <summary>带备用值的对象布尔字段，用于字段缺失的情况。</summary>
     public static bool IsTrue(JsonObject? obj, string key, bool fallback)
     {
         if (obj is null || !obj.TryGetPropertyValue(key, out var node))
@@ -135,12 +135,12 @@ public static class WebJson
         return node is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
     }
 
-    /// <summary>Логическое поле объекта: ложь только для отсутствующего поля или JSON false.</summary>
+    /// <summary>对象的布尔字段：仅当字段缺失或为 JSON false 时才为假。</summary>
     public static bool IsFalse(JsonObject? obj, string key) =>
         obj is not null && obj.TryGetPropertyValue(key, out var node) && node is JsonValue value
         && value.TryGetValue<bool>(out var flag) && !flag;
 
-    /// <summary>Объект по ключу; если там не объект — пустой объект.</summary>
+    /// <summary>按键获取对象；如果该值不是对象，则返回空对象。</summary>
     public static JsonObject GetObject(JsonObject? obj, string key)
     {
         if (obj is not null && obj.TryGetPropertyValue(key, out var node) && node is JsonObject found)
@@ -151,7 +151,7 @@ public static class WebJson
         return new JsonObject();
     }
 
-    /// <summary>Читает JSON-объект файла; при отсутствии или ошибке — <see langword="null"/>.</summary>
+    /// <summary>读取文件的 JSON 对象；文件不存在或出错时返回 <see langword="null"/>。</summary>
     public static JsonObject? ReadObject(string path)
     {
         try
@@ -165,7 +165,7 @@ public static class WebJson
         }
     }
 
-    /// <summary>Атомарная запись JSON: временный файл рядом и переименование поверх старого.</summary>
+    /// <summary>原子写入 JSON：在旁边创建临时文件，再重命名覆盖旧文件。</summary>
     public static void WriteAtomic(string path, JsonNode? node, UnixFileMode? mode = null)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -200,6 +200,6 @@ public static class WebJson
         }
     }
 
-    /// <summary>Время в формате unix-секунд с долями, как в журнале оригинала (round(time.time(), 3)).</summary>
+    /// <summary>以带小数的 unix 秒表示时间，与原始日志一致（round(time.time(), 3)）。</summary>
     public static double Now() => Math.Round(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0, 3);
 }

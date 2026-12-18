@@ -6,7 +6,7 @@
       content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src file: data:">
 <title>Freehand notice</title>
 <style>
-  /* Собственная палитра приложения (app.css), чтобы уведомление выглядело частью Freehand. */
+  /* 应用自身的调色板（app.css），让通知看起来是 Freehand 的一部分。 */
   :root {
     --raised: #ffffff; --ink: #18181b; --soft: #3f3f46; --muted: #71717a; --hair: rgba(24, 24, 27, .09);
     --hover: rgba(24, 24, 27, .06); --ok: #22a355; --bad: #e5484d;
@@ -19,12 +19,12 @@
     --hover: rgba(255, 255, 255, .08); --ok: #30a46c; --bad: #e5484d;
     --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 12px 32px rgba(0, 0, 0, .5);
   }
-  /* clip, а не hidden: скрытое переполнение всё ещё можно прокрутить, и нажатие × у слишком широкой карточки
-     сдвигало всю карточку вбок */
+  /* 用 clip 而非 hidden：被隐藏的溢出内容仍可滚动，且对过宽卡片点击 ×
+     会导致整张卡片横向移动 */
   html, body { margin: 0; background: transparent; overflow: clip; font: 13px/1.35 var(--sans);
                -webkit-font-smoothing: antialiased; user-select: none; cursor: default; }
   #stack { padding: 8px 10px 22px 20px; display: flex; flex-direction: column; }
-  /* minmax(0, 1fr): длинный заголовок обрезается многоточием, а не растягивает карточку за окно */
+  /* minmax(0, 1fr)：过长的标题以省略号截断，而不会把卡片撑到窗口之外 */
   .slot { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr);
           transition: grid-template-rows .22s ease .12s; }
   .slot + .slot { margin-top: 8px; }
@@ -40,7 +40,7 @@
   .gone .card { animation: leave .18s ease both; }
   @keyframes enter { from { opacity: 0; transform: translateX(28px) scale(.98); } }
   @keyframes leave { to { opacity: 0; transform: translateX(22px); } }
-  /* исход лежит на значке приложения, как бейдж на значке Dock */
+  /* 结果放在应用图标上，如同 Dock 图标上的角标 */
   .art { position: relative; flex: none; width: 40px; height: 40px; }
   .icon { width: 40px; height: 40px; display: block; border-radius: 10px; }
   .mark { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%;
@@ -85,15 +85,15 @@ const BANG = '<svg viewBox="0 0 12 12" fill="currentColor"><rect x="5" y="2.4" w
 const CROSS = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">'
   + '<path d="m3 3 6 6M9 3 3 9"/></svg>';
 
-// Сообщает приложению, остались ли карточки. «Нет» ждёт два кадра, чтобы окно скрылось пустым и не вернулось
-// с уже уходящей карточкой.
+// 告知应用是否还有卡片。「没有」会等待两帧，以便窗口以空状态隐藏，
+// 而不会带着正在消失的卡片重新出现。
 function report() {
   if (stack.children.length) { bridge.resize(1); return; }
   requestAnimationFrame(() => requestAnimationFrame(() => { if (!stack.children.length) bridge.resize(0); }));
 }
 
-// Над карточкой указатель принадлежит уведомлению (наведение, нажатие); в остальных местах он проходит сквозь окно
-// к тому, что под ним. Каждая карточка уходит через LIFE; пока указатель на любой из них, все ждут.
+// 指针在卡片上时属于通知（悬停、点击）；在其他位置则会穿透窗口
+// 传给它下方的内容。每张卡片在 LIFE 后消失；只要指针停在任一卡片上，所有卡片都等待。
 let hovered = false;
 function hover(over) {
   if (over === hovered) return;
@@ -114,7 +114,7 @@ function remove(slot) {
   slot.classList.add("gone");
   setTimeout(() => {
     slot.remove();
-    if (!stack.querySelector(".card:hover")) hover(false);   // карточка под указателем исчезла
+    if (!stack.querySelector(".card:hover")) hover(false);   // 指针下的卡片已消失
     report();
   }, 380);
 }
@@ -126,7 +126,7 @@ function el(tag, cls, text) {
   return node;
 }
 
-// звон: один на уведомления, пришедшие вместе, из контекста, созданного один раз и разбуженного после сна системы
+// 铃声：同时到达的通知共用一个，来自只创建一次、并在系统睡眠后唤醒的上下文
 let audio = null, rang = 0;
 function ring(ok) {
   if (Date.now() - rang < 400) return;
@@ -135,7 +135,7 @@ function ring(ok) {
     audio = audio || new AudioContext();
     if (audio.state === "suspended") void audio.resume();
     chime(audio, ok);
-  } catch { /* нет звукового устройства: карточка всё равно показывается */ }
+  } catch { /* 没有音频设备：卡片仍会显示 */ }
 }
 
 function show(note) {
@@ -165,7 +165,7 @@ function show(note) {
   card.addEventListener("click", () => { bridge.open(note.id || ""); remove(slot); });
   inner.append(card);
   slot.append(inner);
-  stack.prepend(slot);                                // новейшая сверху, куда падает взгляд
+  stack.prepend(slot);                                // 最新的在顶部，即视线落点
   arm(slot, LIFE);
   if (note.sound !== false) ring(Boolean(note.ok));
   const live = [...stack.children].filter((s) => !s.classList.contains("gone"));

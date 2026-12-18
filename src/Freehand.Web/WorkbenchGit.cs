@@ -3,14 +3,14 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
-/// <summary>Действия Git рабочей панели: индексация, коммит, ветки, push, рабочие деревья (аналог Workbench.post git).</summary>
+/// <summary>工作面板的 Git 操作：暂存、提交、分支、push、工作树（类似 Workbench.post git）。</summary>
 public sealed partial class Workbench
 {
     private static readonly Regex RemoteNamePattern = new("^[A-Za-z0-9][A-Za-z0-9_.-]*$", RegexOptions.Compiled);
 
     private static readonly Regex GitUrlPattern = new(@"^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+:[A-Za-z0-9_./-]+$", RegexOptions.Compiled);
 
-    /// <summary>Выполняет действие Git из панели (аналог ветки action == "git" в Workbench.post).</summary>
+    /// <summary>从工作面板执行 Git 操作（类似 Workbench.post 中 action == "git" 的分支）。</summary>
     public JsonObject GitPost(string cwd, JsonObject data)
     {
         this.IdleFolder(cwd);

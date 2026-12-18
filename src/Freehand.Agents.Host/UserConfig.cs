@@ -7,10 +7,10 @@ using Freehand.Core;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Файл <c>~/.freehand/config.json</c> есть, но не читается (порт <c>session.SettingsError</c>).</summary>
+/// <summary>文件 <c>~/.freehand/config.json</c> 存在，但无法读取（端口 <c>session.SettingsError</c>）。</summary>
 public sealed class SettingsFileException(string message) : Exception(message);
 
-/// <summary>Чтение значений JSON-объекта настроек без исключений.</summary>
+/// <summary>无异常地读取设置 JSON 对象的值。</summary>
 internal static class ConfigNode
 {
     internal static string? ReadString(JsonNode? node, string key) =>
@@ -21,56 +21,56 @@ internal static class ConfigNode
 }
 
 /// <summary>
-/// Настройки интерфейса и цикла из <c>~/.freehand/config.json</c> (порт ключей <c>session.USER_SETTINGS</c> и
-/// <c>DEFAULT_CONFIG</c>). Не заданное значение — значение по умолчанию ядра.
+/// 来自 <c>~/.freehand/config.json</c> 的界面与循环设置（端口键 <c>session.USER_SETTINGS</c> 和
+/// <c>DEFAULT_CONFIG</c>）。未设置的值——采用内核默认值。
 /// </summary>
 public sealed record RuntimeSettings
 {
-    /// <summary>Тема терминала: <c>dark</c>, <c>light</c> или <c>auto</c>; <see langword="null"/> — как <c>auto</c>.</summary>
+    /// <summary>终端主题：<c>dark</c>、<c>light</c> 或 <c>auto</c>；<see langword="null"/>——等同 <c>auto</c>。</summary>
     public string? Theme { get; init; }
 
-    /// <summary>Политика окружения команд; <see langword="null"/> — наследовать всё.</summary>
+    /// <summary>命令环境策略；<see langword="null"/>——继承全部。</summary>
     public ShellEnvironmentPolicy? ShellEnvironmentPolicy { get; init; }
 
-    /// <summary>Сжатие контекста (<c>compaction</c>, старый ключ <c>auto_compact</c>).</summary>
+    /// <summary>上下文压缩（<c>compaction</c>，旧键 <c>auto_compact</c>）。</summary>
     public CompactionOptions Compaction { get; init; } = new();
 
-    /// <summary>Лимит ходов на запуск; <see langword="null"/> — значение ядра (1000, в интерактиве без предела).</summary>
+    /// <summary>每次运行的步数限制；<see langword="null"/>——内核默认值（1000，交互模式下无限制）。</summary>
     public int? MaxTurns { get; init; }
 
-    /// <summary>Предел стоимости сессии, долларов.</summary>
+    /// <summary>会话费用上限，美元。</summary>
     public decimal? MaxCostUsd { get; init; }
 
-    /// <summary>Инструкции о прогрессе; <see langword="null"/> — как в оригинале (в интерактиве включены).</summary>
+    /// <summary>进度指令；<see langword="null"/>——与原版相同（交互模式下启用）。</summary>
     public bool? ProgressUpdates { get; init; }
 
-    /// <summary>Повторы HTTP-запроса при 5xx.</summary>
+    /// <summary>HTTP 请求在 5xx 时的重试。</summary>
     public int? RequestMaxRetries { get; init; }
 
-    /// <summary>Повторы потока и 408/409/429.</summary>
+    /// <summary>流和 408/409/429 的重试。</summary>
     public int? StreamMaxRetries { get; init; }
 
-    /// <summary>Автоматически предсказывать следующее сообщение после успешного хода (<c>next_question</c>).</summary>
+    /// <summary>成功一步后自动预测下一条消息（<c>next_question</c>）。</summary>
     public bool NextQuestion { get; init; }
 
-    /// <summary>Вид полосы контекста: <c>line</c>, <c>wide</c> (по умолчанию) или <c>block</c>.</summary>
+    /// <summary>上下文条样式：<c>line</c>、<c>wide</c>（默认）或 <c>block</c>。</summary>
     public string ContextBar { get; init; } = "wide";
 
-    /// <summary>Уведомление в конце долгого хода: <c>bell</c>, <c>system</c> или <c>off</c>.</summary>
+    /// <summary>长时间步骤结束时的通知：<c>bell</c>、<c>system</c> 或 <c>off</c>。</summary>
     public string Notify { get; init; } = "bell";
 
-    /// <summary>Показ рассуждений: <c>titles</c>, <c>full</c> или <c>off</c>.</summary>
+    /// <summary>推理过程显示：<c>titles</c>、<c>full</c> 或 <c>off</c>。</summary>
     public string ShowThinking { get; init; } = "full";
 
-    /// <summary>Режим редактора: <c>emacs</c> или <c>vim</c>.</summary>
+    /// <summary>编辑器模式：<c>emacs</c> 或 <c>vim</c>。</summary>
     public string EditorMode { get; init; } = "emacs";
 
-    /// <summary>Мышь в терминале.</summary>
+    /// <summary>终端中的鼠标。</summary>
     public bool Mouse { get; init; } = true;
 
-    /// <summary>Разбирает настройки из объекта config.json; ошибки значений — <see cref="SettingsFileException"/>.</summary>
-    /// <param name="data">Содержимое config.json.</param>
-    /// <param name="path">Путь файла для текста ошибки.</param>
+    /// <summary>解析 config.json 对象中的设置；值错误时抛出 <see cref="SettingsFileException"/>。</summary>
+    /// <param name="data">config.json 的内容。</param>
+    /// <param name="path">用于错误文本的文件路径。</param>
     public static RuntimeSettings Parse(JsonObject data, string path = "config.json")
     {
         var theme = ConfigNode.ReadString(data, "theme");
@@ -229,7 +229,7 @@ public sealed record RuntimeSettings
     }
 }
 
-/// <summary>Чтение и запись личного <c>~/.freehand/config.json</c> (порт <c>session.read_settings/write_settings/save_setting</c>).</summary>
+/// <summary>读写个人 <c>~/.freehand/config.json</c>（端口 <c>session.read_settings/write_settings/save_setting</c>）。</summary>
 public static class UserConfig
 {
     private static readonly JsonSerializerOptions Readable = new()
@@ -240,12 +240,12 @@ public static class UserConfig
 
     private static readonly Lock Gate = new();
 
-    /// <summary>Путь файла настроек.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>设置文件路径。</summary>
+    /// <param name="home">Freehand 主目录。</param>
     public static string FilePath(string home) => Path.Combine(home, "config.json");
 
-    /// <summary>Читает настройки; файла нет — пустой объект, битый файл или не объект — <see cref="SettingsFileException"/>.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>读取设置；文件不存在——返回空对象，文件损坏或不是对象——抛出 <see cref="SettingsFileException"/>。</summary>
+    /// <param name="home">Freehand 主目录。</param>
     public static JsonObject Read(string home)
     {
         var path = FilePath(home);
@@ -279,13 +279,13 @@ public static class UserConfig
             throw new SettingsFileException($"{path} must hold a JSON object ({{...}}). Fix it, or move the file away to start from the defaults.");
         }
 
-        // Проверка compaction — как в оригинале: битое значение останавливает запуск, а не подменяется умолчанием.
+        // compaction 校验——与原版一致：损坏的值会阻止启动，而不是被默认值替换。
         _ = RuntimeSettings.Parse(data, path);
         return data;
     }
 
-    /// <summary>Настройки или пустой объект, если файл нельзя прочитать (для интерфейса, который не должен падать).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>返回设置，若文件无法读取则返回空对象（用于不应崩溃的界面）。</summary>
+    /// <param name="home">Freehand 主目录。</param>
     public static JsonObject Load(string home)
     {
         try
@@ -298,9 +298,9 @@ public static class UserConfig
         }
     }
 
-    /// <summary>Пишет настройки атомарно через временный файл (незавершённая запись оставляет старый файл).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="data">Новый объект настроек.</param>
+    /// <summary>通过临时文件原子地写入设置（未完成的写入会保留旧文件）。</summary>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="data">新的设置对象。</param>
     public static void Save(string home, JsonObject data)
     {
         var path = FilePath(home);
@@ -310,10 +310,10 @@ public static class UserConfig
         File.Move(temporary, path, overwrite: true);
     }
 
-    /// <summary>Меняет один ключ; битый файл не перезаписывается (<see cref="SettingsFileException"/>).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="key">Имя ключа верхнего уровня.</param>
-    /// <param name="value">Новое значение; <see langword="null"/> удаляет ключ.</param>
+    /// <summary>修改单个键；文件损坏时不覆盖（抛出 <see cref="SettingsFileException"/>）。</summary>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="key">顶层键名。</param>
+    /// <param name="value">新值；<see langword="null"/> 表示删除该键。</param>
     public static void Set(string home, string key, JsonNode? value)
     {
         lock (Gate)
@@ -332,7 +332,7 @@ public static class UserConfig
         }
     }
 
-    /// <summary>Настройки интерфейса и цикла; битый файл даёт умолчания (для уже идущей сессии).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>界面与循环设置；文件损坏时使用默认值（用于已进行的会话）。</summary>
+    /// <param name="home">Freehand 主目录。</param>
     public static RuntimeSettings ReadRuntime(string home) => RuntimeSettings.Parse(Load(home));
 }

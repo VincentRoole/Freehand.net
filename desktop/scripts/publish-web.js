@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Сборка самодостаточного freehand-web под текущую ОС и архитектуру в desktop/runtime/freehand-web.
-// Результат кладётся в extraResources упаковки (см. build.extraResources в package.json).
+// 在 desktop/runtime/freehand-web 下为当前操作系统和架构构建自包含的 freehand-web。
+// 结果放入打包的 extraResources 中（参见 package.json 中的 build.extraResources）。
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 

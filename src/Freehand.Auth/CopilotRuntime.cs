@@ -6,33 +6,33 @@ using System.Text;
 
 namespace Freehand.Auth;
 
-/// <summary>Ошибка Copilot: текст пригоден для человека, статус — для повторов и ответов Web (порт <c>copilot.CopilotError</c>).</summary>
+/// <summary>Copilot 错误：文本适合人类阅读，状态码用于重试和 Web 响应（移植自 <c>copilot.CopilotError</c>）。</summary>
 public sealed class CopilotException : Exception
 {
-    /// <summary>Создаёт ошибку Copilot.</summary>
-    /// <param name="message">Безопасный текст для человека.</param>
-    /// <param name="status">HTTP-подобный статус (400, 401, 403, 408).</param>
+    /// <summary>创建 Copilot 错误。</summary>
+    /// <param name="message">适合人类阅读的安全文本。</param>
+    /// <param name="status">类 HTTP 状态码（400、401、403、408）。</param>
     public CopilotException(string message, int status = 400) : base(message)
     {
         this.Status = status;
     }
 
-    /// <summary>Статус ошибки.</summary>
+    /// <summary>错误状态码。</summary>
     public int Status { get; }
 }
 
 /// <summary>
-/// Поиск и загрузка официального Copilot CLI (<c>@github/copilot</c>): <c>COPILOT_CLI_PATH</c>, кэш в стиле
-/// Python SDK (<c>copilot-sdk/cli/&lt;версия&gt;/prebuilds/&lt;платформа&gt;/copilot[.exe]</c>), <c>copilot</c> в
-/// <c>PATH</c>, затем загрузка официального релиза с проверкой SHA-256. Версия закреплена как в
-/// <c>microsoft-copilot-sdk==2.0.6</c> (<c>1.0.119</c>).
+/// 查找并加载官方 Copilot CLI（<c>@github/copilot</c>）：<c>COPILOT_CLI_PATH</c>、Python SDK 风格的
+/// 缓存（<c>copilot-sdk/cli/&lt;版本&gt;/prebuilds/&lt;平台&gt;/copilot[.exe]</c>）、<c>PATH</c> 中的
+/// <c>copilot</c>，随后下载官方发布版并校验 SHA-256。版本固定为与
+/// <c>microsoft-copilot-sdk==2.0.6</c> 相同（<c>1.0.119</c>）。
 /// </summary>
 public static class CopilotRuntime
 {
-    /// <summary>Закреплённая версия официального Copilot CLI.</summary>
+    /// <summary>官方 Copilot CLI 的固定版本。</summary>
     public const string CliVersion = "1.0.119";
 
-    /// <summary>Поддерживается ли текущая платформа для запуска официального Copilot CLI.</summary>
+    /// <summary>当前平台是否支持运行官方 Copilot CLI。</summary>
     public static bool IsPlatformSupported
     {
         get
@@ -49,7 +49,7 @@ public static class CopilotRuntime
         }
     }
 
-    /// <summary>Имя платформы в раскладке релизов Copilot (<c>win32-x64</c>, <c>linux-arm64</c>, …).</summary>
+    /// <summary>Copilot 发布版本布局中的平台名称（<c>win32-x64</c>、<c>linux-arm64</c> 等）。</summary>
     public static string PlatformKey()
     {
         var arch = RuntimeInformation.ProcessArchitecture;
@@ -87,7 +87,7 @@ public static class CopilotRuntime
         throw new CopilotException(Copilot.InstallMessage);
     }
 
-    /// <summary>Корень кэша runtime (как у Python SDK: <c>copilot-sdk</c> в кэше пользователя).</summary>
+    /// <summary>runtime 缓存的根目录（类似 Python SDK：<c>copilot-sdk</c> 位于用户缓存目录中）。</summary>
     public static string CacheRoot(Func<string, string?>? env = null)
     {
         env ??= Environment.GetEnvironmentVariable;
@@ -114,7 +114,7 @@ public static class CopilotRuntime
         return Path.Combine(root, "copilot-sdk");
     }
 
-    /// <summary>Путь закэшированного исполняемого файла CLI для платформы и версии.</summary>
+    /// <summary>对应平台和版本的已缓存 CLI 可执行文件路径。</summary>
     public static string CachedCliPath(Func<string, string?>? env = null, string? platform = null, string? version = null)
     {
         platform ??= PlatformKey();
@@ -122,7 +122,7 @@ public static class CopilotRuntime
         return Path.Combine(CacheRoot(env), "cli", version ?? CliVersion, "prebuilds", platform, binary);
     }
 
-    /// <summary>Находит или загружает официальный Copilot CLI и возвращает путь к исполняемому файлу.</summary>
+    /// <summary>查找或下载官方 Copilot CLI，并返回可执行文件路径。</summary>
     public static async Task<string> ResolveCliAsync(Func<string, string?>? env = null, CancellationToken cancellationToken = default)
     {
         env ??= Environment.GetEnvironmentVariable;
@@ -188,7 +188,7 @@ public static class CopilotRuntime
                 }
                 catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
                 {
-                    // некорректный элемент PATH — пропускаем
+                    // 无效的 PATH 条目——跳过
                 }
             }
         }
@@ -351,7 +351,7 @@ public static class CopilotRuntime
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        // временный файл останется — не повод для отказа
+                        // 临时文件会保留——这不应成为失败的理由
                     }
                 }
             }

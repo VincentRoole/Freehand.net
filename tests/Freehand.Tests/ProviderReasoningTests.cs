@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Усилие рассуждения и перенос рассуждений между ходами во всех трёх форматах API.</summary>
+/// <summary>推理强度以及所有三种 API 格式下跨回合的推理传递。</summary>
 public sealed class ProviderReasoningTests
 {
     [Theory]
@@ -405,7 +405,7 @@ public sealed class ProviderReasoningTests
         Assert.Equal("thought-1", sentAssistant.GetProperty("reasoning_content").GetString());
         Assert.Equal("bash", sentAssistant.GetProperty("tool_calls")[0].GetProperty("function").GetProperty("name").GetString());
 
-        // Вызов средства без сохранённых рассуждений получает пустое reasoning_content (fill_empty).
+        // 未保存推理时调用工具会得到空的 reasoning_content（fill_empty）。
         var call = new FunctionCallContent(
             "call_2", "bash", new Dictionary<string, object?> { ["command"] = "ls", ["description"] = "d" });
         var bareAssistant = new ChatMessage(ChatRole.Assistant, [call]);

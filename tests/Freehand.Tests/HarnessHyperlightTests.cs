@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Модульные тесты интеграции <c>Microsoft.Agents.AI.Harness</c> и <c>Microsoft.Agents.AI.Hyperlight</c>.</summary>
+/// <summary><c>Microsoft.Agents.AI.Harness</c> 与 <c>Microsoft.Agents.AI.Hyperlight</c> 集成的单元测试。</summary>
 public sealed class HarnessHyperlightTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-harness-tests-").FullName;
@@ -331,7 +331,7 @@ public sealed class HarnessHyperlightTests : IDisposable
         Assert.Throws<ArgumentException>(() => settings.Hyperlight.ToFreehandOptions());
     }
 
-    /// <summary>Подставной <see cref="IChatClient"/> с поддержкой как <see cref="GetResponseAsync"/>, так и <see cref="GetStreamingResponseAsync"/>.</summary>
+    /// <summary>替身 <see cref="IChatClient"/>，同时支持 <see cref="GetResponseAsync"/> 和 <see cref="GetStreamingResponseAsync"/>。</summary>
     private sealed class StreamingFakeChatClient : IChatClient
     {
         public Queue<Func<List<ChatMessage>, ChatResponse>> Script { get; } = new();

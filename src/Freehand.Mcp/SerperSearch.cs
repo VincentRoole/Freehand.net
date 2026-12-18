@@ -8,19 +8,19 @@ using ModelContextProtocol.Server;
 namespace Freehand.Mcp;
 
 /// <summary>
-/// Встроенный MCP-инструмент веб-поиска Google через Serper API (<c>https://google.serper.dev/search</c>).
-/// Подходит как для прямого подключения в <see cref="AIFunction"/>, так и для публикации через MCP-сервер (<c>[McpServerToolType]</c>).
+/// 通过 Serper API（<c>https://google.serper.dev/search</c>）内置的 Google 网页搜索 MCP 工具。
+/// 既适合作为 <see cref="AIFunction"/> 直接接入，也适合通过 MCP 服务器发布（<c>[McpServerToolType]</c>）。
 /// </summary>
 [McpServerToolType]
 public sealed class SerperSearch : IDisposable
 {
-    /// <summary>Имя MCP-провайдера в разделе настроек <c>Freehand:McpProviders</c>.</summary>
+    /// <summary>设置节 <c>Freehand:McpProviders</c> 中 MCP 提供商的名称。</summary>
     public const string ProviderName = "serper";
 
-    /// <summary>Имя инструмента, видимое модели.</summary>
+    /// <summary>对模型可见的工具名称。</summary>
     public const string ToolName = "serper_search";
 
-    /// <summary>Адрес конечной точки Serper Search API по умолчанию.</summary>
+    /// <summary>Serper Search API 的默认终结点地址。</summary>
     public const string DefaultEndpoint = "https://google.serper.dev/search";
 
     private readonly HttpClient httpClient;
@@ -28,7 +28,7 @@ public sealed class SerperSearch : IDisposable
     private readonly string apiKey;
     private readonly Uri endpoint;
 
-    /// <summary>Создаёт провайдер поиска Serper с заданным ключом API и опциональным endpoint.</summary>
+    /// <summary>使用给定的 API 密钥和可选的 endpoint 创建 Serper 搜索提供程序。</summary>
     public SerperSearch(string apiKey, string? endpoint = null, HttpClient? httpClient = null)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -56,7 +56,7 @@ public sealed class SerperSearch : IDisposable
         }
     }
 
-    /// <summary>Выполняет веб-поиск через Serper Google Search API и возвращает JSON-ответ.</summary>
+    /// <summary>通过 Serper Google Search API 执行网页搜索并返回 JSON 响应。</summary>
     [McpServerTool(Name = ToolName)]
     [Description("Search Google via Serper API to get up-to-date web results, organic links, snippets, knowledge graph, and answer boxes.")]
     public async Task<string> SearchAsync(
@@ -80,7 +80,7 @@ public sealed class SerperSearch : IDisposable
             payload["num"] = Math.Clamp(num, 1, 100);
         }
 
-        // Локальные модели иногда передают строку "null"/"none" или локаль "en-US" вместо двухбуквенного кода ISO.
+        // 本地模型有时会传递字符串 "null"/"none" 或区域设置 "en-US" 而非两位字母的 ISO 代码.
         var cleanGl = NormalizeIsoCode(gl);
         if (cleanGl is not null)
         {
@@ -126,7 +126,7 @@ public sealed class SerperSearch : IDisposable
             return null;
         }
 
-        // Если модель передала локаль вроде "en-US" или "ru_RU", берём первую двухбуквенную часть.
+        // 如果模型传递了类似 "en-US" 或 "ru_RU" 的区域设置，则取前两位字母的部分.
         var sep = trimmed.IndexOfAny(['-', '_']);
         if (sep == 2)
         {
@@ -138,7 +138,7 @@ public sealed class SerperSearch : IDisposable
             : null;
     }
 
-    /// <summary>Экспортирует <see cref="SearchAsync"/> как <see cref="AIFunction"/> для регистрации в агенте и <c>McpManager</c>.</summary>
+    /// <summary>将 <see cref="SearchAsync"/> 导出为 <see cref="AIFunction"/>，以便注册到代理和 <c>McpManager</c>。</summary>
     public AIFunction CreateTool() => AIFunctionFactory.Create(
         this.SearchAsync,
         name: ToolName,

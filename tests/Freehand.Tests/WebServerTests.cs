@@ -1,4 +1,4 @@
-// Сквозные проверки сами ограничивают ожидание по времени; токены отмены xUnit здесь не нужны.
+// 端到端检查自身会限制等待时间；此处不需要 xUnit 的取消令牌。
 #pragma warning disable xUnit1051
 using System.Diagnostics;
 using System.Net;
@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Сквозные проверки веб-сервера Freehand на временных каталогах и 127.0.0.1 со свободным портом.</summary>
+/// <summary>在临时目录和空闲端口的 127.0.0.1 上对 Freehand Web 服务器进行端到端检查。</summary>
 public sealed class WebServerTests
 {
     [Fact]
@@ -353,7 +353,7 @@ public sealed class WebServerTests
         Assert.Equal("started", sent.Value["result"]?.GetValue<string>());
         await WaitForAsync(async () => (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]?["busy"]?.GetValue<bool>() == false);
 
-        // Картинка ушла в модель вместе с текстом (многочастное сообщение ядра), а не только в историю.
+        // 图片随文本一起送入模型（内核的多部分消息），而不仅仅是放入历史记录。
         var modelUser = fake.Requests[0].Messages.Last(m => m.Role == ChatRole.User);
         var attachedImage = Assert.Single(modelUser.Contents.OfType<DataContent>());
         Assert.Equal(png, attachedImage.Data.ToArray());
@@ -507,7 +507,7 @@ public sealed class WebServerTests
         Assert.Equal("queued", third.Value["result"]?.GetValue<string>());
         var thirdId = (await host.GetJsonAsync($"/api/sessions/{id}"))["state"]!["queued_messages"]!.AsArray()[^1]!["id"]!.GetValue<string>();
 
-        // Второе сообщение модель ещё не прочитала — его можно забрать, третье остаётся в inbox ядра.
+        // 模型尚未读取第二条消息 —— 可以取回，第三条仍留在内核的 inbox 中。
         var unqueued = await host.PostJsonAsync($"/api/sessions/{id}/unqueue", new JsonObject { ["text"] = "второе", ["queue_id"] = secondId });
         Assert.Equal(HttpStatusCode.OK, unqueued.StatusCode);
         var left = unqueued.Value["state"]!["queued_messages"]!.AsArray();
@@ -746,7 +746,7 @@ public sealed class WebServerTests
             Directory.CreateDirectory(project);
             if (chat is not null)
             {
-                // Подставной модели нужен формальный сохранённый ключ: проверка «чем подписать» читает auth.json.
+                // 伪造的模型需要形式上已保存的键：「用什么签名」的检查会读取 auth.json。
                 File.WriteAllText(Path.Combine(home, "auth.json"), "{\"api_keys\":{\"OPENAI_API_KEY\":\"test-key\"}}");
             }
 

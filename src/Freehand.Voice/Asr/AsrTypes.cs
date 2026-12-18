@@ -1,9 +1,9 @@
 namespace Freehand.Voice.Asr;
 
-/// <summary>Результат распознавания речи.</summary>
+/// <summary>语音识别结果。</summary>
 public sealed record AsrResult(string Text, TimeSpan AudioDuration, TimeSpan RecognitionTime);
 
-/// <summary>Состояние сервиса распознавания речи.</summary>
+/// <summary>语音识别服务的状态。</summary>
 public enum AsrState
 {
     Idle,
@@ -11,7 +11,7 @@ public enum AsrState
     Decoding,
 }
 
-/// <summary>Движок распознавания речи по 16 кГц mono PCM.</summary>
+/// <summary>基于 16 kHz mono PCM 的语音识别引擎。</summary>
 public interface IAsrEngine : IDisposable
 {
     AsrResult Transcribe(ReadOnlySpan<float> pcm16kMono, TimeSpan audioDuration);

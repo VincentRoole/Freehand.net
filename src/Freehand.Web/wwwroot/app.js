@@ -1,5 +1,5 @@
-// The page of `freehand web` and of the desktop app. No dependencies: it talks to server.py with fetch and one
-// EventSource per open session, and draws what control.py reports. md.js turns text into markup.
+// `freehand web` 网页版和桌面应用的页面。无依赖：它通过 fetch 以及每个打开会话一个
+// EventSource 与 server.py 通信，并绘制 control.py 报告的内容。md.js 将文本转换为标记。
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -60,8 +60,8 @@ const icon = (name) => {
   svg.append(path);
   return svg;
 };
-// Activity's trace, and the logo's colours it takes while something works: drawn twice over its width, mirrored,
-// and slid along by that much so the loop has no seam
+// 活动指示的轨迹，以及工作中 logo 所呈现的颜色：在其宽度上绘制两次，镜像，
+// 并按该幅度滑动以使循环无缝
 const activityGlyph = () => {
   const ns = "http://www.w3.org/2000/svg", svg = icon("activity");
   const node = (name, attrs) => {
@@ -93,19 +93,19 @@ const view = {
   busyIds: null, changes: null, retry: null, retryTimer: null, callNodes: new Set(), assetTicket: "",
   assetTimer: null,
 };
-// What only this browser needs to remember (which projects are folded): gone in a private window, and that is fine.
+// 仅此浏览器需要记住的内容（哪些项目被折叠了）：在隐私窗口中会消失，这没有问题。
 const recall = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 };
-const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* not kept */ } };
+const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 不保存 */ } };
 view.folded = new Set(recall("folded", []));
 view.sectionsFolded = new Set(recall("sectionsFolded", []));   // Pinned, Conversations or Projects, folded
 view.unfolded = new Set();                            // projects showing every session, not only the latest few
-view.next = recall("next", null);                     // the model and effort picked before there is a session
+view.next = recall("next", null);                     // 在会话建立之前选择的模型和工作量
 
-// One fetch's answer, as api() and the group fetches both read one: a 401/403 is the page outliving its server
-// (STALE), anything else not-ok raises the server's message. The group fetches share this so they cannot show
-// "The request failed." where api() would say the page is stale. Not named "answer": tests assign that global.
+// 单次 fetch 的响应，api() 和组 fetch 都只读取一个：401/403 表示页面比服务器存活更久
+// （STALE），其他非正常状态则抛出服务器的消息。组 fetch 共享此逻辑，以免它们显示
+// "请求失败。"（而 api() 只会说页面已过期）。之所以不命名为 "answer"：测试会赋值给那个全局变量。
 const readResponse = async (response) => {
   const data = await response.json().catch(() => ({ error: `The server answered ${response.status}.` }));
   if (response.status === 401 || response.status === 403) throw Object.assign(new Error(STALE), { code: "stale" });
@@ -122,7 +122,7 @@ async function api(path, body) {
   let response;
   try {
     response = await fetch(path, options);
-  } catch {                                           // the browser's "Failed to fetch" says nothing to act on
+  } catch {                                           // 浏览器的 "Failed to fetch" 没有任何可操作的信息
     throw Object.assign(new Error(GONE), { code: "gone" });
   }
   return readResponse(response);
@@ -143,8 +143,8 @@ const scheduleAssetTicket = (id, expiresIn) => {
   view.assetTimer = setTimeout(() => { if (view.session === id) void refreshAssetTicket(id); },
                                Math.max(250, Number(expiresIn) * 500));
 };
-// The ticket the page holds is given more time, not replaced: the URLs already built with it (an image not loaded
-// yet, the event stream when it reconnects) carry it, and a new one would leave them refused once the old ran out.
+// 页面持有的票据是被延长时限，而不是被替换：已经用它构建好的 URL（一张尚未加载的图片、
+// 事件流在重连时）仍携带它，若换成新票据，旧票据用完后它们会被拒绝。
 const refreshAssetTicket = async (id) => {
   const held = view.assetTicket, load = sessionLoad;
   const current = () => view.session === id && load === sessionLoad;
@@ -1055,7 +1055,7 @@ function drawRetry() {
 }
 
 function rollbackCall() {
-  // Nodes may already be closed and moved into a folded turn; retain their identities until the call succeeds.
+  // 节点可能已被关闭并移入折叠的回合中；在调用成功前保留它们的身份。
   for (const node of view.callNodes || []) { clearTimeout(node._renderTimer); node.remove(); }
   view.callNodes = new Set();
   if (view.text) view.text.node.remove();
@@ -1079,9 +1079,9 @@ function transportNotice(ev) {
 
 
 
-// A turn that ends settles instead of jumping: what the model said on the way folds into the turn's line, and what
-// stays in sight (the answer, a note under it) glides up to where it now is. Positions are taken before the change
-// and after it, and each is moved from the old to the new (the FLIP way).
+// 一个结束的回合是沉降而非跳变：模型过程中说的话折叠进回合的那一行，而
+// 留在视野中的内容（回答及其下方的注释）平滑滑到它现在所在的位置。位置在变化前
+// 和变化后各记录一次，每个元素从旧位置移动到新位置（FLIP 方式）。
 function settle(change) {
   if (view.replaying || document.hidden || calm()) {
     change();
@@ -1091,26 +1091,26 @@ function settle(change) {
   const before = new Map(kept.map((n) => [n, n.getBoundingClientRect().top]));
   change();
   for (const [node, top] of before) {
-    if (node.parentNode !== log) continue;            // folded away into the turn's line
+    if (node.parentNode !== log) continue;            // 被折叠进回合的那一行中
     const dy = top - node.getBoundingClientRect().top;
     if (Math.abs(dy) < 1) continue;
-    // the turn's line goes from the foot of the turn to its head: it fades in there, instead of sliding up past the
-    // answer; what stays in sight moves to its place
+    // 回合的那一行从回合的尾部移动到头部：它在那里淡入，而不是向上滑过
+    // 回答；留在视野中的内容移到它该在的位置
     if (node.matches(".turn")) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
     else node.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }],
                       { duration: 340, easing: "cubic-bezier(.2, .8, .2, 1)" });
   }
 }
 
-// *end*: when the turn's last event happened.
+// *end*：回合最后一个事件发生的时间。
 function foldTurn(end = view.clock) {
   const stick = nearBottom();
   const anchor = view.replaying ? null : log.lastElementChild;
   const top = anchor ? anchor.getBoundingClientRect().top : 0;
   const finished = end;
   let nodes = [];
-  let last = null;                                    // the nodes after the turn's last message from the person
-  let start = null;                                   // the message that started the turn
+  let last = null;                                    // 回合中该用户最后一条消息之后的节点
+  let start = null;                                   // 开启该回合的那条消息
   for (let n = log.lastElementChild; n && !n.matches(".turn:not(.live)"); n = n.previousElementSibling) {
     if (n === view.working) continue;
     if (!n.matches(".you")) { nodes.unshift(n); continue; }
@@ -1120,18 +1120,18 @@ function foldTurn(end = view.clock) {
     end = Number(n.dataset.at);
     nodes = [];
   }
-  // the turn's answer is what it said last, if nothing came after it (not folded away with the work)
+  // 回合的回答是它最后说的话，前提是其后没有别的内容（未随工作一起被折叠掉）
   const answer = start && last && [...last].reverse().find((x) => x.parentNode === log && x.matches(".say:not(.think)"));
   if (answer && !answer.querySelector(".foot")) {
     answerFoot(answer, Number(start.dataset.n), finished);
-    // what the turn changed is part of its answer: above the answer's copy and time, not under them
+    // 回合所改变的内容是其回答的一部分：位于回答的文本和时间之上，而不是之下
     const changed = answer.nextElementSibling;
     if (changed?.matches(".note") && changed.querySelector(":scope > .chip.files")) {
       changed.classList.add("changed");
       answer.querySelector(":scope > .foot").before(changed);
     }
   }
-  if (stick) toBottom();                              // else what the person is reading stays where it is
+  if (stick) toBottom();                              // 否则用户正在阅读的内容会保持在原地不动
   else if (anchor) log.scrollTop += anchor.getBoundingClientRect().top - top;
 }
 
@@ -1177,8 +1177,8 @@ function filesChip(ev) {
   return chip;
 }
 
-// Recognize the standalone references already stored in conversations, so old messages and other windows
-// render identically without changing the model transcript. Prose, commands and code blocks stay verbatim.
+// 识别已存储在会话中的独立引用，这样旧消息和其他窗口
+// 无需改动模型转录即可呈现一致。散文、命令和代码块保持原样。
 function messageFile(token) {
   let path = token;
   if (token.startsWith('"')) {
@@ -1335,9 +1335,9 @@ function fileClick(event) {
   else previewFile(sid, path);
 }
 
-// Every image entry point shares the same fitted, zoomable viewer; documents keep their side-panel tabs.
+// 所有图片入口共用同一个自适应、可缩放的查看器；文档则保留其侧边栏标签页。
 const isImagePath = (path) => /\.(png|jpe?g|gif|webp)$/i.test(path);
-// Pictures shown together are stepped through together: one message's attachments, the composer's, one reply's.
+// 一起展示的图片一起翻页浏览：一条消息的附件、撰写框的附件、一条回复的附件。
 const PICTURES = ".pics > img, .image-preview > img, img.md-img[src]";
 function viewPicture(event) {
   const source = event.target.closest(".image-preview")?.querySelector("img")
@@ -1351,7 +1351,7 @@ function viewPicture(event) {
 
 async function copyPicture(img) {
   try {
-    // Use the decoded image, not its scaled or cropped viewport. ClipboardItem accepts PNG across browsers.
+    // 使用解码后的图像，而不是其缩放或裁剪后的视口。ClipboardItem 在各浏览器中都接受 PNG。
     const canvas = el("canvas");
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
@@ -1528,7 +1528,7 @@ function showPictures(pictures, at) {
           else if (info.can_open) rows.push(["Open with default app", () => fileAction(sid, path, "open")]);
           rows.push([info.reveal_label, () => fileAction(sid, path, "reveal")],
                     ["Copy path", () => copy(info.path, "file path copied")]);
-        } catch { /* The displayed pixels are still copyable if the file is gone. */ }
+        } catch { /* 即使文件已不存在，显示的像素仍可复制。 */ }
       }
       if (alive && img === picture) {
         picture.tabIndex = -1;
@@ -1544,7 +1544,7 @@ function showPictures(pictures, at) {
       count.textContent = `${at + 1} / ${pictures.length}`;
       earlier.disabled = at === 0;
       later.disabled = at === pictures.length - 1;
-      // A disabled button swallows the keys pressed on it, so focus moves to the one that still steps.
+      // 被禁用的按钮会吞掉在其上按下的按键，所以焦点会移到仍能步进的按钮上。
       if (held === earlier && earlier.disabled) later.focus();
       if (held === later && later.disabled) earlier.focus();
       loaded = false; fitted = true; scale = 1; x = y = 0; swipe = null;
@@ -1554,7 +1554,7 @@ function showPictures(pictures, at) {
       const picture = img = el("img");
       picture.alt = title;
       picture.draggable = false;
-      // A picture stepped past must not answer for the one now shown.
+      // 已步过的一张图片不得替当前显示的那张作答。
       picture.addEventListener("load", () => {
         if (!alive || img !== picture) return;
         loaded = true; paint();
@@ -1582,8 +1582,8 @@ function showPictures(pictures, at) {
         return;
       }
       const sideways = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-      // Left and right pan a picture larger than the window; one that fits has nowhere to go but its neighbours,
-      // and those stay reachable past a picture that is still loading or failed to.
+      // 左右键可平移比窗口大的图片；能完整显示的图片无处可去，只能走向相邻图片，
+      // 并且即使在一张仍在加载或加载失败的图片之后，相邻图片依然可达。
       if (sideways && pictures.length > 1 && !stage.classList.contains("pannable")) show(at + sideways);
       else if (!loaded) return;
       else if (["+", "="].includes(event.key)) zoom(scale * 1.25);
@@ -1650,7 +1650,7 @@ function clockTime(ms) {
     : d.toLocaleString([], { month: "short", day: "numeric", ...options });
 }
 
-// Under a turn's answer: copy it, branch the conversation from here into a new chat, and when the turn ended.
+// 在一轮回答下方：复制它，从这里将对话分支到一个新聊天，以及该轮何时结束。
 function answerFoot(node, n, ended) {
   node.classList.add("final");
   const foot = el("div", "foot");
@@ -1684,7 +1684,7 @@ function contextLine(what, note, cls = "") {
   return line;
 }
 
-// Whether the model works on this session: here, or in another Freehand process (the terminal, another window).
+// 模型是否正在此会话上工作：在此处，或在另一个 Freehand 进程中（终端、另一个窗口）。
 const atWork = (state) => Boolean(state && (state.busy || state.elsewhere));
 
 const FOLDS_LIVE = new Set(["model_call", "tool_start", "tool_end", "context_edit"]);
@@ -1694,7 +1694,7 @@ const CALL_THROUGH = new Set(["reasoning", "text", "tool_start", "assistant", "c
 
 function show(ev) {
   if (ev.type === "user") {
-    // History and a live echo can name the same message; identical text in another turn is still a new one.
+    // 历史记录和实时回显可能指向同一条消息；另一轮中完全相同的文本仍是新的一条。
     const key = !ev.queued && Number.isSafeInteger(ev.n) ? `turn:${ev.n}`
       : Number.isSafeInteger(ev.seq) ? `event:${ev.seq}` : null;
     if (key !== null) {
@@ -1716,14 +1716,14 @@ function show(ev) {
 
 function showEvent(ev) {
   if (view.editing && !["tool_output", "tool_end", "context_edit"].includes(ev.type)) {
-    view.editing.remove();                            // the command did not edit the context after all
+    view.editing.remove();                            // 该命令终究没有编辑上下文
     view.editing = null;
   }
-  const before = view.clock;                        // when the turn before a message from the person ended
-  // when this happened: now, or, for a session read back from its journal, when the journal says
+  const before = view.clock;                        // 当来自此人的消息之前的某轮结束时
+  // 这发生的时间：现在，或者，对于从日志回读的会话，则是日志所说的时间
   if (ev.at) view.clock = ev.at * 1000; else if (!view.replaying) view.clock = Date.now();
   switch (ev.type) {
-    case "deleted":                                   // in another tab or window
+    case "deleted":                                   // 在另一个标签页或窗口中
       if (view.deleting === view.session) break;
       toast("this session was deleted (moved to Freehand's trash folder)");
       clearSession();
@@ -1739,7 +1739,7 @@ function showEvent(ev) {
       if (ev.state?.retry && atWork(ev.state)) retryState(ev.state.retry);
       if (ev.state?.transport_notice && atWork(ev.state)) transportNotice(ev.state.transport_notice);
       if (ev.type === "idle") { loadOverview().catch(() => {}); refreshChanged(); }
-      if (ev.problem) notice(ev.problem);           // a model chosen mid-turn that could not be set
+      if (ev.problem) notice(ev.problem);           // 在轮次中途选择却未能设置的模型
       break;
     case "user":
       log.querySelector(".welcome")?.remove();
@@ -1751,19 +1751,19 @@ function showEvent(ev) {
         foldTurn(before);
         view.workDescription = "";
       }
-      if (!ev.queued && !view.replaying && view.state && !view.state.busy) {   // sent from another tab
+      if (!ev.queued && !view.replaying && view.state && !view.state.busy) {   // 从另一个标签页发送
         view.turnStart = Date.now();
         setState({ ...view.state, busy: true, stopping: false });
       }
-      if (!ev.queued) {                               // the one "Try again" sends, and only the newest failure has it
+      if (!ev.queued) {                               // 即点击"重试"所发送的那条，且只有最新的失败才有它
         view.asked = { n: ev.n, text: ev.text };
         log.querySelectorAll(".again").forEach((b) => b.remove());
-        if (!view.replaying) setChanges(null);        // a new message: nothing has changed since it yet
+        if (!view.replaying) setChanges(null);        // 一条新消息：到目前为止还没有任何变化
       }
       view.sent.push(ev.text);
       const mine = add(userNode(ev));
       mine.dataset.at = view.clock;
-      if (!view.replaying) {                          // just sent: it settles into place; history is simply there
+      if (!view.replaying) {                          // 刚刚发送：它正在落定就位；历史记录则只是静静存在
         mine.classList.add("fresh");
         setTimeout(() => mine.classList.remove("fresh"), 400);
       }
@@ -1798,7 +1798,7 @@ function showEvent(ev) {
       endGroup();
       add(el("div", "note", "Shared with the model: " + (ev.text.split("\n")[1] || ev.text.split("\n")[0])));
       break;
-    case "title":                                     // named after its first exchange
+    case "title":                                     // 以其第一次交流命名
       if (document.activeElement !== $("title")) setState({ ...view.state, title: ev.title });
       loadOverview().catch(() => {});
       break;
@@ -1817,7 +1817,7 @@ function showEvent(ev) {
       tool.box.open = true;
       tool.box.append(el("div", "shared", ev.shared ? "The model sees this with your next message"
         : "Not shared with the model"));
-      view.group.classList.add("mine");               // the person's own command: no summary line over it
+      view.group.classList.add("mine");               // 此人自己的命令：其上方没有摘要行
       endGroup();
       toBottom();
       break;
@@ -1826,7 +1826,7 @@ function showEvent(ev) {
       view.callNodes = new Set();
       view.retry = null;
       drawRetry();
-      // the message is on disk by now (the request is being made), so the sidebar can list and order it
+      // 此时消息已写入磁盘（请求正在发出），因此侧边栏可以列出并排序它
       if (view.relist) { view.relist = false; loadOverview().catch(() => {}); }
       closeBlocks();
       working("thinking");
@@ -1837,7 +1837,7 @@ function showEvent(ev) {
         const node = add(el("div", "say"));
         view.text = paced(node, (raw) => renderMarkdown(node, raw), () => fillSay(node, node.dataset.raw));
         view.callNodes?.add(node);
-        if (!view.replaying) freshly(node);           // it comes in softly, then grows as it is written
+        if (!view.replaying) freshly(node);           // 它轻柔地出现，随书写而增长
       }
       feed(view.text, ev.delta);
       working("writing");
@@ -1849,11 +1849,11 @@ function showEvent(ev) {
       break;
     case "reasoning":
     case "thought":
-      // Work is described by tool titles; keep reasoning in session data, not in the conversation UI.
+      // 工作由工具标题描述；将推理保留在会话数据中，而不放在对话界面里。
       break;
     case "block_end":
-      // Providers can split one reply across text items, even inside a Markdown fence.
-      // Finish the pacing, but let the next text item resume the same Markdown source and node.
+      // 提供方可能把一条回复拆分到多个文本项里，甚至拆在 Markdown 代码围栏内部。
+      // 结束本段的节奏控制，但让下一个文本项从同一个 Markdown 源和节点继续。
       if (view.text) {
         view.text.node.dataset.raw = view.text.raw;
         closePaced(view.text);
@@ -1863,12 +1863,12 @@ function showEvent(ev) {
       view.callNodes = new Set();
       closeBlocks();
       view.tool = addTool(ev.name, ev.args);
-      // Fast commands finish before the next status tick; keep their purpose through the following model call.
+      // 快速命令在下一个状态刷新前就完成了；在下一次模型调用中保留它们的目的。
       view.workDescription = toolDescription(ev.args) || view.workDescription;
       working(toolDescription(ev.args) || "working");
-      // The model edits its context with a command like any other, and the edit is only known once the command
-      // has ended. A command that names the transcript is the best sign of one under way; if it was only a look,
-      // the line goes away again.
+      // 模型像其他任何命令一样用命令编辑它的上下文，而这次编辑只有等命令结束
+      // 之后才能知晓。一个点名了记录内容的命令是正在进行编辑的最佳迹象；如果它只是看了看，
+      // 那这行提示就会再次消失。
       if (/transcript\.json/.test(view.tool.command)) {
         endGroup();
         view.editing = add(contextLine("The model is editing its context", "", "live"));
@@ -1887,7 +1887,7 @@ function showEvent(ev) {
       if (view.tool) endTool(view.tool, ev);
       view.tool = null;
       working("thinking");
-      if (!view.replaying) refreshChangedSoon();      // workspace overview follows files changed by commands
+      if (!view.replaying) refreshChangedSoon();      // 工作区概览会跟随被命令修改过的文件
       break;
     case "tool":
       closeBlocks();
@@ -1912,7 +1912,7 @@ function showEvent(ev) {
       } else {
         const line = ev.you ? contextLine("You edited the context", ev.note)
           : contextLine("The model edited its context", ev.note, "own");
-        if (view.editing) {                           // in its place, and in its place in the order of things
+        if (view.editing) {                           // 呆在原处，呆在事物次序中的原处
           line.dataset.seq = view.editing.dataset.seq;
           view.editing.replaceWith(line);
         } else add(line);
@@ -1933,13 +1933,13 @@ function showEvent(ev) {
       add(el("div", "note")).append(filesChip(ev));
       if (!view.replaying) refreshChanged();
       break;
-    case "external": {                                // another Freehand process works on this session
+    case "external": {                                // 另一个 Freehand 进程正在处理此会话
       if (view.replaying) break;
       const top = log.scrollTop, stick = nearBottom();
       drawHistory(ev.history, atWork(ev.state));
       setState(ev.state);
-      if (!stick) { view.stuck = false; log.scrollTop = top; syncLatest(); }   // where the person was reading
-      // "send it once that turn is done": it is done, and the note would stay to say otherwise
+      if (!stick) { view.stuck = false; log.scrollTop = top; syncLatest(); }   // 用户正在阅读的位置
+      // "等该轮结束后再发送"：它已经结束了，而这条备注若还在就意味着并非如此
       if (!ev.state.elsewhere && $("notice").textContent.includes("another Freehand window or terminal")) notice("");
       refreshChanged();
       loadOverview().catch(() => {});
@@ -1949,7 +1949,7 @@ function showEvent(ev) {
       }
       break;
     }
-    case "flags":                                     // pinned or archived in another tab
+    case "flags":                                     // 在另一个标签页中被固定或归档
       setState(ev.state);
       break;
     case "interrupt":
@@ -1977,8 +1977,8 @@ function showEvent(ev) {
       if (["error", "stopped_usage_limit", "stopped_refusal", "context_full"].includes(ev.status)) rollbackCall();
       view.callNodes = new Set();
       const cut = ev.status === "interrupted" && view.text && !view.replaying ? view.text.node : null;
-      closeBlocks(Boolean(cut));                      // stopped: what it had is there at once, not still flowing
-      if (cut) {                                      // what it had written stays in the conversation, for it too
+      closeBlocks(Boolean(cut));                      // 已停止：它已有的内容立即呈现，而不再继续流入
+      if (cut) {                                      // 它已写下的内容仍留在对话中，它也是如此
         cut.classList.add("cut");
         cut.after(el("div", "note", ev.kept ? "Stopped mid-reply: the model has what it wrote so far."
           : "Stopped mid-reply: the model does not keep this part, and it is gone on a reload."));
@@ -1999,7 +1999,7 @@ function showEvent(ev) {
       const text = good ? "" : ev.summary || ENDINGS[ev.status] || "The turn failed.";
       if (text) {
         const receipt = add(withLinks(el("div", "receipt " + (ev.status === "interrupted" ? "" : "err")), text));
-        if (ev.status === "error" && view.asked) {      // as ChatGPT has it: the same message once more
+        if (ev.status === "error" && view.asked) {      // 如 ChatGPT 所做的那样：把同一条消息再来一遍
           const again = el("button", "link again", "Try again");
           again.type = "button";
           again.title = "Rewind the conversation to before your last message and send it again";
@@ -2028,19 +2028,19 @@ function showEvent(ev) {
   }
 }
 
-// A turn ended in session *id*: while the person is elsewhere the Dock (or taskbar) says so, and with notifications
-// on, the system does; a click on it brings the window up on that session.
+// 会话 *id* 中的一个回合结束了：当用户在别处时，Dock（或任务栏）会作出指示，并且若通知
+// 已开启，系统也会如此；点击它会将该会话的窗口带到前台。
 function ended(id, title, body) {
   const away = document.hidden || !document.hasFocus();
   if (away && desktop && desktop.attention) desktop.attention();
   if (view.notify !== "system") return;
-  if (!away) {                                        // in sight: only one the person is not looking at is said
+  if (!away) {                                        // 在视线内：只报告用户没有注视的那一个
     if (id !== view.session) {
       toast(`“${title || "a session"}” is done`, ["Open", () => guard(openSession)(id)], "done");
     }
     return;
   }
-  if (desktop && desktop.notify) {                    // the app's own card (desktop/notice.js), in the page's look
+  if (desktop && desktop.notify) {                    // 应用自己的卡片（desktop/notice.js），采用页面自身的外观
     desktop.notify(title || "Freehand", body, id, { ok: body === "The model is done.",
       dark: getComputedStyle(document.documentElement).colorScheme === "dark", lang: document.documentElement.lang });
     return;
@@ -2054,10 +2054,10 @@ function ended(id, title, body) {
       note.close();
       if (id && id !== view.session) guard(openSession)(id);
     };
-  } catch { /* a browser that only shows them from a service worker */ }
+  } catch { /* 一个只通过 service worker 才能看到它们的浏览器 */ }
 }
 
-// An error often names the page that fixes it (credits, keys, status): its links can be followed.
+// 错误通常会指出修复它的页面（积分、密钥、状态）：可以点击其中的链接。
 function withLinks(node, text) {
   for (const [i, part] of text.split(/(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)])/).entries()) {
     if (i % 2 === 0) { if (part) node.append(part); continue; }
@@ -2134,12 +2134,12 @@ function renderMarkdown(node, text) {
     images.set(key, matches);
   }
   content.querySelectorAll("img.md-img").forEach((img) => {
-    // Each occurrence owns a node, including failed loads so each token cannot start another failing request.
+    // 每个出现处拥有一个节点，包括加载失败的情况，这样每个令牌不会再次发起另一个注定失败的请求。
     const previous = images.get(imageKey(img))?.shift();
     if (previous) img.replaceWith(previous);
   });
   const foot = node.querySelector(":scope > .foot"), copyButton = node.querySelector(":scope > .copy-all");
-  const changed = node.querySelector(":scope > .note.changed");   // folded in by foldTurn while it still flowed
+  const changed = node.querySelector(":scope > .note.changed");   // 在它还在流动时由 foldTurn 折入
   node.replaceChildren(content);
   old.forEach((block, i) => { block.querySelector("pre").scrollLeft = scrolls[i]; });
   if (copyButton) node.prepend(copyButton);
@@ -2149,7 +2149,7 @@ function renderMarkdown(node, text) {
   bindReplyImages(node);
 }
 
-// Keep a character at the same screen height when wrapping changes, not merely the old scrollTop in pixels.
+// 在换行变化时让字符保持在同一屏幕高度，而不仅仅是保留旧的 scrollTop 像素值。
 function readingPosition() {
   if (nearBottom()) return { bottom: true };
   const bounds = log.getBoundingClientRect();
@@ -2826,14 +2826,14 @@ function paintService() {
     mark.style.setProperty("--left", String(n));
     return mark;
   };
-  // the button is rebuilt only when what it shows changed: one rebuilt under the pointer loses the click in progress
+  // 只有当按钮显示的内容发生变化时才会重建按钮：指针下方被重建的按钮会丢失正在进行的点击
   const drawn = JSON.stringify([name, windows.map(left)]);
   if (drawn !== serviceLimits.drawn) {
     serviceLimits.drawn = drawn;
     $("service-wrap").hidden = !name;
     node.replaceChildren(el("span", "name", name || ""));
     node.title = windows.length ? "" : "The service this conversation uses";
-    // the shortest window is the one a long task runs into first: of five hours and a week, the five hours
+    // 最短的窗口是长时间任务最先撞上的那个：在五小时和一周之间，是五小时
     const first = [...windows].sort((a, b) => (a.minutes || Infinity) - (b.minutes || Infinity))[0];
     if (first) node.prepend(ring(left(first)));
   }
@@ -2851,7 +2851,7 @@ async function drawService(name, fresh = false) {
   const changed = name !== serviceLimits.name;
   if (changed) Object.assign(serviceLimits, { name, item: null, at: 0 });
   paintService();
-  // asked when the service changes and again when looked at, at most once a minute (the server keeps it that long)
+  // 在服务变化时请求一次，在被查看时再请求一次，至多每分钟一次（服务器会保留这么久）
   if (!name || serviceLimits.asking || !(changed || (fresh && Date.now() - serviceLimits.at > 60000))) return;
   serviceLimits.asking = true;
   try {
@@ -2894,9 +2894,9 @@ function hint() {
   $("hint").replaceChildren(el("span", "", left));
 }
 
-// ---- the sidebar --------------------------------------------------------------------------------------------------
-// Projects past the first few dozen, and the sessions of a project past its first few dozen, are asked for when the
-// person asks to see them ("Show more"): the list is complete, and what is polled stays small.
+// ---- 侧边栏 --------------------------------------------------------------------------------------------------
+// 超出前几十个的项目，以及某项目超出其前几十个的会话，都是在用户
+// 要求查看时才请求（"显示更多"）：列表是完整的，而轮询的内容保持少量。
 async function loadOverview(cwd, current = () => true) {
   const req = (loadOverview.req = (loadOverview.req || 0) + 1);
   const where = cwd === undefined ? view.cwd : cwd;
@@ -3035,21 +3035,21 @@ function sessionRow(s, meta) {
     pin.setAttribute("role", "img");
     name.prepend(pin);
   }
-  // the dot already says a conversation is working: the row keeps its time rather than repeating it in words
+  // 圆点已经表明会话正在运行：该行保留其时间，而不是用文字重复它
   row.append(name, el("span", "meta", s.archived ? `archived · ${meta}` : meta), more);
   const open = () => { $("app").classList.remove("nav"); drawSideButtons(); guard(openSession)(s.id); };
   row.addEventListener("click", open);
-  // a right-click (or the keyboard's menu key) opens the row's own menu, where a desktop app has it
+  // 右键点击（或键盘的菜单键）会打开该行自己的菜单，就像桌面应用中的位置一样
   row.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     closeMenus();
     popMenu(more, sessionMenu(s.id, s.title, s, more));
   });
-  row.title = s.title || "";                          // the whole name, where the row cuts it
+  row.title = s.title || "";                          // 完整名称，显示在行被截断处
   row.addEventListener("keydown", (event) => {
     if (event.target !== row) return;
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {    // through the list, as in a menu
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {    // 在列表中移动，如同在菜单中一样
       event.preventDefault();
       const rows = [...$("sessions").querySelectorAll(".row")];
       const next = rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)];
@@ -3059,7 +3059,7 @@ function sessionRow(s, meta) {
   return row;
 }
 
-// When the rows are out of sight, working takes priority over finished but unread, as in Activity.
+// 当各行不在视线内时，运行中的优先于已完成但未读的，如同 Activity 中那样。
 function addFoldedDot(label, sessions) {
   const working = sessions.filter((s) => s.busy).length;
   const fresh = sessions.filter((s) => !s.busy && s.id in seen && s.updated > seen[s.id] + 1).length;
@@ -3102,7 +3102,7 @@ function projectHead(p, open) {
   ]));
   tools.querySelector("button").dataset.menu = `project:${p.path}`;
   if (!p.missing) tool("plus", `New conversation in ${p.name}`, () => openFolder(p.path));
-  // a closed folder for a folded project, an open one for a project whose conversations show
+  // 折叠的项目用关闭的文件夹表示，显示会话的项目用打开的文件夹表示
   const mark = icon(open ? "folderOpen" : "folder");
   mark.classList.add("fold-mark");
   head.append(mark, el("span", "name", p.name), tools);
@@ -3172,7 +3172,7 @@ function drawSessionLists() {
   list.replaceChildren();
   results.replaceChildren();
   const q = view.filter.trim().toLowerCase();
-  // conversations outside a project are listed once there are some: an empty heading is not worth its room
+  // 项目之外的会话在有内容时才列出：空标题不值得占用空间
   const loose = view.overview?.no_project;
   const none = !loose || (!loose.sessions.length && !loose.archived);
   const pinned = view.overview?.pinned || [];
@@ -3182,7 +3182,7 @@ function drawSessionLists() {
   results.hidden = !q;
   stackHeads();
   const projects = view.overview?.projects || [];
-  if (q) {                                            // search spans both lists, including their archived sessions
+  if (q) {                                            // 搜索涵盖两个列表，包括其中的已归档会话
     const found = view.found && view.found.q === q ? view.found : null;
     const named = found ? found.projects : projects.filter((p) => p.name.toLowerCase().includes(q) && !p.missing);
     for (const p of named) {
@@ -3219,7 +3219,7 @@ function drawSessionLists() {
   }
   if (!projects.length) list.append(el("div", "none", "No projects yet"));
   const more = (view.overview?.projects_total || 0) - projects.length;
-  if (more > 0) {                                     // the projects past the first ones
+  if (more > 0) {                                     // 排在首批之后的项目
     const all = el("button", "all projects", `Show ${plural(more, "more project")}`);
     all.type = "button";
     all.addEventListener("click", guard(async () => {
@@ -3234,8 +3234,8 @@ function drawSessionLists() {
   markStuck();
 }
 
-// The sidebar's three headings stay in sight: one whose list is above the fold stacks at the top, one whose list is
-// below it at the bottom. Clicked there it scrolls to its list; in its place it folds the list away.
+// 侧边栏的三个标题保持在视线内：列表在首屏上方的标题固定在顶部，列表
+// 在其下方的标题固定在底部。在那里点击会滚动到其列表；在原位点击则折叠该列表。
 const SECTIONS = ["pinned", "conversations", "projects"];
 function stackHeads() {
   const shown = SECTIONS.filter((id) => !$(id).hidden);
@@ -3246,7 +3246,7 @@ function stackHeads() {
   }
 }
 
-// where a heading is now against where it would be without sticking: "top", "bottom" or ""
+// 标题当前的位置相对于其不固定时的位置："top"、"bottom" 或 ""
 function stuck(id) {
   const head = $(id).querySelector(".side-head"), mark = $(id).querySelector(".side-mark");
   if (!mark || $(id).hidden) return "";
@@ -3266,7 +3266,7 @@ function markStuck() {
 function setupSection(id) {
   const box = $(id), head = box.querySelector(".side-head"), root = $("sessions");
   head.before(el("div", "side-mark"));
-  head.querySelector("h2").after(icon("chev"));    // after the name, as a hint: the name keeps its place
+  head.querySelector("h2").after(icon("chev"));    // 名称之后，作为提示：名称保持原位
   head.setAttribute("role", "button");
   head.tabIndex = 0;
   const fold = (on) => {
@@ -3278,7 +3278,7 @@ function setupSection(id) {
   };
   const act = () => {
     const where = stuck(id);
-    if (where) {                                      // out of its place: bring its list into sight, unfolded
+    if (where) {                                      // 不在原位时：让其列表进入视线，保持展开
       if (box.classList.contains("folded")) fold(false);
       const above = Number(head.style.getPropertyValue("--above") || 0);
       const offset = box.querySelector(".side-mark").getBoundingClientRect().bottom - root.getBoundingClientRect().top;
@@ -3294,8 +3294,8 @@ function setupSection(id) {
   head.setAttribute("aria-expanded", String(!view.sectionsFolded.has(id)));
 }
 
-// Activity, in the navigation, counts what may want a look: conversations working, or finished since they were
-// seen. With none it says nothing.
+// 导航栏中的 Activity 统计可能值得一看的内容：正在进行的会话，或自上次查看后结束的会话。
+// 没有此类内容时则不显示任何信息。
 function drawActivity() {
   const ids = new Set();
   let busy = false;
@@ -3309,13 +3309,13 @@ function drawActivity() {
   badge.textContent = ids.size > 99 ? "99+" : String(ids.size || "");
   badge.hidden = !ids.size;
   link.classList.toggle("quiet-nav", !ids.size);
-  // something working: the logo's colours flow along the trace and round the count; only finished ones waiting to
-  // be read: green and still, as their dots in the sidebar
+  // 有会话正在进行时：logo 的颜色会沿轨迹流动并环绕计数；只有已结束、待阅读的会话
+  // 显示为绿色且静止，如同它们在侧边栏中的圆点
   link.classList.toggle("live", busy);
   link.classList.toggle("unread", !busy && ids.size > 0);
 }
 
-// Archived sessions stay out of both lists until restored from their menu.
+// 已归档的会话在从其菜单恢复之前不会出现在两个列表中。
 const showArchived = guard(async (p) => {
   const { hits } = await api(p.path === null ? "/api/archived?no_project=1"
     : `/api/archived?path=${encodeURIComponent(p.path)}`);
@@ -4129,7 +4129,7 @@ function attach(files, asPaths = false) {
   drawThumbs();
 }
 
-// Keep the existing model-facing representation: local paths, or text contents fenced under their name.
+// 保留面向模型的现有表示形式：本地路径，或以其名称围栏包裹的文本内容。
 function withFiles(text, files) {
   const blocks = files.map((f) => {
     if (f.path) return quotePath(f.path);
@@ -4141,7 +4141,7 @@ function withFiles(text, files) {
   return [text, ...blocks].filter(Boolean).join("\n\n");
 }
 
-// Images kept with the session (a message's, given back by a rewind) into the input again.
+// 随会话保留的图片（某条消息的、由回退操作返回的）重新放入输入中。
 async function attachStored(names) {
   const sid = view.session, key = draftKey(), images = view.images;
   const reads = (names || []).map((name) => ({ name, key, image: true }));
@@ -4647,10 +4647,10 @@ const chooseModel = guard(async (picked) => {
   rememberModel(picked);
 });
 
-// Picking another connection's model on the new-session page makes that connection the default, as Settings'
-// "Make default" does, and keeps the picked model pending for the first message. A connection that has no default
-// model (the server's own rule: its saved model, or the provider's default) is activated with the picked model in
-// one request; the server sets only the model on the stored profile, so edits made elsewhere are never overwritten.
+// 在新会话页面选择另一个连接的模型会使该连接成为默认连接，效果等同于设置中的
+// "Make default"，并将所选模型挂起用于第一条消息。没有默认模型的连接
+// （服务器自身的规则：其保存的模型，或提供商的默认模型）会在一次请求中连同所选模型一起激活；
+// 服务器只设置存储配置中的模型，因此在其他地方所做的修改绝不会被覆盖。
 const chooseConnectionModel = guard(async (connection, model) => {
   const hasDefault = Boolean(connection.config.model || connection.default_model);
   await api("/api/workbench/connection", { operation: "activate", id: connection.id,
@@ -4836,8 +4836,8 @@ function pickModelAndEffort() {
       list.append(el("p", "empty", "This service does not list its models. Type a model's name to use it."));
     }
     // The same filter over the other connections' groups, each fetched on its own below. Groups are drawn in the
-    // order their answers arrived, the still-loading ones below: a late answer appends its rows, it never inserts
-    // them above rows already shown (a click aimed at one row then cannot land on another).
+    // 按答案到达的顺序排列，仍在加载的排在下方：迟到的答案会追加自己的行，绝不会插入到
+    // 已显示的行之上（这样瞄准某一行的点击就不会落到另一行上）。
     groups.replaceChildren();
     const settled = groupOrder.filter((connection) => groupData.get(connection.id)?.state !== "loading");
     settled.sort((x, y) => groupData.get(x.id).seq - groupData.get(y.id).seq);
@@ -4852,7 +4852,7 @@ function pickModelAndEffort() {
       } else if (data.state === "setup") {
         group.append(el("p", "empty", "Add a key or sign in under Settings → Models."));
       } else if (data.state === "error") {
-        group.append(el("p", "empty", data.message));   // the server's message, not a silent disappearance
+        group.append(el("p", "empty", data.message));   // 显示服务器的消息，而不是无声地消失
       } else {
         const listed = new Set(data.models);
         if (!listed.size && data.current) listed.add(data.current);
@@ -4865,18 +4865,18 @@ function pickModelAndEffort() {
       }
       if (!group.childElementCount) return;              // the search filtered the group out, heading included
       const heading = el("h3", "model-heading", connection.name);
-      heading.id = `model-group-${connection.id}`;      // the group is named by its heading, so a screen reader
-      group.prepend(heading);                            // tells apart the same model id in different groups
+      heading.id = `model-group-${connection.id}`;      // 该组以其标题命名，因此屏幕阅读器
+      group.prepend(heading);                            // 能区分不同组中相同的模型 id
       group.setAttribute("aria-labelledby", heading.id);
       groups.append(group);
     });
-    // The highlight is the row it was on (name and connection) across same-query redraws. Otherwise — the query
-    // changed, the row is gone, or nothing was highlighted yet — the initial rule: a namesake in another
-    // connection's group is never what Enter picks right after opening the panel.
+    // 高亮保持在其所在的行上（名称与连接），跨越相同查询的多次重绘。否则——查询
+    // 已改变、该行已消失、或尚未有任何高亮——则采用初始规则：另一个连接中
+    // 同名组里的项绝不会成为打开面板后回车首次选中的对象。
     at = prev ? shown.findIndex((row) => row.name === prev.name && row.connection === prev.connection) : -1;
     if (at < 0) {
-      // An exact id the default connection lists keeps main's behaviour (Enter picks it there); only without
-      // one does an exact id another connection lists win — still over "Use “id”" and prefix matches.
+      // 默认连接列出的精确 id 保持主列表的行为（回车在该处选中它）；只有当没有
+      // 这样的 id 时，其他连接列出的精确 id 才胜出——仍然优先于"Use “id”"和前缀匹配。
       const exactMain = q ? shown.findIndex((row) => !row.connection && available.has(row.name)
         && row.name.toLowerCase() === q) : -1;
       const exactGroup = q ? shown.findIndex((row) => row.connection && row.name.toLowerCase() === q) : -1;
@@ -4933,20 +4933,20 @@ function pickModelAndEffort() {
     const box = anchor.getBoundingClientRect();
     const room = Math.max(box.top, innerHeight - box.bottom) - 16;
     if (groupOrder.length) {
-      // With groups, both boxes share the room: the list keeps at least 120px and the groups get the rest, up to
-      // 220px. Their heights are fixed from here on, so the panel's size and position stay put while the groups
-      // load and answers only fill the reserved space.
+      // 使用分组时，两个框共享房间：列表至少保留 120px，分组分得剩余部分，最多到
+      // 220px。从这里开始高度是固定的，因此面板的大小和位置保持不变，而分组
+      // 加载时答案只填充预留的空间。
       const fixed = pop.offsetHeight - list.offsetHeight - groups.offsetHeight;
       const budget = room - fixed;
       groups.style.maxHeight = `${Math.max(0, Math.min(220, budget - 120))}px`;
-      // Once discovery has settled a filter need not leave a blank pane below its matches.
+      // 一旦发现完成，过滤器不必在其匹配项下方留下空白窗格。
       const filtering = search.value.trim() && groupOrder.every(({ id }) => groupData.get(id).state !== "loading");
       groups.style.height = filtering ? "auto" : groups.style.maxHeight;
       list.style.maxHeight = `${Math.max(120, Math.min(340, budget - groups.offsetHeight))}px`;
     } else {
       list.style.maxHeight = `${Math.max(120, Math.min(340, room - (pop.offsetHeight - list.offsetHeight)))}px`;
     }
-    // A shorter result list should not jump across the composer while typing.
+    // 较短的结果列表在输入时不应跳到输入框上方。
     const below = innerHeight - box.bottom > box.top && box.bottom + 6 + pop.offsetHeight < innerHeight;
     const left = Math.min(Math.max(box.right - pop.offsetWidth, 8), innerWidth - pop.offsetWidth - 8);
     pop.style.left = `${left}px`;
@@ -4960,10 +4960,10 @@ function pickModelAndEffort() {
   watchMenu(pop, anchor);
   prefetchModels().then(() => { if (pop.isConnected) { draw(); place(); } });
   if (!view.session) {
-    // The other saved connections' models, one request per connection so a slow one does not hold the others
-    // back — the default list's own request included. Only this panel's latest answers are drawn (guarded like
-    // prefetchModels is), so an answer arriving after the panel was closed or reopened, or after the context
-    // changed, is dropped.
+    // 其他已保存连接的模型，每个连接一个请求，这样慢的连接不会拖累其他连接
+    // ——包括默认列表自身的请求。只绘制此面板最新的答案（像 prefetchModels 一样有防护），
+    // 因此面板关闭或重新打开之后、或上下文
+    // 变化之后才到达的答案会被丢弃。
     const context = modelsContext();
     const loadGroups = async () => {
       const current = () => pop.isConnected && modelsContext() === context;
@@ -5178,7 +5178,7 @@ function drawChanges(preserve = true) {
         comment.addEventListener("click", () => window.freehandWorkbench.feedback(n.dataset.path));
         tools.append(comment);
       }
-      // one file back as it was before your message; the others stay (undo puts back all of them)
+      // 一个文件恢复到消息发送之前的样子；其他文件保持不变（撤销会恢复全部）
       if (!commit && !(view.state && atWork(view.state))) {
         const back = el("button", "quiet danger", "Revert this file…");
         back.addEventListener("click", () => guard(revertFiles)([n.dataset.path]));
@@ -5206,7 +5206,7 @@ function drawChanges(preserve = true) {
       });
       list.append(row);
     }
-    // what changed, in one line, with the way to take all of it back beside it
+    // 用一行显示变化内容，旁边附上一键全部还原的方式
     const summary = el("div", "d-summary");
     summary.append(lede);
     if (!commit && !(view.state && atWork(view.state))) {
@@ -5216,7 +5216,7 @@ function drawChanges(preserve = true) {
       button.addEventListener("click", () => undo());
       summary.append(button);
     }
-    // one file needs no list of files: its diff says which it is
+    // 只有一个文件时不需要文件列表：其差异内容本身已说明是哪个文件
     body.push(...(data.files.length > 1 ? [summary, list] : [summary]), diff);
     if (data.cut) body.push(el("p", "lede", "The diff is long; only its beginning is shown."));
   }
@@ -5279,7 +5279,7 @@ const undo = guard(async () => {
   setState(done.state);
   toast(`${plural(done.files.length, "file")} restored`);
   await refreshChanged();
-  if (view.drawer === "changes" && !view.drawerCommit) showChanges();   // what is left to undo, if anything
+  if (view.drawer === "changes" && !view.drawerCommit) showChanges();   // 还剩下什么可以撤销（如果有的话）
 });
 
 async function rewindPreview(id, n) {
@@ -5413,7 +5413,7 @@ function confirmRewind(id, n) {
         status.hidden = !status.textContent;
       } catch (error) {
         if (!active()) return;
-        // A missing preview is not a failed safety check and must not silently change the person's choice.
+        // 缺少预览并不代表安全检查失败，绝不能悄悄改变用户的选择。
         files.disabled = false;
         files.checked = desiredFiles;
         recordDiag("rewind-preview", error.message);
@@ -5450,7 +5450,7 @@ const rewind = guard(async (n, text) => {
   if (!view.state) return;
   const id = view.session, load = sessionLoad;
   const current = () => load === sessionLoad && view.session === id;
-  // The event stream can lag behind Stop (or a turn started in another window).
+  // 事件流可能落后于 Stop（或在另一个窗口开始的回合）。
   const latest = await api(`/api/sessions/${id}`);
   if (!current()) return;
   setState(latest.state);
@@ -5551,7 +5551,7 @@ const showContext = guard(async () => {
   for (const item of data.items) {
     sums[item.kind] = (sums[item.kind] || 0) + item.tokens;
     const last = strip.lastChild;
-    if (last && last.dataset.kind === item.kind && data.items.length > 160) {   // too many to draw one by one
+    if (last && last.dataset.kind === item.kind && data.items.length > 160) {   // 数量太多，无法逐个绘制
       last.style.flexGrow = String(Number(last.style.flexGrow) + item.tokens);
       continue;
     }
@@ -5584,12 +5584,12 @@ const showContext = guard(async () => {
   openDrawer("context", "The model's context", [path], [lede, strip, legend, table]);
 });
 
-// ---- settings -----------------------------------------------------------------------------------------------------
+// ---- 设置 -----------------------------------------------------------------------------------------------------
 const TABS = [["defaults", "General"], ["appearance", "Appearance"], ["shortcuts", "Shortcuts"],
               ["account", "Models"], ["context", "Context"], ["mcp", "MCP servers"], ["skills", "Skills"],
               ["usage", "Usage"], ["workspaces", "Workspaces"], ["trash", "Trash"], ["about", "About"]];
 const SETTINGS_GROUPS = { mcp: "Tools", usage: "Data", about: "Freehand" };
-// what each page is for, under its title: one line, in the person's terms
+// 每个页面在其标题下的用途：一行，用用户的语言描述
 const SETTINGS_HEADS = {
   defaults: ["General", "How conversations behave, and when Freehand asks for your attention."],
   appearance: ["Appearance", "Theme, type and spacing. The theme follows you to every window."],
@@ -5603,11 +5603,11 @@ const SETTINGS_HEADS = {
   trash: ["Trash", "Deleted conversations, with their history, until you delete them for good."],
   about: ["About", ""],
 };
-// the pages the workbench draws (its panels), in the one settings window rather than in a second one of their own
+// 工作台绘制的页面（其面板），放在同一个设置窗口中，而不是各自单独开一个窗口
 const WORKBENCH_TABS = { context: "compaction", appearance: "appearance", shortcuts: "shortcuts",
   usage: "usage", workspaces: "workspaces", trash: "trash" };
 
-// an option with a glyph shows only the glyph; its words stay in the button, for a screen reader and a tooltip
+// 带图标的选项只显示图标；其文字保留在按钮中，供屏幕阅读器和工具提示使用
 function seg(options, current, change) {
   const box = el("div", "seg");
   for (const [value, label, glyph] of options) {
@@ -5624,8 +5624,8 @@ function seg(options, current, change) {
   return box;
 }
 
-// a service's or a model's brand mark on a quiet tile, the first of *names* that has one, or its initial while
-// none does (the marks come from the server, once asked for, as before a model's name)
+// 服务或模型的品牌标识显示在简洁的磁贴上，取 *names* 中第一个有标识的，或在其加载完成前显示首字母
+// 均无标记（标记来自服务器，只有在被请求时才返回，如同之前模型的名字）
 function brandTile(names, initial) {
   const tile = el("span", "svc-mark");
   tile.setAttribute("aria-hidden", "true");
@@ -5638,13 +5638,13 @@ function brandTile(names, initial) {
   fill();
   return tile;
 }
-// the brand of a service as the icon catalog names it: ChatGPT is OpenAI's, Anthropic shows Claude's spark (what
-// people know it by), a mainland endpoint its maker's
-// Kimi's coloured mark has a black K lost on a dark page: Moonshot's one-colour mark takes the text's colour
+// 服务在图标目录中所列的品牌：ChatGPT 属于 OpenAI，Anthropic 显示 Claude 的星芒（即
+// 人们所熟知的标志），大陆端点则用其制造商的
+// Kimi 的彩色标记中有一个黑色 K，在深色页面上难以看清：Moonshot 的单色标记会采用文字的颜色
 const serviceBrand = (id) => ({ chatgpt: "openai", anthropic: "claude", kimi: "moonshot", "kimi-cn": "moonshot",
   vertex: "vertexai" })[id]
   || String(id || "").replace(/-cn$/, "");
-// a service's tile: its brand, with the service named on it for styles that want it
+// 服务的卡片：其品牌，对于需要的服务样式会在上面标出服务名称
 function serviceTile(id, initial) {
   const tile = brandTile([serviceBrand(id)], initial);
   tile.classList.add(`svc-${id}`);
@@ -5660,7 +5660,7 @@ function card(title, detail, ...controls) {
   return row;
 }
 
-// an on/off choice, drawn as the system draws one
+// 一个开/关选择项，按系统原生的样式绘制
 function toggle(on, change, label) {
   const button = el("button", "switch");
   button.type = "button";
@@ -5675,17 +5675,17 @@ function toggle(on, change, label) {
   return button;
 }
 
-// *adding*: open Models on adding a connection, to that service ("pick" for the list of them)
+// *添加*：添加连接时打开 Models，指向该服务（"pick" 表示其中的列表）
 async function openSettings(tab = null, adding = null) {
-  // the models page while there is none to talk to; the general one after
-  // the old Advanced page is each connection's Advanced settings now; a page there is not, General
+  // 没有可对话的对象时的模型页面；之后是通用页面
+  // 旧的 Advanced 页面现在是每个连接的 Advanced 设置；其中已无独立页面，General
   if (tab === "connections") { tab = "account"; adding = "advanced"; }
   tab = { health: "about" }[tab] || tab || (view.overview && !view.overview.ready ? "account" : "defaults");
   if (!SETTINGS_HEADS[tab]) tab = "defaults";
   let data = null, loadError = null;
   const settingsUrl = withCwd("/api/settings"), settingsLocation = locationBody();
   let poll = 0;
-  // a question asked in place (a dialog cannot open over this one): what would be removed or replaced
+  // 原地提出的问题（对话框不能叠加在此之上）：将移除或替换什么
   let confirming = null, notifyNote = "";
   window.freehandWorkbench?.resetModels(adding);
   const progressSession = view.session;
@@ -5723,7 +5723,7 @@ async function openSettings(tab = null, adding = null) {
       }
     };
     const set = (key, value) => post("/api/settings", { key, value });
-    // "Remove" asks first, in place: the button becomes the question
+    // "Remove" 会先原地确认：按钮变为问题
     const ask = (key, question, action, run) => {
       if (confirming !== key) {
         const button = el("button", "btn danger", action);
@@ -5762,7 +5762,7 @@ async function openSettings(tab = null, adding = null) {
           const on = current ? (view.state.pending?.[key] ?? view.state[key]) === true
             : (v[key] ?? words.default) === true;
           const control = toggle(on, async (enabled) => {
-            // Consent, where asked, precedes persistence: cancelling, Esc or a failed save leave the switch as it was.
+            // 需要同意（Consent）时，同意先于持久化：取消、Esc 或保存失败都会让开关保持原状。
             control.setAttribute("aria-checked", String(on));
             control.disabled = true;
             try {
@@ -6321,7 +6321,7 @@ $("more").addEventListener("click", () => {
   ]));
 });
 
-// The title is renamed in place: a click, or Enter on it, or F2 anywhere.
+// 标题原地重命名：点击它、在其上按 Enter，或在任意位置按 F2。
 $("title").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !$("title").isContentEditable && !composing(event)) {
     event.preventDefault();
@@ -6346,7 +6346,7 @@ $("title").addEventListener("click", () => {
   const keys = (event) => {
     if (composing(event)) return;
     if (event.key === "Enter") { event.preventDefault(); title.blur(); }
-    if (event.key === "Escape") {                     // the rename is cancelled; the model is not stopped
+    if (event.key === "Escape") {                     // 重命名被取消；模型不会被停止
       event.preventDefault();
       event.stopPropagation();
       title.textContent = view.state?.title || "";
@@ -6358,9 +6358,9 @@ $("title").addEventListener("click", () => {
   title.addEventListener("blur", () => finish(true), { once: true });
 });
 
-// A project chosen takes a moment to load (its sessions, its state). A message sent meanwhile waits for it and goes
-// there (ensureSession), and the conversation it opens is left open; what is typed meanwhile stays in the input.
-// Before, the message went to the project before, and the page went back to the new one's start, empty.
+// 选中一个项目后需要片刻加载（其会话、其状态）。期间发出的消息会等待加载完成并送达
+// 那里（ensureSession），其打开的会话保持打开；期间输入的内容仍保留在输入框中。
+// 之前，消息会发给先前的项目，页面则回到新项目的空白起点。
 let folderLoad = 0;
 const openFolder = guard(async (folder) => {
   const load = ++folderLoad;
@@ -6369,10 +6369,10 @@ const openFolder = guard(async (folder) => {
   const loading = view.opening = loadOverview(folder);
   try { await loading; } finally { if (view.opening === loading) view.opening = null; }
   if (load !== folderLoad) return;                    // another project was chosen since
-  if (desktop && desktop.rememberFolder) desktop.rememberFolder(view.cwd);   // where the app starts next time
+  if (desktop && desktop.rememberFolder) desktop.rememberFolder(view.cwd);   // 应用下次启动时的位置
   if (view.session || view.sending) return;           // a message sent meanwhile: its conversation is the page
   const typed = input.value !== shown ? input.value : null;
-  clearSession(true);                                 // again: the welcome names the folder, its draft back
+  clearSession(true);                                 // 再次：欢迎页显示文件夹名称，其草稿恢复
   if (typed !== null) setInput(typed);
 });
 const newConversation = () => {
@@ -6398,21 +6398,21 @@ const removeProject = guard(async (p) => {
 $("add-project").addEventListener("click", () => addProject());
 $("new-conversation").addEventListener("click", newConversation);
 
-// Typing with nothing to type into (after clicking the conversation, say) writes in the message input, as chat apps
-// do. Not over a control that takes keys of its own, nor in a dialog.
+// 在没有可输入对象时打字（比如点击会话之后）会写入消息输入框，正如聊天应用
+// 的做法。不会作用于本身接收按键的控件，也不会在对话框中生效。
 const takesKeys = (node) => node && (node.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A",
                                                                   "SUMMARY"].includes(node.tagName));
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented) return;
   const mod = event.metaKey || event.ctrlKey;
   const active = document.activeElement;
-  // a button clicked a moment ago (send, copy) takes Space and Enter, not the letters of the next message
+  // 刚被点击的按钮（发送、复制）会接管 Space 和 Enter，而不是让下一个消息的字母输入进去
   const pressable = active && (["BUTTON", "A", "SUMMARY"].includes(active.tagName)
                                || active.getAttribute("role") === "button");
   const typing = pressable ? event.key !== " " : !takesKeys(active);
   if (!mod && !event.altKey && !dialog.open && !active?.closest(".pop") && typing
       && (event.key.length === 1 || event.keyCode === 229)) {
-    input.focus();                                    // the key itself then lands in the input
+    input.focus();                                    // 按键本身随后会落入输入框
     return;
   }
   if (composing(event)) return;                       // Esc that ends a composition (pinyin, kana) stops nothing
@@ -6424,9 +6424,9 @@ document.addEventListener("keydown", (event) => {
     else if (view.shelling) api(at("interrupt"), {}).catch(() => {});
     else if (view.state && view.state.busy) stop();
   } else if (dialog.open) {
-    // ⌘N or ⌘K behind Settings changed the page under it
+    // 在 Settings 之后按 ⌘N 或 ⌘K 会让其下方的页面发生变化
   } else if (mod && ((event.key.toLowerCase() === "n" && !event.shiftKey)
-                     || (event.key.toLowerCase() === "o" && event.shiftKey))) {   // ⇧⌘O, as ChatGPT: browsers keep ⌘N
+                     || (event.key.toLowerCase() === "o" && event.shiftKey))) {   // ⇧⌘O，如同 ChatGPT：浏览器保留 ⌘N
     event.preventDefault();
     clearSession();
   } else if (mod && event.key.toLowerCase() === "k") {

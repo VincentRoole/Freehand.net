@@ -1,4 +1,4 @@
-// UI chrome only. Messages, code, paths, terminal output and model/provider diagnostics are never translated.
+// 仅翻译界面框架文本。消息内容、代码、路径、终端输出和模型/提供方诊断信息一律不翻译。
 (() => {
   const zh = {
     "Saved connections": "已保存的连接", "Connection name": "连接名称", "Service preset": "服务预设",
@@ -234,7 +234,7 @@
     "No title": "无标题",
     "(no title)": "（无标题）",
   };
-  // strings with a number or a name in them
+  // 含数字或名称的字符串
   const patterns = [
     [new RegExp("^(?:The files could not be restored: )?Cannot restore files: nested Git repository at "
       + "([\\s\\S]+)\\. The checkpoint does not contain its files or history\\. "
@@ -262,7 +262,7 @@
   };
   Object.assign(zh, { "No conversations yet": "还没有会话", "No sessions yet": "还没有会话", "High": "高",
     "Medium": "中", "Low": "低", "Minimal": "最低", "Max": "最高", "Extra high": "极高" });
-  // What a walk through every page in Chinese still found in English: page bodies, tooltips, the pickers.
+  // 用中文走遍每个页面后仍能找到英文的地方：页面正文、提示框、选择器。
   Object.assign(zh, {
     "Context": "上下文", "Hide the sidebar": "隐藏侧栏", "Close the sidebar": "关闭侧栏",
     "Show the sidebar": "显示侧栏", "New conversation without a project": "新建不属于项目的会话",
@@ -335,7 +335,7 @@
     "Only archived sessions": "只有已归档的会话", "Unarchive": "取消归档",
     "Archived": "已归档", "Unarchived": "已取消归档", "Pinned to the top": "已置顶", "Unpinned": "已取消置顶",
   });
-  // the first things a new person meets: connecting a model, and whether a folder is trusted
+  // 新用户最先接触的东西：连接模型，以及文件夹是否受信任
   Object.assign(zh, {
     "Freehand talks to the model service you choose, with your own account or key.":
       "Freehand 直接连接你选择的模型服务，使用你自己的账户或密钥。",
@@ -363,7 +363,7 @@
       + "The files it changed stay as they are\\.$"),
      "“$1”\n它会被移到 Freehand 主目录的废纸篓，而不是被抹除。它改动过的文件保持原样。"],
   );
-  // what the foot of the page says after an action (said with a capital)
+  // 操作之后页面底部显示的内容（以大写字母开头）
   Object.assign(zh, {
     "Archived: out of the list, and found by search": "已归档：不再显示在列表中，仍可通过搜索找到",
     "Back in the list": "已回到列表", "Pinned to the top of the list": "已置顶", "Restored": "已恢复",
@@ -393,7 +393,7 @@
     [/^Add to favorites \((.+)\)$/, "加入收藏（$1）"], [/^Remove from favorites \((.+)\)$/, "取消收藏（$1）"],
     [/^Hide the sidebar \((.+)\)$/, "隐藏侧栏（$1）"], [/^Show the sidebar \((.+)\)$/, "显示侧栏（$1）"],
     [/^Sessions, projects and actions \((.+)\)$/, "会话、项目与操作（$1）"],
-    // by name: a session called "Rotate the API key" keeps its title
+    // 按名称：名为 "Rotate the API key" 的会话保留其标题
     [new RegExp("^((?:OpenAI|Anthropic|OpenRouter|Google Gemini|DeepSeek|Moonshot Kimi|Alibaba Qwen|Z\\.ai GLM"
       + "|Zhipu GLM|MiniMax|xAI|Groq|Mistral)(?: \\(CN\\))?) API key$"), "$1 API 密钥"],
     [/^More providers \((\d+)\)…$/, "更多服务商（$1）…"],
@@ -404,7 +404,7 @@
     [/^([\d,]+) input tokens · ([\d,]+) output tokens$/, "输入 $1 tokens · 输出 $2 tokens"],
     [/^(.+) in managed workspaces · (.+) disk space available$/, "托管工作空间占用 $1 · 磁盘可用 $2"],
   );
-  // the settings window and the side panel, as redrawn: pages of grouped rows, a panel with tabs in its header
+  // 设置窗口和侧边面板的重绘：分组行的页面、头部带标签页的面板
   Object.assign(zh, {
     "Shortcuts": "快捷键", "Advanced": "高级", "Tools": "工具", "Data": "数据",
     "Progress updates": "进度汇报",
@@ -506,7 +506,7 @@
     [/^The (.+) API$/, "$1 接口"], [/^New conversation in (.+)$/, "在 $1 中新建会话"],
     [/^(\d+) conversations? working$/, "$1 个会话正在运行"],
     [/^(\d+) conversations? finished since you last looked$/, "$1 个会话已完成，尚未查看"],
-    // a picker group pick, with the connection's name and the model both captured
+    // 选择器分组选项，同时捕获连接名和模型
     [/^New conversations will use (.+) with (.+)$/, "新会话将使用 $1 的 $2"],
     [/^Saved (.+) as (.+)'s default; new conversations will use (.+)$/,
       "$1 已保存为 $2 的默认模型；新会话将使用 $3"],
@@ -522,8 +522,8 @@
   );
   const originals = new WeakMap();
   let language = "en", scheduled = false;
-  // the conversation itself is never translated, only the chrome around it (the welcome page, the folded work's
-  // summaries, the footers of replies)
+  // 对话内容本身绝不翻译，只翻译其周围的界面（欢迎页、折叠工作的
+  // 摘要、回复的页脚）
   const excluded = "#log .say,#log .you,#log .step,code,pre,.math,textarea,.file-name,.commit-row,"
     + ".palette-option,#title,.terminal-screen,.d-body,.diagnostic,.model-status,#next-question-text,.raw";
   const roots = "#side,#head,#drawer,#dialog,dialog,.pop,#findbar,#dock,#notice,#toasts,.termdock,#log .welcome,"
@@ -550,9 +550,9 @@
           const originalKey = "data-i18n-" + key;
           const now = node.getAttribute(key);
           let original = node.getAttribute(originalKey) || now;
-          // set anew by the page since (a tooltip that says what is current): that is the original now
+          // 由页面此后重新设置（说明当前状态的提示框）：现在那才是原始文本
           if (now !== null && now !== original && now !== translate(original)) original = now;
-          // a tooltip with a key in it ("Hide the sidebar (⌘B)") is found by pattern, as text is
+          // 含快捷键的提示框（"Hide the sidebar (⌘B)"）按模式匹配查找，如同文本一样
           const to = original === null ? null : translate(original);
           if (!to) { if (node.hasAttribute(originalKey)) node.removeAttribute(originalKey); continue; }
           node.setAttribute(originalKey, original);

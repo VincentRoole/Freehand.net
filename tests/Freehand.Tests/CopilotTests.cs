@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>GitHub Copilot: состояние входа, история, разбор событий хода и ошибки моста (порт tests/test_copilot.py).</summary>
+/// <summary>GitHub Copilot：登录状态、历史记录、进度事件解析和桥接错误（对应 tests/test_copilot.py）。</summary>
 [Collection("Copilot")]
 public sealed class CopilotTests : IDisposable
 {
@@ -453,7 +453,7 @@ public sealed class CopilotTests : IDisposable
         Assert.Contains(server.Paths, p => p == tag + "/SHA256SUMS.txt");
         Assert.Contains(server.Paths, p => p == tag + "/" + asset);
 
-        // Неверная контрольная сумма — отказ без оставленного файла.
+        // 校验和不正确 —— 拒绝且不留下文件。
         using var badServer = new FileServer(new Dictionary<string, byte[]>
         {
             [tag + "/SHA256SUMS.txt"] = Encoding.UTF8.GetBytes(new string('0', 64) + "  " + asset + "\n"),

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Строка таблицы ходов: накопленные токены, дельты хода и вызванные на этом ходу инструменты.</summary>
+/// <summary>回合表格行：累计令牌数、该回合的增量以及在该回合中调用的工具。</summary>
 public sealed record TurnRow(
     int Turn,
     string Time,
@@ -21,7 +21,7 @@ public sealed record TurnRow(
     double Minutes,
     IReadOnlyList<string> Tools);
 
-/// <summary>Сводка вызовов одного инструмента в сессии с атрибуцией токенов.</summary>
+/// <summary>会话中单个工具的调用摘要，含令牌归属。</summary>
 public sealed record ToolRow(
     string Tool,
     string Kind,
@@ -31,7 +31,7 @@ public sealed record ToolRow(
     long TurnOutputTokens,
     long ContextAddedTokens);
 
-/// <summary>Сводка использования скилла в сессии с атрибуцией токенов.</summary>
+/// <summary>会话中技能使用摘要，含令牌归属。</summary>
 public sealed record SkillRow(
     string Skill,
     string Action,
@@ -40,7 +40,7 @@ public sealed record SkillRow(
     long TurnOutputTokens,
     long ContextAddedTokens);
 
-/// <summary>Выполненная команда оболочки (bash) в сессии.</summary>
+/// <summary>会话中执行的外壳（bash）命令。</summary>
 public sealed record CommandCallRow(
     int Turn,
     string Time,
@@ -51,7 +51,7 @@ public sealed record CommandCallRow(
     long TurnOutputTokens,
     long ContextAddedTokens);
 
-/// <summary>Вызов встроенного инструмента, скилла или MCP-инструмента в сессии.</summary>
+/// <summary>会话中对内置工具、技能或 MCP 工具的调用。</summary>
 public sealed record ToolCallRow(
     int Turn,
     string Time,
@@ -66,7 +66,7 @@ public sealed record ToolCallRow(
     long TurnOutputTokens,
     long ContextAddedTokens);
 
-/// <summary>Сводные показатели сессии для удобной выборки из JSON.</summary>
+/// <summary>会话的汇总指标，便于从 JSON 中选取。</summary>
 public sealed record SessionTotals(
     int Turns,
     long InputTokens,
@@ -83,7 +83,7 @@ public sealed record SessionTotals(
     long BuiltinCalls,
     long McpCalls);
 
-/// <summary>Разобранная сессия: полные данные для вывода и сохранения в JSON-таблицу истории.</summary>
+/// <summary>已解析的会话：用于输出和保存到 JSON 历史表格的完整数据。</summary>
 public sealed record SessionReport(
     string Name,
     DateTime Start,
@@ -101,8 +101,8 @@ public sealed record SessionReport(
     IReadOnlyList<ToolCallRow> ToolCalls);
 
 /// <summary>
-/// Детализация сессии для команды <c>/details</c>: ходы, токены, инструменты, скиллы, MCP и команды.
-/// Данные берутся из журнала <c>~/.freehand/logs</c> и из <c>context.json</c> сессии.
+/// 命令 <c>/details</c> 的会话详情：回合、令牌、工具、技能、MCP 和命令。
+/// 数据取自 <c>~/.freehand/logs</c> 日志和会话的 <c>context.json</c>。
 /// </summary>
 public static class SessionDetails
 {
@@ -120,7 +120,7 @@ public static class SessionDetails
     private static readonly Regex ExitResult = new(@"^\s*\[exit (-?\d+),\s*([\d.]+)s\]", RegexOptions.Compiled);
     private static readonly Regex ToolResult = new(@"^\s*\[([^,\]]+),\s*([\d.]+)s\]", RegexOptions.Compiled);
 
-    /// <summary>Все сессии каталога по возрасту; для каждой — имя следующей сессии (граница окна журнала).</summary>
+    /// <summary>目录中按创建时间排序的所有会话；每个会话附带下一个会话的名称（日志窗口的边界）。</summary>
     public static List<(string Directory, string? NextName)> ListSessions(string sessionsRoot)
     {
         var result = new List<(string Directory, string? NextName)>();
@@ -144,7 +144,7 @@ public static class SessionDetails
         return result;
     }
 
-    /// <summary>Выбирает сессию: по началу имени либо предыдущую перед <paramref name="currentName"/>.</summary>
+    /// <summary>选择会话：按名称前缀，或选择 <paramref name="currentName"/> 之前的上一个会话。</summary>
     public static (string Directory, string? NextName)? FindSession(string sessionsRoot, string? currentName, string? requested)
     {
         var all = ListSessions(sessionsRoot);
@@ -168,11 +168,11 @@ public static class SessionDetails
         return all[index];
     }
 
-    /// <summary>Разбирает сессию: журнал за её период и <c>context.json</c>.</summary>
-    /// <param name="sessionDirectory">Каталог сессии.</param>
-    /// <param name="nextSessionName">Имя следующей сессии (конец окна журнала) или <see langword="null"/>, если сессия открыта.</param>
-    /// <param name="logsDirectory">Каталог журналов <c>freehand-*.log</c>.</param>
-    /// <param name="toolServers">Имя MCP-инструмента → имя сервера.</param>
+    /// <summary>解析会话：其时间段内的日志和 <c>context.json</c>。</summary>
+    /// <param name="sessionDirectory">会话目录。</param>
+    /// <param name="nextSessionName">下一个会话的名称（日志窗口的终点）；若会话仍处于打开状态则为 <see langword="null"/>。</param>
+    /// <param name="logsDirectory">日志 <c>freehand-*.log</c> 所在目录。</param>
+    /// <param name="toolServers">MCP 工具名 → 服务器名。</param>
     public static SessionReport Analyze(
         string sessionDirectory,
         string? nextSessionName,
@@ -190,7 +190,7 @@ public static class SessionDetails
             .Select(r => $"{r.Time:HH:mm:ss} {r.Text[(r.Text.IndexOf("->", StringComparison.Ordinal) + 2)..].Trim()}")
             .ToList();
 
-        // Разбираем поток событий: вызовы команд и инструментов привязываются к ближайшему следующему ходу [harness] turn.
+        // 解析事件流：命令和工具调用会关联到紧随其后的 [harness] turn 回合。
         var pending = new List<PendingEvent>();
         var rawTurns = new List<(RawTurn Turn, List<PendingEvent> Events)>();
         PendingEvent? lastEvent = null;
@@ -289,7 +289,7 @@ public static class SessionDetails
             }
         }
 
-        // Вычисляем дельты по каждому ходу.
+        // 计算每个回合的增量。
         var turns = new List<TurnRow>(rawTurns.Count);
         for (var i = 0; i < rawTurns.Count; i++)
         {
@@ -321,7 +321,7 @@ public static class SessionDetails
                 turnTools));
         }
 
-        // Атрибуция токенов по событиям каждого хода: делим токены хода и прирост контекста следующего хода между вызовами этого хода.
+        // 按每个回合的事件归属令牌：将该回合的令牌和下一回合的上下文增长量分摊到该回合的各次调用之间。
         var commands = new List<CommandCallRow>();
         var toolCalls = new List<ToolCallRow>();
         var toolAgg = new Dictionary<string, ToolAggregate>(StringComparer.OrdinalIgnoreCase);
@@ -416,13 +416,13 @@ public static class SessionDetails
             AddEvents(turns[i].Turn, rawTurns[i].Events, turns[i].InputDelta, turns[i].OutputDelta, nextContextAdded);
         }
 
-        // Хвостовые события после последнего записанного хода (например, если сессия прервалась).
+        // 最后一个已记录回合之后的尾部事件（例如会话被中断的情况）。
         if (pending.Count > 0)
         {
             AddEvents(turns.Count > 0 ? turns[^1].Turn + 1 : 0, pending, 0, 0, 0);
         }
 
-        // Формируем сводную таблицу инструментов: bash + встроенные + MCP.
+        // 生成工具汇总表：bash + 内置 + MCP。
         var tools = new List<ToolRow>();
         tools.Add(toolAgg.TryGetValue("bash", out var bashAgg)
             ? new ToolRow("bash", "оболочка", "—", bashAgg.Calls, bashAgg.TurnInputTokens, bashAgg.TurnOutputTokens, bashAgg.ContextAddedTokens)
@@ -487,7 +487,7 @@ public static class SessionDetails
             toolCalls);
     }
 
-    /// <summary>Разбирает сессию и сразу выводит её отчёт строками.</summary>
+    /// <summary>解析会话并立即以行形式输出其报告。</summary>
     public static List<string> Build(
         string sessionDirectory,
         string? nextSessionName,
@@ -496,7 +496,7 @@ public static class SessionDetails
         bool includeDetails = false) =>
         Render(Analyze(sessionDirectory, nextSessionName, logsDirectory, toolServers), includeDetails);
 
-    /// <summary>Строит текстовый отчёт о сессии: шапка, таблицы ходов/итогов/инструментов/скиллов и опционально команды.</summary>
+    /// <summary>构建会话的文本报告：头部、回合/汇总/工具/技能表，以及可选的命令。</summary>
     public static List<string> Render(SessionReport report, bool includeDetails = false)
     {
         var lines = new List<string>
@@ -541,7 +541,7 @@ public static class SessionDetails
         return lines;
     }
 
-    /// <summary>Выводит только команды оболочки и вызовы инструментов/MCP для указанной сессии.</summary>
+    /// <summary>仅输出指定会话的 shell 命令和工具/MCP 调用。</summary>
     public static List<string> RenderCommands(SessionReport report)
     {
         var lines = new List<string>
@@ -555,7 +555,7 @@ public static class SessionDetails
         return lines;
     }
 
-    /// <summary>Таблица с выровненными колонками: первая колонка слева, остальные справа.</summary>
+    /// <summary>列对齐的表格：第一列左对齐，其余列右对齐。</summary>
     public static void AddTable(List<string> lines, string[] headers, List<string[]> rows)
     {
         var widths = headers.Select(h => h.Length).ToArray();
@@ -575,7 +575,7 @@ public static class SessionDetails
         lines.AddRange(rows.Select(Format));
     }
 
-    /// <summary>Строит таблицы истории: сессии периода, суммарные инструменты и скиллы.</summary>
+    /// <summary>构建历史表：该时段的会话、工具汇总和技能。</summary>
     public static List<string> RenderHistory(
         string databasePath,
         DateTime? from,
@@ -637,7 +637,7 @@ public static class SessionDetails
         return lines;
     }
 
-    /// <summary>Форматирует число с разделителями разрядов (независимо от культуры системы).</summary>
+    /// <summary>格式化数字并添加千位分隔符（不受系统区域设置影响）。</summary>
     public static string Fmt(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 
     private sealed record Record(DateTime Time, string Text);

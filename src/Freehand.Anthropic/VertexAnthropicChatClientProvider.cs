@@ -12,11 +12,11 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Anthropic;
 
 /// <summary>
-/// Провайдер Claude на Vertex AI (<c>auth: "google"</c>, <c>provider: "anthropic"</c>): адрес
-/// <c>https://aiplatform.googleapis.com/v1/projects/&lt;project&gt;/locations/&lt;location&gt;</c>. Запрос Messages API
-/// переписывается в Vertex-форму (<c>publishers/anthropic/models/&lt;model&gt;:rawPredict</c> или
-/// <c>:streamRawPredict</c>, <c>anthropic_version</c> в теле, модель в пути) и подписывается access token Google
-/// Cloud; при 401 токен обновляется и запрос повторяется один раз.
+/// Vertex AI 上的 Claude 提供程序（<c>auth: "google"</c>，<c>provider: "anthropic"</c>）：地址为
+/// <c>https://aiplatform.googleapis.com/v1/projects/&lt;project&gt;/locations/&lt;location&gt;</c>。Messages API 请求
+/// 被改写为 Vertex 形式（<c>publishers/anthropic/models/&lt;model&gt;:rawPredict</c> 或
+/// <c>:streamRawPredict</c>，请求体中包含 <c>anthropic_version</c>，模型位于路径中），并使用 Google
+/// Cloud 的 access token 签名；遇到 401 时刷新令牌并重试请求一次。
 /// </summary>
 public sealed class VertexAnthropicChatClientProvider : IChatClientProvider
 {
@@ -28,12 +28,12 @@ public sealed class VertexAnthropicChatClientProvider : IChatClientProvider
     private readonly Func<string, string?>? env;
     private readonly TimeProvider? time;
 
-    /// <summary>Провайдер по умолчанию: окружение процесса и системные часы.</summary>
+    /// <summary>默认提供程序：使用进程环境和系统时钟。</summary>
     public VertexAnthropicChatClientProvider()
     {
     }
 
-    /// <summary>Провайдер с подставным HTTP-обработчиком, окружением и часами (для тестов).</summary>
+    /// <summary>使用伪造的 HTTP 处理程序、环境和时钟的提供程序（用于测试）。</summary>
     public VertexAnthropicChatClientProvider(HttpMessageHandler? handler = null, Func<string, string?>? env = null, TimeProvider? time = null)
     {
         this.handler = handler;
@@ -48,7 +48,7 @@ public sealed class VertexAnthropicChatClientProvider : IChatClientProvider
     public IChatClient CreateChatClient(ChatProviderSettings settings) =>
         this.CreateChatClient(settings, this.handler ?? CreateInnerHandler(settings.BaseUrl), this.handler is null);
 
-    /// <summary>Создаёт клиента поверх готового обработчика HTTP (для тестов).</summary>
+    /// <summary>在现成的 HTTP 处理程序之上创建客户端（用于测试）。</summary>
     internal IChatClient CreateChatClient(ChatProviderSettings settings, HttpMessageHandler handler, bool ownsHandler = false)
     {
         var baseUrl = settings.BaseUrl?.ToString().TrimEnd('/') ?? string.Empty;
@@ -62,7 +62,7 @@ public sealed class VertexAnthropicChatClientProvider : IChatClientProvider
         var rewrite = new VertexAnthropicHandler(handler, baseUrl, settings.Model, auth, ownsHandler);
         var client = new AnthropicClient(new ClientOptions
         {
-            // Ключ Anthropic SDK обязателен конструктору; заголовок x-api-key обработчик удаляет.
+            // Anthropic SDK 的构造函数必须有密钥；处理程序会删除 x-api-key 标头。
             ApiKey = "vertex",
             BaseUrl = baseUrl,
             HttpClient = new HttpClient(rewrite, disposeHandler: true),
@@ -84,7 +84,7 @@ public sealed class VertexAnthropicChatClientProvider : IChatClientProvider
     }
 }
 
-/// <summary>Переписывает запрос Messages API в Vertex-вызов и подписывает его токеном Google Cloud.</summary>
+/// <summary>将 Messages API 请求改写为 Vertex 调用，并使用 Google Cloud 令牌对其进行签名。</summary>
 internal sealed class VertexAnthropicHandler : DelegatingHandler
 {
     private readonly string baseUrl;
@@ -178,7 +178,7 @@ internal sealed class VertexAnthropicHandler : DelegatingHandler
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)
     {
-        // В тестах обработчик принадлежит вызывающему — не освобождаем его.
+        // 在测试中，处理程序归调用方所有——因此不释放它。
         if (disposing && this.ownsInner)
         {
             base.Dispose(true);

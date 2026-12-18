@@ -8,8 +8,8 @@ using Anthropic.Exceptions;
 namespace Freehand.Anthropic;
 
 /// <summary>
-/// Ошибка HTTP-запроса к Anthropic с понятным текстом, признаком повтора и «Retry-After».
-/// Наследует <see cref="AnthropicApiException"/>, чтобы журнал и ядро узнавали HTTP-статус.
+/// 对 Anthropic 的 HTTP 请求错误，带有清晰的文本、是否可重试的标志以及「Retry-After」。
+/// 继承 <see cref="AnthropicApiException"/>，以便日志和核心能够识别 HTTP 状态。
 /// </summary>
 public sealed class AnthropicRequestException : AnthropicApiException
 {
@@ -38,7 +38,7 @@ public sealed class AnthropicRequestException : AnthropicApiException
         this.IsRetryable = isRetryable;
         this.RetryAfter = retryAfter;
         this.ServiceErrorCode = errorCode;
-        // Общие ключи для ядра: оно не ссылается на сборки провайдеров и читает признаки из Data.
+        // 供核心使用的通用键：核心不引用提供程序程序集，而是从 Data 中读取标志。
         this.Data["HttpStatus"] = (int)status;
         this.Data["IsRetryable"] = isRetryable;
         if (retryAfter is { } wait)
@@ -56,16 +56,16 @@ public sealed class AnthropicRequestException : AnthropicApiException
     /// <inheritdoc/>
     public override string Message => this.readable;
 
-    /// <summary>Можно ли повторить запрос (408/409/429/5xx и сетевые сбои без неисправимого кода).</summary>
+    /// <summary>是否可以重试请求（408/409/429/5xx 以及无不可恢复代码的网络故障）。</summary>
     public bool IsRetryable { get; }
 
-    /// <summary>Задержка из заголовка или тела ответа <c>Retry-After</c>.</summary>
+    /// <summary>来自响应头或响应体的 <c>Retry-After</c> 延迟。</summary>
     public TimeSpan? RetryAfter { get; }
 
-    /// <summary>Код ошибки сервиса (<c>error.type</c> или <c>error.code</c>), если он есть.</summary>
+    /// <summary>服务的错误代码（<c>error.type</c> 或 <c>error.code</c>），如果存在。</summary>
     public string? ServiceErrorCode { get; }
 
-    /// <summary>Переводит ответ с ошибкой по статусу в понятное сообщение.</summary>
+    /// <summary>根据状态码将错误响应转换为易于理解的消息。</summary>
     internal static AnthropicRequestException Translate(
         AnthropicApiException exception, ProviderCallState? state, Uri? baseUrl, string model)
     {
@@ -82,7 +82,7 @@ public sealed class AnthropicRequestException : AnthropicApiException
             message, ProviderTransport.ToStatus(status), body, retryAfter, retryable, errorCode, exception);
     }
 
-    /// <summary>Сетевой сбой или таймаут: ответа нет, повтор обычно имеет смысл.</summary>
+    /// <summary>网络故障或超时：没有响应，重试通常是有意义的。</summary>
     internal static AnthropicRequestException TranslateNetwork(
         Exception exception, ProviderCallState? state, Uri? baseUrl)
     {
@@ -196,7 +196,7 @@ public sealed class AnthropicRequestException : AnthropicApiException
         }
         catch (JsonException)
         {
-            // Не JSON — ниже возьмём заголовок HTML или обрезанный текст.
+            // 非 JSON —— 下面将获取 HTML 头部或截断的文本。
         }
 
         var title = Regex.Match(text, "<title>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
@@ -255,7 +255,7 @@ public sealed class AnthropicRequestException : AnthropicApiException
         }
         catch (JsonException)
         {
-            // Тело не JSON.
+            // 响应体不是 JSON。
         }
 
         return null;

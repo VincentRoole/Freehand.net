@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Лимиты ходов и стоимости, счётчики в meta.json, рассуждения и формула стоимости.</summary>
+/// <summary>回合与费用限额、meta.json 中的计数器、推理过程与费用公式。</summary>
 public sealed class LimitsAndMetaTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-limits-" + Guid.NewGuid().ToString("N"));

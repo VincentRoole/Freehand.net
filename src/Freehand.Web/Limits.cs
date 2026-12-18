@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Web;
 
-/// <summary>Остаток тарифа ChatGPT через Codex CLI app-server (порт limits.py).</summary>
+/// <summary>通过 Codex CLI app-server 获取 ChatGPT 套餐余量（limits.py 端口）。</summary>
 public static class Limits
 {
     private const int CodexTimeoutSeconds = 15;
@@ -17,7 +17,7 @@ public static class Limits
     private static readonly Lock Gate = new();
     private static readonly Dictionary<string, (double At, JsonObject Value)> Cache = new(StringComparer.Ordinal);
 
-    /// <summary>Остаток тарифа службы или null, если служба не умеет его сообщать (limits.read).</summary>
+    /// <summary>服务的套餐余量，若服务无法报告则为 null（limits.read）。</summary>
     public static JsonObject? Read(string service, string home, bool fresh = false)
     {
         if (service != "chatgpt")
@@ -44,7 +44,7 @@ public static class Limits
         return value;
     }
 
-    /// <summary>Установить программу, которая сообщает остаток службы (limits.install).</summary>
+    /// <summary>安装报告服务剩余额度（limits.install）的程序。</summary>
     public static JsonObject Install(string service, string home)
     {
         JsonObject result;

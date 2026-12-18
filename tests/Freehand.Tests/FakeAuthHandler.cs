@@ -5,50 +5,50 @@ using Freehand.Auth;
 
 namespace Freehand.Tests;
 
-/// <summary>Подставной сервер входа OpenAI: обмен кода, обновление, OIDC-документ, отзыв и список моделей.</summary>
+/// <summary>模拟的 OpenAI 登录服务器：代码交换、刷新、OIDC 文档、撤销及模型列表。</summary>
 internal sealed class FakeAuthHandler : HttpMessageHandler
 {
-    /// <summary>Базовый адрес входа, который проверяется в утверждении <c>iss</c> ID token.</summary>
+    /// <summary>登录基础地址，在 ID token 的 <c>iss</c> 断言中进行校验。</summary>
     public const string TestAuthBase = "https://auth.test";
 
-    /// <summary>Записанные формы token endpoint в порядке получения.</summary>
+    /// <summary>按接收顺序记录的 token endpoint 表单。</summary>
     public List<Dictionary<string, string>> Forms { get; } = [];
 
-    /// <summary>Записанные формы отзыва токена.</summary>
+    /// <summary>按接收顺序记录的令牌撤销表单。</summary>
     public List<Dictionary<string, string>> Revoked { get; } = [];
 
-    /// <summary>Области доступа, выдаваемые в ответе token endpoint.</summary>
+    /// <summary>在 token endpoint 响应中颁发的作用域。</summary>
     public string Scope { get; set; } = AuthStore.Scope;
 
-    /// <summary>Код ошибки обновления или <see langword="null"/>.</summary>
+    /// <summary>刷新错误代码或 <see langword="null"/>。</summary>
     public string? RefreshError { get; set; }
 
-    /// <summary>Nonce, полученный браузером из адреса авторизации.</summary>
+    /// <summary>浏览器从授权地址获取的 nonce。</summary>
     public string Nonce { get; set; } = string.Empty;
 
-    /// <summary>Если задан — ID token получит этот nonce вместо <see cref="Nonce"/>.</summary>
+    /// <summary>如果已设置 —— ID token 将使用此 nonce 而不是 <see cref="Nonce"/>。</summary>
     public string? TokenNonceOverride { get; set; }
 
-    /// <summary>Выданный клиентский идентификатор в ID token.</summary>
+    /// <summary>ID token 中颁发的客户端标识符。</summary>
     public string ClientId { get; set; } = "oaiapp_test";
 
-    /// <summary>Издатель ID token.</summary>
+    /// <summary>ID token 的颁发者。</summary>
     public string Issuer { get; set; } = TestAuthBase;
 
-    /// <summary>Сколько ответов выдано.</summary>
+    /// <summary>已颁发响应的数量。</summary>
     public int Issued { get; private set; }
 
-    /// <summary>Отозванный refresh token при ротации.</summary>
+    /// <summary>轮换时被撤销的 refresh token。</summary>
     public string ValidRefresh { get; set; } = "refresh-0";
 
-    /// <summary>Включает ротацию refresh token, как у настоящего сервера.</summary>
+    /// <summary>启用 refresh token 轮换，与真实服务器一致。</summary>
     public bool RotateRefreshTokens { get; set; }
 
-    /// <summary>JSON ответа списка моделей для входа с тарифом.</summary>
+    /// <summary>带套餐的登录所用的模型列表响应 JSON。</summary>
     public string ModelsJson { get; set; } =
         """{"models":[{"slug":"gpt-6.1-sol","display_name":"GPT-6.1 Sol","visibility":"list"},{"slug":"internal-x","display_name":"X","visibility":"hide"}]}""";
 
-    /// <summary>Все запросы в порядке отправки (адрес, метод, тело).</summary>
+    /// <summary>按发送顺序记录的所有请求（地址、方法、正文）。</summary>
     public List<(Uri Uri, HttpMethod Method, string Body)> Requests { get; } = [];
 
     protected override async Task<HttpResponseMessage> SendAsync(

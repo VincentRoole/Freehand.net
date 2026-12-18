@@ -7,14 +7,14 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Core;
 
-/// <summary>Один настроенный хук: команда оболочки и её таймаут в секундах.</summary>
-/// <param name="Command">Команда, как она задана в конфигурации.</param>
-/// <param name="TimeoutSeconds">Таймаут от 1 до 120 секунд (по умолчанию 15).</param>
+/// <summary>一个已配置的钩子：shell 命令及其以秒为单位的超时。</summary>
+/// <param name="Command">命令，与配置中指定的相同。</param>
+/// <param name="TimeoutSeconds">超时时间为 1 到 120 秒（默认 15 秒）。</param>
 public sealed record HookSpec(string Command, double TimeoutSeconds);
 
 /// <summary>
-/// Пользовательские хуки жизненного цикла (порт <c>freehand/hooks.py</c>), задаваемые только в личном
-/// <c>~/.freehand/config.json</c> (никогда из репозитория):
+/// 用户自定义生命周期钩子（<c>freehand/hooks.py</c> 的移植），只能在个人
+/// <c>~/.freehand/config.json</c> 中配置（绝不能来自仓库）：
 /// <code>
 /// {"hooks": {
 ///   "pre_bash":  [{"command": "~/.freehand/hooks/check.sh", "timeout_s": 10}],
@@ -22,31 +22,31 @@ public sealed record HookSpec(string Command, double TimeoutSeconds);
 ///   "post_turn": ["~/.freehand/hooks/notify.sh"]
 /// }}
 /// </code>
-/// Каждому хуку в stdin уходит JSON-событие. Ненулевой код <c>pre_bash</c> запрещает команду и возвращает свой stderr
-/// (или stdout) причиной; остальные хуки только наблюдают и никогда не роняют ход. Freehand ждёт саму команду хука;
-/// фоновые процессы, которые она запустила, продолжают работать.
+/// 每个钩子通过 stdin 接收 JSON 事件。<c>pre_bash</c> 返回非零代码将禁止该命令，并以其 stderr
+/// （或 stdout）作为原因返回；其余钩子仅作观察，绝不会导致回合失败。Freehand 只等待钩子命令本身；
+/// 由它启动的后台进程将继续运行。
 /// </summary>
 public sealed class UserHooks
 {
-    /// <summary>Событие начала сессии.</summary>
+    /// <summary>会话开始事件。</summary>
     public const string OnSessionStart = "on_session_start";
 
-    /// <summary>Событие перед командой оболочки модели (блокирующее).</summary>
+    /// <summary>模型 Shell 命令执行前事件（阻塞）。</summary>
     public const string PreBash = "pre_bash";
 
-    /// <summary>Событие после команды оболочки модели.</summary>
+    /// <summary>模型 Shell 命令执行后事件。</summary>
     public const string PostBash = "post_bash";
 
-    /// <summary>Событие после хода (задачи).</summary>
+    /// <summary>一轮（任务）结束后事件。</summary>
     public const string PostTurn = "post_turn";
 
-    /// <summary>Таймаут хука по умолчанию, секунд.</summary>
+    /// <summary>默认钩子超时，单位秒。</summary>
     public const double DefaultTimeoutSeconds = 15.0;
 
-    /// <summary>Наибольший таймаут хука, секунд.</summary>
+    /// <summary>最大的钩子超时，单位秒。</summary>
     public const double MaxTimeoutSeconds = 120.0;
 
-    /// <summary>Все известные события.</summary>
+    /// <summary>所有已知事件。</summary>
     public static readonly IReadOnlyList<string> Events = [OnSessionStart, PreBash, PostBash, PostTurn];
 
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -57,18 +57,18 @@ public sealed class UserHooks
     {
     }
 
-    /// <summary>Есть ли хоть один настроенный хук.</summary>
+    /// <summary>是否至少配置了一个钩子。</summary>
     public bool IsEmpty => this.configured.Values.All(list => list.Count == 0);
 
-    /// <summary>Хуки, настроенные на событие, в порядке конфигурации.</summary>
-    /// <param name="eventName">Имя события.</param>
+    /// <summary>针对某事件配置的钩子，按配置顺序排列。</summary>
+    /// <param name="eventName">事件名称。</param>
     public IReadOnlyList<HookSpec> Specs(string eventName) =>
         this.configured.TryGetValue(eventName, out var list) ? list : [];
 
     /// <summary>
-    /// Читает хуки из <c>&lt;home&gt;/config.json</c> (раздел <c>hooks</c>). Файла нет или он битый — <see langword="null"/>.
+    /// 从 <c>&lt;home&gt;/config.json</c>（<c>hooks</c> 部分）读取钩子。文件不存在或已损坏时返回 <see langword="null"/>。
     /// </summary>
-    /// <param name="home">Домашний каталог Freehand; <see langword="null"/> — <see cref="FreehandPaths.Home"/>.</param>
+    /// <param name="home">Freehand 主目录；<see langword="null"/> 表示使用 <see cref="FreehandPaths.Home"/>。</param>
     public static UserHooks? Load(string? home = null)
     {
         var path = Path.Combine(home ?? FreehandPaths.Home(), "config.json");
@@ -82,8 +82,8 @@ public sealed class UserHooks
         }
     }
 
-    /// <summary>Разбирает JSON настроек: строка команды или <c>{"command": …, "timeout_s": …}</c>, одна запись или массив.</summary>
-    /// <param name="json">Текст config.json (или только объект с <c>hooks</c>).</param>
+    /// <summary>解析设置 JSON：命令字符串或 <c>{"command": …, "timeout_s": …}</c>，单条记录或数组。</summary>
+    /// <param name="json">config.json 文本（或仅包含 <c>hooks</c> 的对象）。</param>
     public static UserHooks Parse(string json)
     {
         var hooks = new UserHooks();
@@ -153,12 +153,12 @@ public sealed class UserHooks
     }
 
     /// <summary>
-    /// Запускает хуки события и возвращает причину запрета, если какой-то <c>pre_bash</c> завершился ненулевым кодом.
-    /// Таймаут — «hook timed out after Ns», сбой запуска — «hook could not run (…)», пустой вывод — «hook exited with status N».
+    /// 运行事件钩子，若任一 <c>pre_bash</c> 以非零码退出则返回禁止原因。
+    /// 超时返回「hook timed out after Ns」，启动失败返回「hook could not run (…)」，输出为空返回「hook exited with status N」。
     /// </summary>
-    /// <param name="eventName">Имя события.</param>
-    /// <param name="payload">Поля события (к <c>event</c> они добавляются в JSON).</param>
-    /// <param name="cwd">Рабочий каталог хука; пусто или не существует — каталог не меняется.</param>
+    /// <param name="eventName">事件名称。</param>
+    /// <param name="payload">事件字段（它们会与 <c>event</c> 一起添加到 JSON 中）。</param>
+    /// <param name="cwd">钩子的工作目录；为空或不存在时不更改目录。</param>
     public string? RunBlocking(string eventName, JsonObject payload, string? cwd)
     {
         foreach (var spec in this.Specs(eventName))
@@ -180,12 +180,12 @@ public sealed class UserHooks
     }
 
     /// <summary>
-    /// Запускает хуки <c>pre_bash</c> для команды оболочки модели (порт <c>hooks.py: pre_bash</c>): причина запрета
-    /// или <see langword="null"/>, если команда разрешена.
+    /// 为模型 Shell 命令运行 <c>pre_bash</c> 钩子（移植自 <c>hooks.py: pre_bash</c>）：返回禁止原因，
+    /// 若命令被允许则返回 <see langword="null"/>。
     /// </summary>
-    /// <param name="session">Имя каталога сессии (поле <c>session</c> события).</param>
-    /// <param name="workingDirectory">Рабочий каталог (поле <c>cwd</c> и каталог запуска хука).</param>
-    /// <param name="command">Команда, которую собирается выполнить модель.</param>
+    /// <param name="session">会话目录名称（事件的 <c>session</c> 字段）。</param>
+    /// <param name="workingDirectory">工作目录（事件的 <c>cwd</c> 字段及钩子运行目录）。</param>
+    /// <param name="command">模型准备执行的命令。</param>
     public string? RunPreBash(string session, string workingDirectory, string command) =>
         this.RunBlocking(
             PreBash,
@@ -198,13 +198,13 @@ public sealed class UserHooks
             workingDirectory);
 
     /// <summary>
-    /// Готовый обработчик <see cref="AgentOptions.PreBashHook"/> для <c>pre_bash</c> из конфигурации: вызывается
-    /// перед каждой командой оболочки модели; ненулевой код хука возвращает причину запрета и вызывает
-    /// <paramref name="blocked"/>. Без настроенных <c>pre_bash</c> — <see langword="null"/>.
+    /// 从配置生成的 <see cref="AgentOptions.PreBashHook"/> 处理器，用于 <c>pre_bash</c>：在模型的每条 shell 命令之前调用；
+    /// 钩子返回非零代码时返回禁止原因并触发
+    /// <paramref name="blocked"/>。未配置 <c>pre_bash</c> 时为 <see langword="null"/>。
     /// </summary>
-    /// <param name="session">Имя каталога сессии.</param>
-    /// <param name="workingDirectory">Рабочий каталог.</param>
-    /// <param name="blocked">Куда сообщить причину запрета (для журнала и ленты).</param>
+    /// <param name="session">会话目录名。</param>
+    /// <param name="workingDirectory">工作目录。</param>
+    /// <param name="blocked">报告禁止原因的位置（用于日志和动态）。</param>
     public Func<string, string?>? PreBashHook(string session, string workingDirectory, Action<string>? blocked = null)
     {
         if (this.Specs(PreBash).Count == 0)
@@ -225,10 +225,10 @@ public sealed class UserHooks
         };
     }
 
-    /// <summary>Запускает наблюдательные хуки события; результат и сбои не влияют на ход.</summary>
-    /// <param name="eventName">Имя события.</param>
-    /// <param name="payload">Поля события.</param>
-    /// <param name="cwd">Рабочий каталог хука.</param>
+    /// <summary>运行事件的通知型钩子；结果和失败不影响流程。</summary>
+    /// <param name="eventName">事件名称。</param>
+    /// <param name="payload">事件字段。</param>
+    /// <param name="cwd">钩子的工作目录。</param>
     public void Run(string eventName, JsonObject payload, string? cwd)
     {
         foreach (var spec in this.Specs(eventName))
@@ -280,7 +280,7 @@ public sealed class UserHooks
         };
         if (OperatingSystem.IsWindows())
         {
-            // cmd.exe разбирает строку сам: /s снимает внешние кавычки, а внутренние (пути с пробелами) остаются.
+            // cmd.exe 自行解析字符串：/s 会去掉外层引号，内层引号（含空格的路径）保留。
             info.Arguments = $"/d /s /c \"{command}\"";
         }
         else
@@ -318,14 +318,14 @@ public sealed class UserHooks
                 }
                 catch (InvalidOperationException)
                 {
-                    // процесс уже завершился
+                    // 进程已经结束
                 }
 
                 return (-1, string.Empty, string.Empty,
                     $"hook timed out after {spec.TimeoutSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s");
             }
 
-            // Фоновый потомок хука может держать каналы вывода открытыми: ждём их недолго, не до его конца.
+            // 钩子的后台子进程可能使输出管道保持打开：我们只短暂等待，不等到它结束。
             var stdoutTask = process.StandardOutput.ReadToEndAsync();
             var stderrTask = process.StandardError.ReadToEndAsync();
             if (!Task.WaitAll([stdoutTask, stderrTask], 1000))
@@ -336,7 +336,7 @@ public sealed class UserHooks
                 }
                 catch (InvalidOperationException)
                 {
-                    // процесс уже завершился
+                    // 进程已经结束
                 }
             }
 
@@ -354,7 +354,7 @@ public sealed class UserHooks
         }
     }
 
-    // Оболочка cmd.exe на Windows не раскрывает «~»: начальный «~/» заменяется домашним каталогом сами.
+    // Windows 上的 cmd.exe shell 不展开「~」：开头的「~/」由我们自己替换为主目录。
     private static string ExpandTilde(string command)
     {
         if (!command.StartsWith("~", StringComparison.Ordinal))

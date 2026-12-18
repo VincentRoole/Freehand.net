@@ -3,22 +3,22 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Catalog;
 
-/// <summary>Возможности модели из каталога: окно контекста, лимит ответа, входные модальности и рассуждения.</summary>
-/// <param name="ContextWindow">Окно контекста в токенах.</param>
-/// <param name="MaxOutputTokens">Лимит токенов ответа.</param>
-/// <param name="InputModalities">Отсортированные входные модальности (например, <c>image</c>, <c>text</c>).</param>
-/// <param name="Reasoning">Умеет ли модель рассуждать.</param>
+/// <summary>目录中的模型能力：上下文窗口、回复上限、输入模态和推理能力。</summary>
+/// <param name="ContextWindow">以 token 计的上下文窗口。</param>
+/// <param name="MaxOutputTokens">回复 token 上限。</param>
+/// <param name="InputModalities">已排序的输入模态（例如 <c>image</c>、<c>text</c>）。</param>
+/// <param name="Reasoning">模型是否具备推理能力。</param>
 public sealed record ModelCapabilities(
     int? ContextWindow = null,
     int? MaxOutputTokens = null,
     IReadOnlyList<string>? InputModalities = null,
     bool? Reasoning = null)
 {
-    /// <summary>Ни одно поле не задано.</summary>
+    /// <summary>所有字段均未设置。</summary>
     public bool IsEmpty => this.ContextWindow is null && this.MaxOutputTokens is null
                            && this.InputModalities is null && this.Reasoning is null;
 
-    /// <summary>Представляет возможности как JSON-объект с полями каталога.</summary>
+    /// <summary>以带目录字段的 JSON 对象形式表示各项能力。</summary>
     public JsonObject ToJsonObject()
     {
         var result = new JsonObject();
@@ -53,18 +53,18 @@ public sealed record ModelCapabilities(
 }
 
 /// <summary>
-/// Модельные метаданные из каталога (порт <c>modelmetadata.py</c>): разбор снимка, консервативное объединение
-/// нескольких провайдеров и уровни рассуждений по сервису. Встроенный снимок читается без сети.
+/// 目录中的模型元数据（<c>modelmetadata.py</c> 的移植）：解析快照、保守地合并
+/// 多个提供者的数据，以及按服务划分的推理等级。内嵌快照的读取不依赖网络。
 /// </summary>
 public static class ModelMetadata
 {
-    /// <summary>Поля лимитов, которые переносятся из каталога.</summary>
+    /// <summary>从目录中迁移的限额相关字段。</summary>
     public static readonly IReadOnlyList<string> Limits = ["context_window", "max_output_tokens"];
 
-    /// <summary>Уровни рассуждений в порядке от выключенного к максимальному.</summary>
+    /// <summary>按从关闭到最高的顺序排列的推理等级。</summary>
     public static readonly IReadOnlyList<string> Levels = ["none", "low", "medium", "high", "xhigh", "max"];
 
-    /// <summary>Уровни, которые предлагаются модели без опубликованного списка.</summary>
+    /// <summary>对于未发布等级列表的模型所建议的等级。</summary>
     public static readonly IReadOnlyList<string> DefaultEfforts = ["low", "medium", "high", "xhigh", "max"];
 
     private static readonly (string Host, string Service)[] HostProviders =
@@ -79,7 +79,7 @@ public static class ModelMetadata
     private static readonly Lazy<Dictionary<string, ModelCapabilities>> BundledModels = new(LoadBundled);
     private static readonly Lazy<Dictionary<string, Dictionary<string, string>>> BundledEffortTables = new(LoadBundledEfforts);
 
-    /// <summary>Оставляет только публичные и корректные поля возможностей; пустой и неверный ввод даёт пустой набор.</summary>
+    /// <summary>仅保留公开且有效的能力字段；空输入或无效输入返回空集合。</summary>
     public static ModelCapabilities Clean(JsonNode? value)
     {
         if (value is not JsonObject obj)
@@ -135,7 +135,7 @@ public static class ModelMetadata
         return new ModelCapabilities(contextWindow, maxOutputTokens, modalities, reasoning);
     }
 
-    /// <summary>Возможности модели по записи каталога (<c>limit</c>, <c>modalities</c>, <c>reasoning</c>).</summary>
+    /// <summary>根据目录记录（<c>limit</c>、<c>modalities</c>、<c>reasoning</c>）获取的模型能力。</summary>
     public static ModelCapabilities Capabilities(JsonNode? info)
     {
         if (info is not JsonObject obj)
@@ -156,10 +156,10 @@ public static class ModelMetadata
     }
 
     /// <summary>
-    /// Строит таблицу возможностей по каталогу провайдеров. Точные идентификаторы сохраняются; короткое имя без
-    /// провайдера добавляется, только если не совпадает с точным идентификатором. Лимиты нескольких провайдеров
-    /// сводятся к наименьшему, модальности — к пересечению, рассуждения — к «все умеют». Результат детерминирован
-    /// и не зависит от порядка провайдеров в каталоге.
+    /// 根据提供程序目录构建能力表。精确标识符会保留；不带提供程序的短名称
+    /// 仅在不与精确标识符重复时才添加。多个提供程序的限额取最小值，模态取交集，
+    /// 推理取“全部支持”。结果是确定性的，
+    /// 不依赖目录中提供程序的顺序。
     /// </summary>
     public static Dictionary<string, ModelCapabilities> Build(JsonNode? catalog)
     {
@@ -270,8 +270,8 @@ public static class ModelMetadata
     }
 
     /// <summary>
-    /// Уровни рассуждений модели одной строкой через пробел (<c>"low high max"</c>); <c>""</c> — рассуждения
-    /// нельзя настроить; <see langword="null"/> — неизвестно. Модель с переключателем получает <c>"none high"</c>.
+    /// 模型推理等级，以空格分隔的单行字符串（<c>"low high max"</c>）；<c>""</c> 表示
+    /// 不可配置推理；<see langword="null"/> 表示未知。带开关的模型为 <c>"none high"</c>。
     /// </summary>
     public static string? EffortLevels(JsonNode? options)
     {
@@ -332,7 +332,7 @@ public static class ModelMetadata
         return string.Join(" ", Levels.Where(levels.Contains));
     }
 
-    /// <summary>Оставляет в таблице уровней только корректные модели и уровни из <see cref="Levels"/>.</summary>
+    /// <summary>在层级表中仅保留来自 <see cref="Levels"/> 的正确模型和层级。</summary>
     public static Dictionary<string, Dictionary<string, string>> CleanEfforts(JsonNode? value)
     {
         var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
@@ -365,8 +365,8 @@ public static class ModelMetadata
     }
 
     /// <summary>
-    /// Строит таблицу <c>{сервис: {модель: уровни}}</c>; сервис — хост адреса API, а без адреса — имя провайдера.
-    /// Если два провайдера делят хост, у модели остаются только уровни, которые принимают оба.
+    /// 构建表 <c>{服务: {模型: 层级}}</c>；服务是 API 地址的主机，无地址时则为提供者名称。
+    /// 如果两个提供者共享同一主机，模型仅保留双方都接受的层级。
     /// </summary>
     public static Dictionary<string, Dictionary<string, string>> BuildEfforts(JsonNode? catalog)
     {
@@ -416,8 +416,8 @@ public static class ModelMetadata
     }
 
     /// <summary>
-    /// Уровни, которые сервис по адресу <paramref name="apiBase"/> публикует для <paramref name="model"/>:
-    /// пустой список — настроить нельзя, <see langword="null"/> — неизвестно.
+    /// 位于地址 <paramref name="apiBase"/> 的服务为 <paramref name="model"/> 发布的层级：
+    /// 空列表表示不可配置，<see langword="null"/> 表示未知。
     /// </summary>
     public static IReadOnlyList<string>? Efforts(
         IReadOnlyList<Dictionary<string, Dictionary<string, string>>> tables, string? apiBase, string? model)
@@ -473,13 +473,13 @@ public static class ModelMetadata
         return null;
     }
 
-    /// <summary>Встроенные возможности моделей из <c>model-metadata.json</c>; при отсутствии снимка — пустая таблица.</summary>
+    /// <summary>来自 <c>model-metadata.json</c> 的模型内置能力；若快照不存在，则为空表。</summary>
     public static IReadOnlyDictionary<string, ModelCapabilities> Bundled() => BundledModels.Value;
 
-    /// <summary>Встроенные уровни рассуждений из <c>model-metadata.json</c>.</summary>
+    /// <summary><c>model-metadata.json</c> 中内置的推理级别。</summary>
     public static Dictionary<string, Dictionary<string, string>> BundledEfforts() => BundledEffortTables.Value;
 
-    /// <summary>Возможности модели из встроенного снимка; каждый вызов возвращает независимую копию.</summary>
+    /// <summary>内置快照中的模型能力；每次调用返回独立的副本。</summary>
     public static ModelCapabilities Lookup(string? model)
     {
         if (string.IsNullOrEmpty(model) || !Bundled().TryGetValue(model, out var found))

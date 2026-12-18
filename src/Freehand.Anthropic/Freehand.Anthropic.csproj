@@ -3,7 +3,7 @@
     <RootNamespace>Freehand.Anthropic</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Официальный SDK Anthropic: в нём же адаптер AsIChatClient к Microsoft.Extensions.AI -->
+    <!-- Anthropic 官方 SDK：其中还包含连接到 Microsoft.Extensions.AI 的 AsIChatClient 适配器 -->
     <PackageReference Include="Anthropic" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
   </ItemGroup>

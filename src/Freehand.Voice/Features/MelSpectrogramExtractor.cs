@@ -3,7 +3,7 @@ using SystemComplex = System.Numerics.Complex;
 
 namespace Freehand.Voice.Features;
 
-/// <summary>Вычисление спектра мощности |FFT(x * window)|² и 64-канальной log-mel спектрограммы для GigaAM.</summary>
+/// <summary>计算功率谱 |FFT(x * window)|² 以及供 GigaAM 使用的 64 通道 log-mel 频谱图。</summary>
 public sealed class MelSpectrogramExtractor
 {
     private const int SampleRate = 16000;

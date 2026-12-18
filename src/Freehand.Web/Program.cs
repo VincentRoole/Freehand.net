@@ -2,7 +2,7 @@ using System.Text;
 using Freehand.Core;
 using Freehand.Web;
 
-// freehand-web — локальный HTTP-сервер браузерного интерфейса Freehand: только 127.0.0.1, токен в адресе запуска.
+// freehand-web — Freehand 浏览器界面的本地 HTTP 服务器：仅限 127.0.0.1，令牌包含在启动地址中。
 internal static class Program
 {
     private const string Help = """

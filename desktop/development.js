@@ -1,4 +1,4 @@
-// Запуску из исходников нужны текущие файлы страницы, даже пока старый сервис держит ход или терминал.
+// 从源码运行需要页面的当前文件，即使旧服务仍在处理请求或终端占用中。
 const fs = require("node:fs");
 const path = require("node:path");
 const installed = new WeakSet();
@@ -11,16 +11,16 @@ function install(session, root, origin) {
     .filter((entry) => entry.isFile() && types[path.extname(entry.name)])
     .map(({ name }) => [name === "index.html" ? "/" : `/${name}`, path.join(root, name)]));
   session.protocol.handle("http", async (request) => {
-    // Аутентификация, перенаправления, поток API и заголовки безопасности остаются за сервисом.
+    // 身份验证、重定向、API 流程和安全响应头仍由服务负责。
     const response = await session.fetch(request, { bypassCustomProtocolHandlers: true });
     const url = new URL(request.url);
     const file = url.origin === origin() && request.method === "GET" ? files.get(url.pathname) : null;
-    // 404 приходит после проверки входа сервисом: сервис старше файла, добавленного в страницу позже.
+    // 404 是在服务检查登录之后出现的：服务比后来才添加到页面中的文件更早。
     const added = response.status === 404 && url.pathname !== "/";
     if (!file || (response.status !== 200 && !added)) return response;
     let body = await fs.promises.readFile(file);
     if (url.pathname === "/") {
-      // сервис ставит выбранную тему на страницу (server.themed); страница с диска её сохраняет
+      // 服务会把所选主题应用到页面（server.themed）；从磁盘加载的页面会将其保存下来
       const theme = (await response.text()).match(/^<html[^>]*\sdata-theme="(light|dark)"/m)?.[1];
       if (theme) body = Buffer.from(String(body).replace("<html", `<html data-theme="${theme}"`));
     } else await response.body?.cancel();

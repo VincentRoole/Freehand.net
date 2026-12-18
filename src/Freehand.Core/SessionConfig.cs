@@ -7,8 +7,8 @@ using System.Text.Json.Nodes;
 namespace Freehand.Core;
 
 /// <summary>
-/// Файл настроек сессии <c>config.json</c> (ключи <c>DEFAULT_CONFIG</c> оригинала): модель, провайдер, рабочий
-/// каталог, рассуждения, сжатие, лимиты, политика окружения и прочие настройки запуска. Общий для Host, Web, CLI и ядра.
+/// 会话设置文件 <c>config.json</c>（原版的 <c>DEFAULT_CONFIG</c> 键）：模型、提供商、工作
+/// 目录、推理、压缩、限制、环境策略及其他启动设置。Host、Web、CLI 和核心共用。
 /// </summary>
 public sealed class SessionConfig
 {
@@ -20,7 +20,7 @@ public sealed class SessionConfig
 
     private readonly JsonObject root;
 
-    /// <summary>Пустые настройки (все значения — по умолчанию).</summary>
+    /// <summary>空设置（所有值均为默认值）。</summary>
     public SessionConfig()
     {
         this.root = new JsonObject();
@@ -31,262 +31,262 @@ public sealed class SessionConfig
         this.root = root;
     }
 
-    /// <summary>Ключ модели (по умолчанию <c>gpt-6-astra</c>).</summary>
+    /// <summary>模型密钥（默认为 <c>gpt-6-astra</c>）。</summary>
     public string Model
     {
         get => this.GetString("model") ?? "gpt-6-astra";
         set => this.Set("model", value);
     }
 
-    /// <summary>Формат API: <c>openai-responses</c>, <c>openai-chat</c> или <c>anthropic</c>.</summary>
+    /// <summary>API 格式：<c>openai-responses</c>、<c>openai-chat</c> 或 <c>anthropic</c>。</summary>
     public string Provider
     {
         get => this.GetString("provider") ?? "openai-responses";
         set => this.Set("provider", value);
     }
 
-    /// <summary>Адрес API.</summary>
+    /// <summary>API 地址。</summary>
     public string ApiBase
     {
         get => this.GetString("api_base") ?? "https://api.openai.com/v1";
         set => this.Set("api_base", value);
     }
 
-    /// <summary>Имя переменной окружения с ключом API (сам ключ в файле не хранится).</summary>
+    /// <summary>存储 API 密钥的环境变量名称（密钥本身不存储在文件中）。</summary>
     public string? ApiKeyEnv
     {
         get => this.GetString("api_key_env");
         set => this.Set("api_key_env", value);
     }
 
-    /// <summary>Способ входа: <c>auto</c>, <c>api_key</c>, <c>chatgpt</c>, <c>google</c>, <c>none</c>.</summary>
+    /// <summary>登录方式：<c>auto</c>、<c>api_key</c>、<c>chatgpt</c>、<c>google</c>、<c>none</c>。</summary>
     public string Auth
     {
         get => this.GetString("auth") ?? "auto";
         set => this.Set("auth", value);
     }
 
-    /// <summary>Рабочий каталог команд и проекта.</summary>
+    /// <summary>命令与项目的工作目录。</summary>
     public string? Workdir
     {
         get => this.GetString("workdir");
         set => this.Set("workdir", value);
     }
 
-    /// <summary>Усилие рассуждения: <c>low</c>, <c>medium</c>, <c>high</c>, <c>xhigh</c>, <c>max</c>, <c>off</c>.</summary>
+    /// <summary>推理力度：<c>low</c>、<c>medium</c>、<c>high</c>、<c>xhigh</c>、<c>max</c>、<c>off</c>。</summary>
     public string ReasoningEffort
     {
         get => this.GetString("reasoning_effort") ?? "high";
         set => this.Set("reasoning_effort", value);
     }
 
-    /// <summary>Сводка рассуждений: <c>auto</c>, <c>concise</c>, <c>detailed</c>; <see langword="null"/> — не просить.</summary>
+    /// <summary>推理摘要：<c>auto</c>、<c>concise</c>、<c>detailed</c>；<see langword="null"/> — 不请求。</summary>
     public string? ReasoningSummary
     {
         get => this.GetString("reasoning_summary");
         set => this.Set("reasoning_summary", value);
     }
 
-    /// <summary>Уровень обработки запроса (например, <c>priority</c>).</summary>
+    /// <summary>请求处理级别（例如 <c>priority</c>）。</summary>
     public string? ServiceTier
     {
         get => this.GetString("service_tier");
         set => this.Set("service_tier", value);
     }
 
-    /// <summary>Стриминг ответа (по умолчанию включён).</summary>
+    /// <summary>响应流式输出（默认开启）。</summary>
     public bool Stream
     {
         get => this.GetBool("stream", true);
         set => this.Set("stream", value);
     }
 
-    /// <summary>Передавать идентификатор сессии как ключ кэша промпта.</summary>
+    /// <summary>将会话标识符作为提示词缓存键传递。</summary>
     public bool PromptCacheKey
     {
         get => this.GetBool("prompt_cache_key", true);
         set => this.Set("prompt_cache_key", value);
     }
 
-    /// <summary>Инструкции о прогрессе и напоминания о молчании.</summary>
+    /// <summary>关于进度指示与保持沉默的提醒说明。</summary>
     public bool ProgressUpdates
     {
         get => this.GetBool("progress_updates", false);
         set => this.Set("progress_updates", value);
     }
 
-    /// <summary>Предел выходных токенов одного вызова модели; <see langword="null"/> — без предела.</summary>
+    /// <summary>单次模型调用的输出 token 上限；<see langword="null"/> — 无限制。</summary>
     public int? MaxOutputTokens
     {
         get => this.GetInt("max_output_tokens");
         set => this.Set("max_output_tokens", value);
     }
 
-    /// <summary>Разрешать несколько вызовов инструментов в одном ответе.</summary>
+    /// <summary>允许在同一次响应中进行多次工具调用。</summary>
     public bool ParallelToolCalls
     {
         get => this.GetBool("parallel_tool_calls", true);
         set => this.Set("parallel_tool_calls", value);
     }
 
-    /// <summary>Хранить зашифрованные рассуждения в истории.</summary>
+    /// <summary>在历史记录中保存加密的推理内容。</summary>
     public bool KeepReasoningItems
     {
         get => this.GetBool("keep_reasoning_items", true);
         set => this.Set("keep_reasoning_items", value);
     }
 
-    /// <summary>Настройки сжатия контекста.</summary>
+    /// <summary>上下文压缩设置。</summary>
     public CompactionOptions Compaction
     {
         get => ParseCompaction(this.root["compaction"]);
         set => this.Set("compaction", CompactionJson(value));
     }
 
-    /// <summary>Лимит ходов; <see langword="null"/> — без предела (интерактивный режим).</summary>
+    /// <summary>轮次上限；<see langword="null"/> — 无限制（交互模式）。</summary>
     public int? MaxTurns
     {
         get => this.root.ContainsKey("max_turns") ? this.GetInt("max_turns") : 1000;
         set => this.Set("max_turns", value);
     }
 
-    /// <summary>Предел суммарной стоимости сессии в долларах.</summary>
+    /// <summary>会话总费用上限（以美元计）。</summary>
     public decimal? MaxCostUsd
     {
         get => this.GetDecimal("max_cost_usd");
         set => this.Set("max_cost_usd", value);
     }
 
-    /// <summary>Таймаут команды оболочки по умолчанию, секунд.</summary>
+    /// <summary>shell 命令的默认超时时间，单位为秒。</summary>
     public int BashTimeoutSeconds
     {
         get => this.GetInt("bash_timeout_s") ?? 120;
         set => this.Set("bash_timeout_s", value);
     }
 
-    /// <summary>Сколько символов вывода команды показывается модели.</summary>
+    /// <summary>向模型展示的命令输出字符数。</summary>
     public int ToolOutputMaxChars
     {
         get => this.GetInt("tool_output_max_chars") ?? 40_000;
         set => this.Set("tool_output_max_chars", value);
     }
 
-    /// <summary>Наибольший размер прикладываемой картинки, байт.</summary>
+    /// <summary>附图的最大大小，单位为字节。</summary>
     public int ImageMaxBytes
     {
         get => this.GetInt("image_max_bytes") ?? 4_000_000;
         set => this.Set("image_max_bytes", value);
     }
 
-    /// <summary>Окно контекста модели в токенах.</summary>
+    /// <summary>模型的上下文窗口（以 token 计）。</summary>
     public int? ContextWindow
     {
         get => this.GetInt("context_window");
         set => this.Set("context_window", value);
     }
 
-    /// <summary>Дописывать строку счётчика после каждого хода.</summary>
+    /// <summary>在每轮之后追加计数器行。</summary>
     public bool StatusLine
     {
         get => this.GetBool("status_line", true);
         set => this.Set("status_line", value);
     }
 
-    /// <summary>Возвращать прежние рассуждения в Chat Completions: <c>auto</c>, <c>true</c>, <c>false</c>.</summary>
+    /// <summary>在 Chat Completions 中返回先前的推理内容：<c>auto</c>、<c>true</c>、<c>false</c>。</summary>
     public string SendReasoning
     {
         get => this.GetString("send_reasoning") ?? "auto";
         set => this.Set("send_reasoning", value);
     }
 
-    /// <summary>Повторы HTTP-запроса при 5xx.</summary>
+    /// <summary>遇到 5xx 时重试 HTTP 请求。</summary>
     public int RequestMaxRetries
     {
         get => this.GetInt("request_max_retries") ?? 4;
         set => this.Set("request_max_retries", value);
     }
 
-    /// <summary>Повторы потока при 408/409/429 и обрыве.</summary>
+    /// <summary>遇到 408/409/429 及连接中断时重试流式请求。</summary>
     public int StreamMaxRetries
     {
         get => this.GetInt("stream_max_retries") ?? 5;
         set => this.Set("stream_max_retries", value);
     }
 
-    /// <summary>Ждать ли потерянную удалённую сеть без ограничения числа попыток.</summary>
+    /// <summary>是否在丢失远程网络时无限次尝试等待。</summary>
     public bool UnboundedConnectionRetries
     {
         get => this.GetBool("unbounded_connection_retries", true);
         set => this.Set("unbounded_connection_retries", value);
     }
 
-    /// <summary>Миллисекунд без данных потока до переподключения.</summary>
+    /// <summary>流无数据的毫秒数，超过即重新连接。</summary>
     public int StreamIdleTimeoutMs
     {
         get => this.GetInt("stream_idle_timeout_ms") ?? 300_000;
         set => this.Set("stream_idle_timeout_ms", value);
     }
 
-    /// <summary>Необязательный предел суммарного ожидания повторов, секунд.</summary>
+    /// <summary>可选的重试总等待时间上限，单位秒。</summary>
     public double? RetryBudgetSeconds
     {
         get => this.GetDouble("retry_budget_s");
         set => this.Set("retry_budget_s", value);
     }
 
-    /// <summary>Интервал обновления кэша промпта Anthropic во время команды, секунд.</summary>
+    /// <summary>命令执行期间 Anthropic 提示词缓存的刷新间隔，单位秒。</summary>
     public int? CacheKeepaliveSeconds
     {
         get => this.GetInt("cache_keepalive_s");
         set => this.Set("cache_keepalive_s", value);
     }
 
-    /// <summary>Сколько раз обновлять кэш промпта за одну команду.</summary>
+    /// <summary>单条命令期间刷新提示词缓存的次数。</summary>
     public int? CacheKeepaliveMax
     {
         get => this.GetInt("cache_keepalive_max");
         set => this.Set("cache_keepalive_max", value);
     }
 
-    /// <summary>Дополнительные поля тела запроса (объект).</summary>
+    /// <summary>额外的请求体字段（对象）。</summary>
     public JsonNode? RequestExtra
     {
         get => this.root["request_extra"]?.DeepClone();
         set => this.SetNode("request_extra", value);
     }
 
-    /// <summary>Карта «префикс шлюза → аккаунт» (объект).</summary>
+    /// <summary>「网关前缀 → 账户」映射（对象）。</summary>
     public JsonNode? Accounts
     {
         get => this.root["accounts"]?.DeepClone();
         set => this.SetNode("accounts", value);
     }
 
-    /// <summary>Цены модели за токен (<c>input</c>, <c>cached_input</c>, <c>cache_write</c>, <c>output</c>, <c>long</c>).</summary>
+    /// <summary>模型每 token 价格（<c>input</c>、<c>cached_input</c>、<c>cache_write</c>、<c>output</c>、<c>long</c>）。</summary>
     public JsonNode? PricingPerToken
     {
         get => this.root["pricing_per_token"]?.DeepClone();
         set => this.SetNode("pricing_per_token", value);
     }
 
-    /// <summary>Политика окружения команд оболочки.</summary>
+    /// <summary>Shell 命令的环境变量策略。</summary>
     public ShellEnvironmentPolicy? ShellEnvironmentPolicy
     {
         get => Core.ShellEnvironmentPolicy.Parse(this.root["shell_environment_policy"]);
         set => this.SetNode("shell_environment_policy", value?.ToJson());
     }
 
-    /// <summary>Каталог трассы запросов (вне каталога сессии); <see langword="null"/> — по расположению сессии.</summary>
+    /// <summary>请求跟踪目录（位于会话目录之外）；<see langword="null"/> — 按会话所在位置。</summary>
     public string? TraceDirectory
     {
         get => this.GetString("trace_dir");
         set => this.Set("trace_dir", value);
     }
 
-    /// <summary>Есть ли ключ в файле (явно заданное значение, даже <see langword="null"/>).</summary>
+    /// <summary>键是否存在于文件中（显式设置的值，即使是 <see langword="null"/>）。</summary>
     public bool Contains(string key) => this.root.ContainsKey(key);
 
-    /// <summary>Читает <c>&lt;каталог сессии&gt;/config.json</c>; нет файла — пустые настройки.</summary>
+    /// <summary>读取 <c>&lt;会话目录&gt;/config.json</c>；文件不存在时返回空配置。</summary>
     public static SessionConfig Load(string sessionDirectory)
     {
         var path = Path.Combine(sessionDirectory, "config.json");
@@ -335,7 +335,7 @@ public sealed class SessionConfig
         return new SessionConfig((JsonObject)obj.DeepClone());
     }
 
-    /// <summary>Настройки с ключами и значениями по умолчанию, как их создаёт сессия (оригинал <c>DEFAULT_CONFIG</c>).</summary>
+    /// <summary>带有会话所创建的默认键和值的配置（原始 <c>DEFAULT_CONFIG</c>）。</summary>
     public static SessionConfig Default(string? workingDirectory = null)
     {
         var config = new SessionConfig();
@@ -377,10 +377,10 @@ public sealed class SessionConfig
         return config;
     }
 
-    /// <summary>Копия JSON настроек.</summary>
+    /// <summary>配置 JSON 的副本。</summary>
     public JsonObject ToJson() => (JsonObject)this.root.DeepClone();
 
-    /// <summary>Записывает <c>&lt;каталог сессии&gt;/config.json</c> атомарно (через временный файл).</summary>
+    /// <summary>原子性地写入 <c>&lt;会话目录&gt;/config.json</c>（通过临时文件）。</summary>
     public void Save(string sessionDirectory)
     {
         Directory.CreateDirectory(sessionDirectory);
@@ -391,7 +391,7 @@ public sealed class SessionConfig
         File.Move(temp, path, overwrite: true);
     }
 
-    /// <summary>Цены из <c>pricing_per_token</c> (доллары за токен), переведённые в цены за миллион токенов.</summary>
+    /// <summary>来自 <c>pricing_per_token</c> 的价格（美元/token），换算为每百万 token 的价格。</summary>
     internal ModelPricing? ResolvePricing()
     {
         if (this.root["pricing_per_token"] is not JsonObject price)
@@ -439,8 +439,8 @@ public sealed class SessionConfig
     }
 
     /// <summary>
-    /// Настройки сжатия для конкретной пары провайдер/модель: базовые значения плюс переопределение из
-    /// <c>compaction.model_overrides["provider/model"]</c> (как <c>compaction.settings</c> оригинала).
+    /// 针对特定「提供方/模型」组合的压缩配置：基础值加上
+    /// <c>compaction.model_overrides["provider/model"]</c> 的覆盖（相当于原始的 <c>compaction.settings</c>）。
     /// </summary>
     internal CompactionOptions ResolveCompaction(string provider, string model)
     {

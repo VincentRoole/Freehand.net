@@ -11,12 +11,12 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Agents;
 
 /// <summary>
-/// Сессия Freehand в Agent Framework. Её состояние — каталог сессии с файлом контекста <c>context.json</c>;
-/// путь лежит в <see cref="AgentSession.StateBag"/>, поэтому сериализованная и восстановленная сессия продолжает тот же файл.
+/// Agent Framework 中的 Freehand 会话。其状态是包含上下文文件 <c>context.json</c> 的会话目录；
+/// 路径保存在 <see cref="AgentSession.StateBag"/> 中，因此序列化并恢复后的会话会继续使用同一个文件。
 /// </summary>
 public sealed class FreehandSession : AgentSession
 {
-    /// <summary>Ключ пути каталога сессии в <see cref="AgentSession.StateBag"/>.</summary>
+    /// <summary><see cref="AgentSession.StateBag"/> 中会话目录路径的键。</summary>
     public const string DirectoryKey = "freehand.sessionDirectory";
 
     internal FreehandSession(AgentSessionStateBag state)
@@ -26,43 +26,43 @@ public sealed class FreehandSession : AgentSession
             ?? throw new ArgumentException($"В состоянии сессии нет ключа {DirectoryKey}.", nameof(state));
     }
 
-    /// <summary>Каталог сессии Freehand (полный путь).</summary>
+    /// <summary>Freehand 会话目录（完整路径）。</summary>
     public string Directory { get; }
 
-    /// <summary>Цикл ядра этой сессии; создаётся при первом запуске.</summary>
+    /// <summary>该会话的核心循环；在首次运行时创建。</summary>
     internal Agent? Core { get; set; }
 
-    /// <summary>1, пока в сессии идёт задача: ядро ведёт один разговор и параллельных запусков не допускает.</summary>
+    /// <summary>会话中有任务运行时为 1：核心只进行一个对话，不允许并行运行。</summary>
     internal int Running;
 
-    /// <summary>Хуки идущей задачи (их видит шов модели этой сессии); <see langword="null"/> вне задачи или без хуков.</summary>
+    /// <summary>正在运行的任务的钩子（该会话的模型接缝可见它们）；不在任务中或没有钩子时为 <see langword="null"/>。</summary>
     internal HookRun? Hooks { get; set; }
 
-    /// <summary>Средства ядра этой сессии — для точки <c>agent_startup</c>.</summary>
+    /// <summary>该会话的核心工具——用于 <c>agent_startup</c> 点。</summary>
     internal IReadOnlyList<string> ToolNames { get; set; } = [];
 }
 
 /// <summary>
-/// Freehand как агент Microsoft Agent Framework: внутри каждой сессии крутится цикл <see cref="Agent"/> ядра —
-/// одно средство оболочки, промпт ядра, файл контекста, который модель правит сама, и строка счётчика.
-/// Фреймворк не добавляет ни средств, ни инструкций, ни сжатия контекста.
+/// Freehand 作为 Microsoft Agent Framework 的代理：每个会话内部运行着核心的 <see cref="Agent"/> 循环——
+/// 一个 shell 工具、核心提示词、由模型自行修改的上下文文件，以及一行计数器。
+/// 框架不添加任何工具、指令或上下文压缩。
 /// </summary>
 /// <remarks>
-/// Задача — текст входных сообщений, соединённый переводами строк; части <see cref="DataContent"/> (картинки)
-/// уходят в ядро вместе с текстом. Очередь идущего хода (<see cref="QueueMessage"/>), <see cref="Unqueue"/> и
-/// контекст без хода (<see cref="AddUserContext"/>) работают поверх ядра сессии.
-/// В стриминге каждое обновление несёт исходное событие ядра в <see cref="AgentResponseUpdate.RawRepresentation"/>:
-/// текст модели — <see cref="TextContent"/>, команда — <see cref="FunctionCallContent"/> с
-/// <see cref="FunctionCallContent.InformationalOnly"/> (уже выполнена агентом), её вывод — <see cref="FunctionResultContent"/>,
-/// строка счётчика и правка контекста — обновление без содержимого с <see cref="MeterEvent"/> или
-/// <see cref="ContextEditedEvent"/>.
+/// 任务是输入消息的文本以换行符连接；<see cref="DataContent"/> 部分（图片）随文本一起送入核心。
+/// 正在进行的回合队列（<see cref="QueueMessage"/>）、<see cref="Unqueue"/> 以及
+/// 无回合的上下文（<see cref="AddUserContext"/>）都在会话核心之上运作。
+/// 在流式传输中，每个更新都在 <see cref="AgentResponseUpdate.RawRepresentation"/> 中携带原始核心事件：
+/// 模型文本为 <see cref="TextContent"/>，命令为 <see cref="FunctionCallContent"/>，
+/// 其 <see cref="FunctionCallContent.InformationalOnly"/> 标记为 true（已由代理执行），其输出为 <see cref="FunctionResultContent"/>，
+/// 计数器行和上下文修改为不带内容的更新，携带 <see cref="MeterEvent"/> 或
+/// <see cref="ContextEditedEvent"/>。
 /// <para>
-/// С хуками (<see cref="FreehandHooks"/>) запуск проходит все восемь точек AGENT-HOOKS-0.1. Модель — через обёртку клиента
-/// ядра. Команды оболочки и другие средства ядро выполняет само, поэтому <c>pre_tool_call</c> и <c>post_tool_call</c>
-/// вызываются из его событий. В режиме наблюдения (по умолчанию) хуки ничего не прерывают. При принуждении запрет бросается
-/// из обработчика события и прерывает задачу, а не превращается в ошибку средства; запрет <c>post_tool_call</c> при этом
-/// не убирает результат из истории ядра — ядро записывает его до события. Аргументы прочих средств видны только кратким
-/// изложением ядра (до 160 символов).
+/// 配合钩子（<see cref="FreehandHooks"/>）时，运行会经过 AGENT-HOOKS-0.1 的全部八个触发点。模型通过核心客户端的
+/// 包装器接入。Shell 命令及其他工具由核心自行执行，因此 <c>pre_tool_call</c> 和 <c>post_tool_call</c>
+/// 是从其事件中调用的。在观察模式（默认）下，钩子不会中断任何操作。在强制模式下，禁止会从事件处理程序中抛出
+/// 并中断任务，而不是转化为工具错误；此时 <c>post_tool_call</c> 的禁止
+/// 不会把结果从核心历史中移除——核心在事件之前就已记录它。其他工具的参数只能通过核心的简要
+/// 摘要（最多 160 个字符）看到。
 /// </para>
 /// </remarks>
 public sealed class FreehandAgent : AIAgent
@@ -72,14 +72,14 @@ public sealed class FreehandAgent : AIAgent
     private Func<string, AgentOptions> configure;
     private readonly FreehandHooks? hooks;
 
-    /// <summary>Создаёт агента.</summary>
-    /// <param name="client">Модель; провайдера выбирает вызывающий.</param>
-    /// <param name="sessionsRoot">Каталог, в котором новые сессии получают свои подкаталоги.</param>
+    /// <summary>创建代理。</summary>
+    /// <param name="client">模型；提供方由调用方选择。</param>
+    /// <param name="sessionsRoot">新会话在其中获得各自子目录的目录。</param>
     /// <param name="configure">
-    /// Настройки ядра по каталогу сессии; полученный каталог нужно передать в <see cref="AgentOptions.SessionDirectory"/>.
-    /// По умолчанию — настройки ядра по умолчанию.
+    /// 按会话目录配置核心；需要把获得的目录传入 <see cref="AgentOptions.SessionDirectory"/>。
+    /// 默认为核心默认设置。
     /// </param>
-    /// <param name="hooks">Хуки AGENT-HOOKS-0.1; <see langword="null"/> — без хуков.</param>
+    /// <param name="hooks">AGENT-HOOKS-0.1 钩子；<see langword="null"/> 表示不使用钩子。</param>
     public FreehandAgent(IChatClient client, string sessionsRoot, Func<string, AgentOptions>? configure = null, FreehandHooks? hooks = null)
     {
         this.client = client;
@@ -95,7 +95,7 @@ public sealed class FreehandAgent : AIAgent
     public override string Description =>
         "Агент с одним средством оболочки, собственным файлом контекста и строкой счётчика после каждого хода.";
 
-    /// <summary>Сессия в заданном каталоге: существующий <c>context.json</c> в нём — продолжение разговора.</summary>
+    /// <summary>指定目录中的会话：其中已有的 <c>context.json</c> 表示继续此对话。</summary>
     public FreehandSession OpenSession(string directory)
     {
         var state = new AgentSessionStateBag();
@@ -103,7 +103,7 @@ public sealed class FreehandAgent : AIAgent
         return new FreehandSession(state);
     }
 
-    /// <summary>Переключает модель и её лимиты на лету, включая уже открытую сессию (без потери контекста).</summary>
+    /// <summary>即时切换模型及其限额，包括已打开的会话（不丢失上下文）。</summary>
     public void SwitchModel(
         IChatClient newClient,
         Func<string, AgentOptions> newConfigure,
@@ -121,16 +121,16 @@ public sealed class FreehandAgent : AIAgent
             pricing);
     }
 
-    /// <summary>Возвращает текущую статистику токенов сессии, если агент уже запускался.</summary>
+    /// <summary>如果代理已经启动过，则返回会话当前的 token 统计信息。</summary>
     public UsageSnapshot? GetUsage(FreehandSession session) => session.Core?.Usage;
 
-    /// <summary>Включает или отключает режим рассуждений (thinking) для текущей сессии.</summary>
+    /// <summary>为当前会话启用或禁用推理模式（thinking）。</summary>
     public void SetReasoning(ReasoningOptions? reasoning, FreehandSession? session = null) =>
         session?.Core?.SetReasoning(reasoning);
 
     /// <summary>
-    /// Ставит сообщение в очередь идущего хода (steer): модель получит его на следующем шаге текущего хода
-    /// (порт <c>queue_message</c>). <see langword="false"/> — ядро сессии ещё не создано (ход не начинался).
+    /// 将消息放入正在进行中的回合的队列（steer）：模型将在当前回合的下一步收到该消息
+    /// （端口 <c>queue_message</c>）。<see langword="false"/> —— 会话核心尚未创建（回合尚未开始）。
     /// </summary>
     public bool QueueMessage(FreehandSession session, string text, IReadOnlyList<AgentImage>? images = null)
     {
@@ -144,14 +144,14 @@ public sealed class FreehandAgent : AIAgent
         return true;
     }
 
-    /// <summary>Убирает последнее поставленное в очередь сообщение с этим текстом (порт <c>unqueue</c>).</summary>
+    /// <summary>移除最后入队的与此文本相同的消息（端口 <c>unqueue</c>）。</summary>
     public bool Unqueue(FreehandSession session, string text)
     {
         ArgumentNullException.ThrowIfNull(session);
         return session.Core?.Unqueue(text) ?? false;
     }
 
-    /// <summary>Забирает поставленные в очередь сообщения (порт <c>take_pending</c>); без ядра — пусто.</summary>
+    /// <summary>取出已入队的消息（端口 <c>take_pending</c>）；无内核时为空。</summary>
     public IReadOnlyList<QueuedMessage> TakePending(FreehandSession session, int? limit = null)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -159,9 +159,9 @@ public sealed class FreehandAgent : AIAgent
     }
 
     /// <summary>
-    /// Добавляет сообщение пользователя в контекст без хода модели (порт <c>add_user_context</c>, например вывод
-    /// своей команды <c>!command</c> между ходами). Если сессию уже ведёт другой процесс —
-    /// <see cref="SessionBusyException"/>.
+    /// 将用户消息添加到上下文而不触发模型回合（端口 <c>add_user_context</c>，例如在回合之间输出
+    /// 自己的 <c>!command</c> 命令）。如果会话已由另一个进程持有——
+    /// 抛出 <see cref="SessionBusyException"/>。
     /// </summary>
     public void AddUserContext(FreehandSession session, string text)
     {
@@ -182,7 +182,7 @@ public sealed class FreehandAgent : AIAgent
             this.hooks is null ? this.client : new HookedChatClient(this.client, () => freehand.Hooks), coreOptions);
         freehand.ToolNames = [freehand.Core.Shell.Name, .. coreOptions.AdditionalTools?.Select(t => t.Name) ?? []];
 
-        // session.json — сведения о сессии для списков и выбора по каталогу (как у сессий ACP и оригинала).
+        // session.json — 会话信息，用于列表和按目录选择（与 ACP 会话及原版一致）。
         var sessionInfoPath = Path.Combine(freehand.Directory, "session.json");
         if (!File.Exists(sessionInfoPath))
         {
@@ -199,7 +199,7 @@ public sealed class FreehandAgent : AIAgent
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // сведения о сессии необязательны — ход из-за них не прерывается
+                // 会话信息可选——不会因其而中断回合
             }
         }
     }
@@ -229,7 +229,7 @@ public sealed class FreehandAgent : AIAgent
         AgentRunOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        // Итог — ответ модели без вызова средства, как у ядра; промежуточная активность видна в стриминге.
+        // 结果——模型不调用工具即返回响应，与内核一致；中间活动在流式输出中可见。
         var updates = new List<AgentResponseUpdate>();
         await foreach (var update in this.RunCoreStreamingAsync(messages, session, options, cancellationToken))
         {
@@ -260,7 +260,7 @@ public sealed class FreehandAgent : AIAgent
             throw new ArgumentException("Нужна задача: во входных сообщениях нет текста.", nameof(messages));
         }
 
-        // Картинки пользователя в содержимом сообщений (DataContent) идут в ядро вместе с текстом.
+        // 用户消息内容中的图片（DataContent）与文本一起发送给内核。
         var images = messageList.SelectMany(m => m.Contents).OfType<DataContent>()
             .Select(AgentImage.FromDataContent).ToList();
 
@@ -281,7 +281,7 @@ public sealed class FreehandAgent : AIAgent
         var channel = Channel.CreateUnbounded<AgentResponseUpdate>(new UnboundedChannelOptions { SingleReader = true });
         string? callId = null;
 
-        // События ядра приходят синхронно из его цикла — каждое сразу уходит в канал, а читатель отдаёт его наружу.
+        // 内核事件从其循环中同步到达——每个事件立即写入通道，读取器将其向外传递。
         void OnEvent(AgentEvent e)
         {
             var update = e switch
@@ -289,7 +289,7 @@ public sealed class FreehandAgent : AIAgent
                 ModelThinkingEvent thinking => new AgentResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(thinking.Text)]),
                 ModelTextEvent text => new AgentResponseUpdate(ChatRole.Assistant, text.Text),
                 CommandStartedEvent started => new AgentResponseUpdate(ChatRole.Assistant, [Call(callId = NewId(), started.Command, started.Description)]),
-                // Без CommandStartedEvent команда не запускалась (неверный вызов) — вызов и отказ идут вместе.
+                // 没有 CommandStartedEvent 说明命令未启动（错误调用）——调用与拒绝一起发送。
                 CommandFinishedEvent finished when callId is null => new AgentResponseUpdate(
                     ChatRole.Tool, [Call(callId = NewId(), finished.Command, null), new FunctionResultContent(callId, finished.ModelText)]),
                 CommandFinishedEvent finished => new AgentResponseUpdate(ChatRole.Tool, [new FunctionResultContent(callId, finished.ModelText)]),
@@ -331,15 +331,15 @@ public sealed class FreehandAgent : AIAgent
 
         static string NewId() => Guid.NewGuid().ToString("N");
 
-        // Отдельный источник отмены: если читатель бросит перечисление, идущая команда тоже прерывается.
+        // 独立的取消源：如果读取器中断枚举，正在运行的命令也会被中断。
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var hookRun = this.hooks?.Begin(this.Id, this.Name, freehand.Directory);
         freehand.Hooks = hookRun;
         string? hookCallId = null;
         var hookWatch = new Stopwatch();
 
-        // Точки средств — из событий ядра: оно зовёт обработчик синхронно, до запуска команды и до того, как модель увидит
-        // результат. Запрет (исключение) уходит в цикл ядра и прерывает задачу.
+        // 工具节点——来自内核事件：它同步调用处理器，在命令启动之前、模型看到结果之前
+        // 进行。禁止（异常）传递到内核循环并中断任务。
         void OnHookEvent(AgentEvent e)
         {
             var hooks = hookRun!;
@@ -358,7 +358,7 @@ public sealed class FreehandAgent : AIAgent
                     var commandArgs = new Dictionary<string, object?> { ["command"] = finished.Command };
                     if (hookCallId is null)
                     {
-                        // Без CommandStartedEvent команда не запускалась (неверный вызов): точки идут парой.
+                        // 没有 CommandStartedEvent 说明命令未启动（错误调用）：节点成对出现。
                         hookWatch.Restart();
                         hooks.PreToolCallAsync(hookCallId = NewId(), core.Shell.Name, commandArgs, stop.Token).AsTask().GetAwaiter().GetResult();
                     }
@@ -441,7 +441,7 @@ public sealed class FreehandAgent : AIAgent
                     reason = ex is OperationCanceledException && stop.IsCancellationRequested ? "cancelled" : "error";
                 }
 
-                // agent_shutdown — до закрытия канала: читатель узнаёт о конце задачи уже после этой точки.
+                // agent_shutdown——在关闭通道之前：读取器在经过此节点之后才得知任务已结束。
                 if (hookRun is not null)
                 {
                     await hookRun.ShutdownAsync(reason);
@@ -453,7 +453,7 @@ public sealed class FreehandAgent : AIAgent
 
         try
         {
-            // ReadAllAsync с исключением завершения канала пробрасывает исключение ядра (в т. ч. отмену) читателю.
+            // ReadAllAsync 在通道完成时带异常传播内核异常（包括取消）给读取器。
             await foreach (var update in channel.Reader.ReadAllAsync(CancellationToken.None))
             {
                 yield return update;
@@ -470,7 +470,7 @@ public sealed class FreehandAgent : AIAgent
         }
     }
 
-    /// <summary>Итог задачи — ответ модели без вызова средства; в стриминге его текст уже пришёл в <see cref="ModelTextEvent"/>.</summary>
-    /// <param name="Text">Текст итога.</param>
+    /// <summary>任务结果——模型不调用工具的响应；其文本在流式输出中已通过 <see cref="ModelTextEvent"/> 送达。</summary>
+    /// <param name="Text">结果文本。</param>
     public sealed record FinalReply(string Text);
 }

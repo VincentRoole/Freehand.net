@@ -1,5 +1,5 @@
-// Project tools stay together so the conversation has room even when a side panel is open.
-// These are the person's actions: none runs a model or adds a tool to its context.
+// 项目工具保持在一起，这样即使侧面板打开，会话也有空间。
+// 这些是用户的操作：没有一个会运行模型或向其上下文添加工具。
 (() => {
   const T = window.FreehandTerminal;
   const zh = () => document.documentElement.lang === "zh-CN";
@@ -7,7 +7,7 @@
   let summary = null, summaryFor = "", summaryReq = 0, scripts = [], scriptsFor = "";
   let scriptsRevision = 0;
 
-  // ---- where the controls act: the open conversation, else the project chosen on the new-session page ----------
+  // ---- 控件作用的位置：当前打开的会话，否则为新会话页面上选择的项目 ----------
   const place = () => (view.session ? { session: view.session }
     : view.cwd ? { folder: view.cwd } : null);
   const placeKey = () => (view.session ? `s:${view.session}` : view.cwd ? `f:${view.cwd}` : "");
@@ -26,7 +26,7 @@
   };
   const openUrl = (url) => { if (url) window.open(url, "_blank", "noopener"); };
 
-  // ---- header ---------------------------------------------------------------------------------------------------
+  // ---- 头部 ---------------------------------------------------------------------------------------------------
   const workspaceButton = button("icon workspace-menu", "Workspace overview", icon("overview"));
   workspaceButton.setAttribute("aria-haspopup", "menu");
   workspaceButton.dataset.menu = "workspace";
@@ -62,7 +62,7 @@
       label ? `自“${label}”以来的文件改动` : "自上一条消息以来的文件改动");
   }
   addEventListener("freehand-changes", drawChangeCount);
-  // The editor chosen in Settings, by name and, for VS Code, by its own blue mark.
+  // 在 Settings 中选择的编辑器，按名称，对于 VS Code，则按其自带的蓝色标记。
   const EDITORS = { code: "VS Code", cursor: "Cursor", windsurf: "Windsurf", zed: "Zed" };
   function editorRow() {
     const id = recall("freehand.editor", "code"), name = EDITORS[id];
@@ -78,7 +78,7 @@
     return overviewRow(name ? tr(`Open in ${name}`, `在 ${name} 中打开`) : tr("Open in editor", "在编辑器中打开"),
       () => guard(() => window.freehandWorkbench.editor("."))(), glyph, "", "overview-editor");
   }
-  // Everything is in this one list, short as it is; the web preview is a tab of the side panel.
+  // 所有内容都在这一个列表中，虽然很短；网页预览是侧面板的一个标签页。
   workspaceButton.addEventListener("click", () => {
     const project = view.session ? view.state?.project : view.cwd;
     const quick = summary?.quick;
@@ -136,7 +136,7 @@
         scriptsFor === key ? Promise.resolve({ items: scripts }) : get("scripts")]);
       if (id !== summaryReq) return;
       summary = s; summaryFor = key;
-      // A background refresh must not replace scripts just saved through the workspace menu.
+      // 后台刷新不得替换刚通过工作区菜单保存的脚本。
       if (revision === scriptsRevision) { scripts = sc.items || []; scriptsFor = key; }
     } catch {
       if (id !== summaryReq) return;
@@ -148,9 +148,9 @@
   const soon = (delay = 250) => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => refresh(), delay); };
   function drawAll() { drawHeader(); drawBranch(); }
 
-  // ---- the Git action ----------------------------------------------------------------------------------------------
+  // ---- Git 操作 ----------------------------------------------------------------------------------------------
   async function commitMessage() {
-    // a start the person edits: the conversation's title, or the files it touches (no model writes it)
+    // 供用户编辑的起点：会话的标题，或它涉及的文件（模型不会写入这些）
     const names = (summary?.changed || []).map((p) => p.split("/").pop());
     const title = view.state?.title || (names.length ? `Update ${names.slice(0, 3).join(", ")}`
       + (summary.changes > 3 ? ` and ${summary.changes - 3} more` : "") : "");
@@ -161,7 +161,7 @@
     const s = summary;
     if (!s?.repo) return;
     const to = s.push_to || s.upstream || `${s.remote}/${s.branch}`;
-    // The target the person confirms is sent back: the server pushes only if it is still where the branch goes.
+    // 用户确认的目标会被发回：仅当分支仍指向该处时服务器才会推送。
     const expect = s.push_to || undefined;
     const sure = (title, detail, act) => confirmDialog(title, detail, act);
     let result = null;
@@ -228,7 +228,7 @@
     ]);
   }
 
-  // ---- project scripts ----------------------------------------------------------------------------------------------
+  // ---- 项目脚本 ------------------------------------------------------------------------------------------------------
   async function editScripts() {
     let items = scripts.map((s) => ({ ...s }));
     const saved = await openDialog((box, done) => {
@@ -280,7 +280,7 @@
     await terminal.start(item.command, item.name);
   }
 
-  // ---- the branch, under the message --------------------------------------------------------------------------------
+  // ---- 消息下方的分支 ------------------------------------------------------------------------------------------------
   const branchChip = button("chip branch", "");
   branchChip.setAttribute("aria-haspopup", "dialog");
   $("attach").after(branchChip);
@@ -388,7 +388,7 @@
       pop.style.top = `${below ? box.bottom + 6 : Math.max(box.top - pop.offsetHeight - 6, 8)}px`;
       growFrom(pop, box, left, below);
     };
-    // Filtering keeps the popup attached to the chip, on the same side as the unfiltered list.
+    // 过滤使弹窗保持附着在芯片上，与未过滤列表位于同一侧。
     search.addEventListener("input", () => { draw(); place(); });
     place();
     search.focus({ preventScroll: true });
@@ -427,7 +427,7 @@
       [tr("Open the Git panel", "打开 Git 面板"), () => openPanel("git")],
     ]);
   });
-  // what a new conversation is created with: its worktree, then the person's setup scripts in it
+  // 新会话创建时的内容：其工作树，以及其中的用户设置脚本
   window.freehandNewSession = () => (view.nextWorktree && view.cwd ? { worktree: view.nextWorktree } : {});
   addEventListener("freehand-session-created", (event) => {
     if (!event.detail.worktree) return;
@@ -436,14 +436,14 @@
     setTimeout(() => guard(async () => { for (const s of setup) await terminal.start(s.command, s.name); })(), 300);
   });
 
-  // ---- the side panel's tabs ----------------------------------------------------------------------------------------
+  // ---- 侧边面板的标签页 ----------------------------------------------------------------------------------------------
   const TABS = [["changes", "Changes", "改动"], ["files", "Files", "文件"], ["git", "Git", "Git"],
     ["preview", "Preview", "预览"]];
-  // in the panel's header, in its title's place: the tab says what the panel shows
+  // 在面板标题栏中，取代其标题的位置：标签页说明面板显示的内容
   const tabs = el("nav", "drawer-tabs");
   tabs.setAttribute("aria-label", tr("Side panel", "侧边面板"));
   $("drawer-title").before(tabs);
-  // a file opened from the list (or a link) goes back to the list, as a folder does in Finder
+  // 从列表（或链接）打开的文件会返回到列表，就像 Finder 中的文件夹一样
   const back = button("icon drawer-back", tr("Files", "文件"), icon("back"));
   back.hidden = true;
   back.addEventListener("click", () => openPanel("files"));
@@ -456,7 +456,7 @@
   }
   function drawTabs(kind) {
     const focused = tabs.contains(document.activeElement) ? document.activeElement.dataset.panel : null;
-    // a document open from the list is not the list: the panel goes back to it instead
+    // 从列表打开的文档不是列表本身：面板改为返回到该文档
     const active = kind === "workbench" ? window.freehandWorkbench?.selected() : kind === "files" ? null : kind;
     tabs.hidden = !TABS.some(([key]) => key === active);
     back.hidden = kind !== "files";
@@ -475,8 +475,8 @@
   }
   function togglePanel() {
     if (!$("drawer").hidden) { closeDrawer(); return; }
-    // what was looked at last, while it still has something to show: a preview only where a site was opened, and
-    // changes only in a conversation; else what this conversation changed, if anything, or its files
+    // 最近查看的内容，只要它仍有可显示的东西：仅在打开过站点的位置显示预览，且
+    // 仅显示某个会话中的更改；否则显示该会话更改过的内容（若有），或其文件
     const sid = view.session, saved = recall("freehand.panelTab", null);
     const shows = { changes: Boolean(sid), files: true, git: Boolean(summary?.repo),
       preview: Boolean(sid && recall("freehand.previewURLs", {})[sid]) };
@@ -484,7 +484,7 @@
   }
   panelToggle.addEventListener("click", togglePanel);
 
-  // ---- the terminal drawer ------------------------------------------------------------------------------------------
+  // ---- 终端抽屉 ------------------------------------------------------------------------------------------------------
   const dock = el("section", "termdock");
   dock.id = "termdock";
   dock.hidden = true;
@@ -561,7 +561,7 @@
     function fit(force = false) {
       if (dock.hidden) return;
       if (!cell) {
-        const probe = el("div", "", "W".repeat(10));        // a line as lines are drawn: its height is theirs
+        const probe = el("div", "", "W".repeat(10));        // 一行与其他行一样绘制：其高度与它们相同
         probe.style.cssText = "position:absolute;visibility:hidden;width:max-content";
         screenNode.append(probe);
         const box = probe.getBoundingClientRect();
@@ -581,7 +581,7 @@
     }
     new ResizeObserver(() => fit()).observe(screenNode);
     async function load(version) {
-      // a terminal belongs to a conversation: opened on the new-session page, it makes one (no model call)
+      // 终端属于某个会话：在新会话页面上打开时，它会创建一个（不调用模型）
       if (!view.session && view.cwd !== undefined) {
         if (!creating) creating = ensureSession().finally(() => { creating = null; });
         await creating;
@@ -684,7 +684,7 @@
     clear.addEventListener("click",
       () => { screen.write("\x1b[H\x1b[2J\x1b[3J"); draw(); send("\x0c"); keys.focus(); });
     hide.addEventListener("click", hideDock);
-    // the drawer's height, dragged at its top edge and kept
+    // 抽屉的高度，可通过其顶部边缘拖动并保持
     const height = recall("freehand.termHeight", 260);
     document.documentElement.style.setProperty("--term-height", `${height}px`);
     grip.addEventListener("pointerdown", (event) => {
@@ -709,7 +709,7 @@
       }, screen };
   })();
 
-  // ---- following the page -------------------------------------------------------------------------------------------
+  // ---- 跟随页面 ------------------------------------------------------------------------------------------------------
   let lastKey = "", wasBusy = false;
   addEventListener("freehand-state", () => {
     const key = placeKey();

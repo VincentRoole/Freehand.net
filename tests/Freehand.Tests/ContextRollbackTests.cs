@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Откат отвергнутой правки context.json, резервная копия last_good и восстановление при старте.</summary>
+/// <summary>回滚被拒绝的 context.json 修改、last_good 备份副本以及启动时的恢复。</summary>
 public sealed class ContextRollbackTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-rollback-" + Guid.NewGuid().ToString("N"));

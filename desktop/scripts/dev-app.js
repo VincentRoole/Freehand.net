@@ -1,5 +1,5 @@
-// У локальных сборок нет команды Developer ID, чтобы подписать фреймворки Electron. Релизные сборки остаются
-// с hardened runtime и нотаризацией.
+// 本地构建没有 Developer ID 命令来签名 Electron 框架。发布构建则保持
+// hardened runtime 和公证。
 const { spawnSync } = require("node:child_process");
 const args = [require.resolve("electron-builder/cli.js"), "--dir", "--config.extraMetadata.freehandDevelopment=true"];
 if (process.platform === "darwin") args.push("--config.mac.identity=-", "--config.mac.notarize=false",

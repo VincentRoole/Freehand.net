@@ -7,36 +7,36 @@ using ModelContextProtocol.Server;
 namespace Freehand.Mcp;
 
 /// <summary>
-/// Встроенный MCP-клиент для автономного сервера поиска <c>mcp-search</c> (Rust + SearXNG,
-/// <see href="https://github.com/tdav/mcp-search"/>).
-/// Предоставляет 6 инструментов: <c>mcp_web_search</c>, <c>mcp_news_search</c>, <c>mcp_image_search</c>,
-/// <c>mcp_video_search</c>, <c>mcp_fetch_page</c> и <c>mcp_search_and_read</c>.
+/// 用于独立搜索服务器 <c>mcp-search</c>（Rust + SearXNG，
+/// <see href="https://github.com/tdav/mcp-search"/>）的内置 MCP 客户端。
+/// 提供 6 个工具：<c>mcp_web_search</c>、<c>mcp_news_search</c>、<c>mcp_image_search</c>、
+/// <c>mcp_video_search</c>、<c>mcp_fetch_page</c> 和 <c>mcp_search_and_read</c>。
 /// </summary>
 [McpServerToolType]
 public sealed class McpSearch : IDisposable
 {
-    /// <summary>Имя MCP-провайдера в разделе настроек <c>Freehand:McpProviders</c>.</summary>
+    /// <summary>设置节 <c>Freehand:McpProviders</c> 中 MCP 提供者的名称。</summary>
     public const string ProviderName = "mcp-search";
 
-    /// <summary>Базовый адрес сервера <c>mcp-search</c> по умолчанию.</summary>
+    /// <summary>服务器 <c>mcp-search</c> 的默认基础地址。</summary>
     public const string DefaultBaseUrl = "http://127.0.0.1:8080";
 
-    /// <summary>Имя инструмента веб-поиска.</summary>
+    /// <summary>网页搜索工具的名称。</summary>
     public const string WebSearchToolName = "mcp_web_search";
 
-    /// <summary>Имя инструмента поиска новостей.</summary>
+    /// <summary>新闻搜索工具的名称。</summary>
     public const string NewsSearchToolName = "mcp_news_search";
 
-    /// <summary>Имя инструмента поиска изображений.</summary>
+    /// <summary>图片搜索工具的名称。</summary>
     public const string ImageSearchToolName = "mcp_image_search";
 
-    /// <summary>Имя инструмента поиска видео.</summary>
+    /// <summary>视频搜索工具的名称。</summary>
     public const string VideoSearchToolName = "mcp_video_search";
 
-    /// <summary>Имя инструмента загрузки веб-страницы в Markdown.</summary>
+    /// <summary>将网页下载为 Markdown 的工具名称。</summary>
     public const string FetchPageToolName = "mcp_fetch_page";
 
-    /// <summary>Имя комбо-инструмента «поиск + чтение top-N страниц в Markdown».</summary>
+    /// <summary>组合工具「搜索 + 读取 top-N 个页面为 Markdown」的名称。</summary>
     public const string SearchAndReadToolName = "mcp_search_and_read";
 
     private readonly HttpClient httpClient;
@@ -44,7 +44,7 @@ public sealed class McpSearch : IDisposable
     private readonly string apiKey;
     private readonly Uri baseUri;
 
-    /// <summary>Создаёт клиент <c>mcp-search</c> с ключом API и базовым URL сервера.</summary>
+    /// <summary>使用 API 密钥和服务器基础 URL 创建 <c>mcp-search</c> 客户端。</summary>
     public McpSearch(string apiKey, string? baseUrl = null, HttpClient? httpClient = null)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -84,7 +84,7 @@ public sealed class McpSearch : IDisposable
         }
     }
 
-    /// <summary>Веб-поиск через <c>POST /api/v1/search</c>.</summary>
+    /// <summary>通过 <c>POST /api/v1/search</c> 进行网页搜索。</summary>
     [McpServerTool(Name = WebSearchToolName)]
     [Description("Search the web via self-hosted mcp-search (SearXNG): returns organic results, answers, infoboxes, and suggestions.")]
     public Task<string> WebSearchAsync(
@@ -101,7 +101,7 @@ public sealed class McpSearch : IDisposable
         return this.PostJsonAsync("api/v1/search", payload, cancellationToken);
     }
 
-    /// <summary>Поиск новостей через <c>POST /api/v1/news</c>.</summary>
+    /// <summary>通过 <c>POST /api/v1/news</c> 进行新闻搜索。</summary>
     [McpServerTool(Name = NewsSearchToolName)]
     [Description("Search fresh news articles via mcp-search (SearXNG) with optional time_range ('day', 'month', 'year').")]
     public Task<string> NewsSearchAsync(
@@ -116,7 +116,7 @@ public sealed class McpSearch : IDisposable
         return this.PostJsonAsync("api/v1/news", payload, cancellationToken);
     }
 
-    /// <summary>Поиск изображений через <c>POST /api/v1/images</c>.</summary>
+    /// <summary>通过 <c>POST /api/v1/images</c> 进行图片搜索。</summary>
     [McpServerTool(Name = ImageSearchToolName)]
     [Description("Search images via mcp-search (SearXNG): returns URLs, thumbnails, and resolutions.")]
     public Task<string> ImageSearchAsync(
@@ -130,7 +130,7 @@ public sealed class McpSearch : IDisposable
         return this.PostJsonAsync("api/v1/images", payload, cancellationToken);
     }
 
-    /// <summary>Поиск видео через <c>POST /api/v1/videos</c>.</summary>
+    /// <summary>通过 <c>POST /api/v1/videos</c> 进行视频搜索。</summary>
     [McpServerTool(Name = VideoSearchToolName)]
     [Description("Search videos via mcp-search (SearXNG): returns URLs, durations, thumbnails, and authors.")]
     public Task<string> VideoSearchAsync(
@@ -145,7 +145,7 @@ public sealed class McpSearch : IDisposable
         return this.PostJsonAsync("api/v1/videos", payload, cancellationToken);
     }
 
-    /// <summary>Загрузка публичной веб-страницы и извлечение основного контента в Markdown через <c>POST /api/v1/fetch</c>.</summary>
+    /// <summary>通过 <c>POST /api/v1/fetch</c> 下载公开网页并将主要内容提取为 Markdown。</summary>
     [McpServerTool(Name = FetchPageToolName)]
     [Description("Fetch a public web page via mcp-search (SSRF-protected) and extract its main content as clean Markdown.")]
     public Task<string> FetchPageAsync(
@@ -166,7 +166,7 @@ public sealed class McpSearch : IDisposable
         return this.PostJsonAsync("api/v1/fetch", payload, cancellationToken);
     }
 
-    /// <summary>Комбо-поиск и параллельное чтение top-N страниц в Markdown через <c>POST /api/v1/search-and-read</c>.</summary>
+    /// <summary>通过 <c>POST /api/v1/search-and-read</c> 进行组合搜索并并行读取 top-N 个页面为 Markdown。</summary>
     [McpServerTool(Name = SearchAndReadToolName)]
     [Description("Search the web and fetch top-N results as clean Markdown in one call (LLM Context) via mcp-search.")]
     public Task<string> SearchAndReadAsync(
@@ -204,7 +204,7 @@ public sealed class McpSearch : IDisposable
         return this.PostJsonAsync("api/v1/search-and-read", payload, cancellationToken);
     }
 
-    /// <summary>Экспортирует все 6 инструментов <c>mcp-search</c> как <see cref="AIFunction"/> для регистрации в <c>McpManager</c>.</summary>
+    /// <summary>将全部 6 个 <c>mcp-search</c> 工具导出为 <see cref="AIFunction"/>，以便在 <c>McpManager</c> 中注册。</summary>
     public IReadOnlyList<AIFunction> CreateTools() =>
     [
         AIFunctionFactory.Create(this.WebSearchAsync, name: WebSearchToolName, description: "Search the web via mcp-search (SearXNG): organic results, answers, infoboxes, suggestions."),
@@ -235,8 +235,8 @@ public sealed class McpSearch : IDisposable
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            // Возвращаем ошибку как результат инструмента (без исключения), чтобы модель могла
-            // выбрать другой URL/запрос, а отладчик не останавливался на ожидаемых сбоях внешних сайтов (401/403/404/502).
+            // 将错误作为工具结果返回（不抛出异常），以便模型能够
+            // 选择其他 URL/查询，同时调试器不会在外部网站的预期故障（401/403/404/502）处停下。
             var details = string.IsNullOrWhiteSpace(body)
                 ? string.Empty
                 : $" {(body.Length > 500 ? body[..500] + "…" : body.Trim())}";

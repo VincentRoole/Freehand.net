@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>Freehand.Auth</RootNamespace>
-    <!-- Responses API в OpenAI SDK 2.15 помечен как предварительный. -->
+    <!-- OpenAI SDK 2.15 中的 Responses API 被标记为预览版。 -->
     <NoWarn>$(NoWarn);OPENAI001;SCME0001</NoWarn>
   </PropertyGroup>
   <ItemGroup>

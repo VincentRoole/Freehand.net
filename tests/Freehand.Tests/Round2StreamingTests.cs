@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Стриминг ядра: приращения текста/рассуждений/вызовов, таймаут простоя и переподключение потока.</summary>
+/// <summary>内核流式传输：文本/推理/调用的增量、空闲超时和流的重连。</summary>
 public sealed class Round2StreamingTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-stream-" + Guid.NewGuid().ToString("N"));
@@ -85,7 +85,7 @@ public sealed class Round2StreamingTests : IDisposable
         Assert.Equal("call_1", toolDelta.CallId);
         Assert.Equal(agent.Shell.Name, toolDelta.Name);
         Assert.Contains("echo streamed", toolDelta.ArgumentsDelta);
-        // полные события остаются для прежних слушателей
+        // 完整事件仍保留给原有的监听器
         Assert.Contains(events.OfType<ModelThinkingEvent>(), e => e.Text == "Думаю");
         Assert.Contains(events.OfType<ModelTextEvent>(), e => e.Text == "готово");
         var result = client.StreamRequests[1]
@@ -193,7 +193,7 @@ public sealed class Round2StreamingTests : IDisposable
     }
 }
 
-/// <summary>Подставная потоковая модель: сценарий из асинхронных генераторов обновлений.</summary>
+/// <summary>模拟的流式模型：由异步更新生成器组成的场景。</summary>
 internal sealed class StreamingChatClient : IChatClient
 {
     public Queue<Func<List<ChatMessage>, CancellationToken, IAsyncEnumerable<ChatResponseUpdate>>> Script { get; } = new();

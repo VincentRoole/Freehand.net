@@ -1,21 +1,21 @@
-// Звон уведомления, синтезированный через Web Audio, а не записанный в файл. Звон — несколько коротких нот, каждая
-// на маленьком инструменте (голосе) из синусов: колокол, маримба, стекло, калимба, электропиано, деревянная
-// дощечка, пузырёк. Ответ, который не завершился, играет тот же звон на октаву ниже и тише, чтобы их различали
-// не глядя.
+// 通知铃声，通过 Web Audio 合成而非录制到文件。铃声由几个短音符组成，每个音符
+// 使用由正弦波构成的小型乐器（音色）：铃铛、马林巴、玻璃、卡林巴、电钢琴、木质
+// 音板、气泡。未完成的应答会低一个八度并更轻地播放同样的铃声，以便不看也能区分
+// 两者。
 "use strict";
 
-// [отношение к ноте, уровень, длительность как доля длины ноты]
+// [相对音高，音量，作为音符长度比例的时长]
 const VOICES = {
   bell: [[1, 1, 1], [2.01, 0.22, 0.45], [3.02, 0.07, 0.25]],
   marimba: [[1, 1, 1], [3.93, 0.16, 0.12], [9.2, 0.03, 0.05]],
-  glass: [[1, 1, 1], [1.003, 0.6, 0.9], [2.76, 0.12, 0.35]],      // две близкие синусоиды дают биения: мерцание
+  glass: [[1, 1, 1], [1.003, 0.6, 0.9], [2.76, 0.12, 0.35]],      // 两条接近的正弦波会产生拍频：闪烁效果
   kalimba: [[1, 1, 1], [5.95, 0.1, 0.1], [2, 0.05, 0.5]],
-  epiano: [[1, 1, 1], [2, 0.3, 0.6], [7.02, 0.06, 0.08]],          // быстрый высокий пинг язычка
+  epiano: [[1, 1, 1], [2, 0.3, 0.6], [7.02, 0.06, 0.08]],          // 簧片的快速高音 ping
   wood: [[1, 1, 1], [2.7, 0.35, 0.6]],
   bubble: [[1, 1, 1]],
 };
 
-// ноты: [частота, начало, длина, голос]
+// 音符：[频率, 起始, 时长, 音色]
 const n = (f, at, len, voice) => [f, at, len, voice];
 const CHIMES = {
   dingdong: { label: "Ding-dong", level: 0.21, notes: [n(1318.51, 0, 0.7, "bell"), n(1046.5, 0.15, 1.1, "bell")] },
@@ -36,19 +36,19 @@ const CHIMES = {
     notes: [n(587.33, 0, 0.9, "kalimba"), n(739.99, 0.045, 0.9, "kalimba"), n(880, 0.09, 0.9, "kalimba"),
             n(1174.66, 0.135, 1.1, "kalimba")] },
 };
-const DEFAULT_CHIME = "chord";                       // выбранный на слух
+const DEFAULT_CHIME = "chord";                       // 凭听觉选定的
 
 function strike(ctx, out, freq, at, length, voice) {
   for (const [ratio, level, fade] of VOICES[voice] || VOICES.bell) {
     const osc = ctx.createOscillator(), gain = ctx.createGain();
     osc.type = "sine";
     const end = at + length * fade;
-    if (voice === "bubble") {                          // тон пузырька скачет вверх в момент лопания
+    if (voice === "bubble") {                          // 气泡破裂瞬间音调向上跳动
       osc.frequency.setValueAtTime(freq * 0.6, at);
       osc.frequency.exponentialRampToValueAtTime(freq * ratio * 1.5, at + length * 0.6);
     } else osc.frequency.value = freq * ratio;
     gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(level, at + 0.005);       // удар: без щелчка и нарастания
+    gain.gain.exponentialRampToValueAtTime(level, at + 0.005);       // 打击声：无爆音且无渐强
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
     osc.connect(gain).connect(out);
     osc.start(at);
@@ -56,7 +56,7 @@ function strike(ctx, out, freq, at, length, voice) {
   }
 }
 
-// Планирует звон *name* в *ctx* (AudioContext или OfflineAudioContext для отрисовки); возвращает его длину.
+// 在 *ctx* 中调度 *name* 铃声（AudioContext 或用于渲染的 OfflineAudioContext）；返回其时长。
 function chime(ctx, ok = true, at = ctx.currentTime, name = DEFAULT_CHIME) {
   const spec = CHIMES[name] || CHIMES[DEFAULT_CHIME];
   const shift = ok ? 1 : 0.5;

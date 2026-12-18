@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Auth;
 
-/// <summary>Ошибка JSON-RPC от официального Copilot runtime (код и текст ответа).</summary>
+/// <summary>来自官方 Copilot runtime 的 JSON-RPC 错误（包含代码和响应文本）。</summary>
 internal sealed class CopilotRpcException : Exception
 {
     public CopilotRpcException(int code, string message) : base(message)
@@ -19,7 +19,7 @@ internal sealed class CopilotRpcException : Exception
     public int Code { get; }
 }
 
-/// <summary>Транспорт JSON-RPC 2.0 к официальному Copilot runtime (Content-Length кадры поверх stdio).</summary>
+/// <summary>连接官方 Copilot runtime 的 JSON-RPC 2.0 传输层（基于 stdio 的 Content-Length 帧）。</summary>
 internal interface ICopilotRpc : IDisposable
 {
     bool IsConnected { get; }
@@ -34,9 +34,9 @@ internal interface ICopilotRpc : IDisposable
 }
 
 /// <summary>
-/// Процесс официального Copilot CLI (<c>--headless --no-auto-update --stdio</c>) и JSON-RPC 2.0 с кадрами
-/// <c>Content-Length</c>. Повторяет запуск из Python SDK: <c>COPILOT_HOME</c> — каталог состояния Freehand,
-/// <c>COPILOT_DISABLE_KEYTAR=1</c>, переменные BYOK/прокси удаляются из окружения ребёнка.
+/// 官方 Copilot CLI 进程（<c>--headless --no-auto-update --stdio</c>）及使用
+/// <c>Content-Length</c> 帧的 JSON-RPC 2.0。复现 Python SDK 的启动方式：<c>COPILOT_HOME</c> 为 Freehand 状态目录，
+/// <c>COPILOT_DISABLE_KEYTAR=1</c>，BYOK/代理变量从子进程环境中移除。
 /// </summary>
 internal sealed class CopilotRpcClient : ICopilotRpc
 {
@@ -224,7 +224,7 @@ internal sealed class CopilotRpcClient : ICopilotRpc
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
         {
-            // процесс уже завершился
+            // 进程已退出
         }
 
         try
@@ -233,7 +233,7 @@ internal sealed class CopilotRpcClient : ICopilotRpc
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
         {
-            // процесс уже недоступен
+            // 进程已不可用
         }
 
         try
@@ -381,7 +381,7 @@ internal sealed class CopilotRpcClient : ICopilotRpc
                             }
                             catch (Exception ex) when (ex is not OutOfMemoryException)
                             {
-                                // обработчик события не должен ронять чтение протокола
+                                // 事件处理器不应导致协议读取崩溃
                             }
                         }
                     }
@@ -439,7 +439,7 @@ internal sealed class CopilotRpcClient : ICopilotRpc
         }
         catch (Exception ex) when (ex is CopilotException or OperationCanceledException or IOException)
         {
-            // соединение закрывается
+            // 连接正在关闭
         }
     }
 
@@ -508,7 +508,7 @@ internal sealed class CopilotRpcClient : ICopilotRpc
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         {
-            // диагностика runtime не нужна и не должна попадать в протокол
+            // runtime 的诊断信息不需要，也不应进入协议
         }
     }
 

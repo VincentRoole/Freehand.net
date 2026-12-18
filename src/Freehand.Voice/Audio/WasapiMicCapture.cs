@@ -5,7 +5,7 @@ using NAudio.Wave;
 namespace Freehand.Voice.Audio;
 
 /// <summary>
-/// Захват микрофона через Windows WASAPI (прямые COM vtable-вызовы без [ComImport] и без GUI-зависимостей).
+/// 通过 Windows WASAPI 进行麦克风采集（直接进行 COM vtable 调用，不使用 [ComImport]，也不依赖 GUI）。
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed unsafe class WasapiMicCapture : ILiveMicCapture
@@ -61,7 +61,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
                 return [];
             }
 
-            // IMMDeviceEnumerator::EnumAudioEndpoints (slot 3)
+            // IMMDeviceEnumerator::EnumAudioEndpoints（槽位 3）
             var vtbl = *(void***)enumerator;
             hr = ((delegate* unmanaged[Stdcall]<void*, int, uint, void**, int>)vtbl[3])(
                 enumerator, EDataFlowCapture, DeviceStateActive, &collection);
@@ -70,7 +70,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
                 return [];
             }
 
-            // IMMDeviceCollection::GetCount (slot 3)
+            // IMMDeviceCollection::GetCount（槽位 3）
             var colVtbl = *(void***)collection;
             uint count = 0;
             hr = ((delegate* unmanaged[Stdcall]<void*, uint*, int>)colVtbl[3])(collection, &count);
@@ -85,7 +85,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
                 void* device = null;
                 try
                 {
-                    // IMMDeviceCollection::Item (slot 4)
+                    // IMMDeviceCollection::Item（槽位 4）
                     if (((delegate* unmanaged[Stdcall]<void*, uint, void**, int>)colVtbl[4])(collection, i, &device) < 0
                         || device is null)
                     {
@@ -226,19 +226,19 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
 
             fixed (char* pId = deviceId)
             {
-                // IMMDeviceEnumerator::GetDevice (slot 5)
+                // IMMDeviceEnumerator::GetDevice（槽位 5）
                 var enumVtbl = *(void***)enumerator;
                 CheckHr(((delegate* unmanaged[Stdcall]<void*, char*, void**, int>)enumVtbl[5])(
                     enumerator, pId, &device));
             }
 
-            // IMMDevice::Activate (slot 3)
+            // IMMDevice::Activate（槽位 3）
             var devVtbl = *(void***)device;
             var iidClient = IidIAudioClient;
             CheckHr(((delegate* unmanaged[Stdcall]<void*, Guid*, uint, void*, void**, int>)devVtbl[3])(
                 device, &iidClient, ClsctxAll, null, &audioClient));
 
-            // IAudioClient::GetMixFormat (slot 8)
+            // IAudioClient::GetMixFormat（槽位 8）
             var clientVtbl = *(void***)audioClient;
             CheckHr(((delegate* unmanaged[Stdcall]<void*, WaveFormatEx**, int>)clientVtbl[8])(
                 audioClient, &mixFormatPtr));
@@ -252,7 +252,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
                 throw new InvalidOperationException("CreateEventW не удалось создать событие.");
             }
 
-            // IAudioClient::Initialize (slot 3) — буфер 100 мс в единицах по 100 нс
+            // IAudioClient::Initialize（槽位 3）—— 缓冲区 100 毫秒，以 100 纳秒为单位
             CheckHr(((delegate* unmanaged[Stdcall]<void*, int, uint, long, long, WaveFormatEx*, Guid*, int>)clientVtbl[3])(
                 audioClient,
                 AudclntSharemodeShared,
@@ -262,16 +262,16 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
                 mixFormatPtr,
                 null));
 
-            // IAudioClient::SetEventHandle (slot 13)
+            // IAudioClient::SetEventHandle（槽位 13）
             CheckHr(((delegate* unmanaged[Stdcall]<void*, nint, int>)clientVtbl[13])(
                 audioClient, sampleEvent));
 
-            // IAudioClient::GetService (slot 14)
+            // IAudioClient::GetService（槽位 14）
             var iidCapture = IidIAudioCaptureClient;
             CheckHr(((delegate* unmanaged[Stdcall]<void*, Guid*, void**, int>)clientVtbl[14])(
                 audioClient, &iidCapture, &captureClient));
 
-            // IAudioClient::Start (slot 10)
+            // IAudioClient::Start（槽位 10）
             CheckHr(((delegate* unmanaged[Stdcall]<void*, int>)clientVtbl[10])(audioClient));
 
             initialized = true;

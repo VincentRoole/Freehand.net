@@ -15,8 +15,8 @@ using ChatCompletionOptions = global::OpenAI.Chat.ChatCompletionOptions;
 namespace Freehand.OpenAI;
 
 /// <summary>
-/// Chat Completions поверх <see cref="IChatClient"/> Microsoft.Extensions.AI: ключ сессии, рассуждения по полям
-/// конкретных сервисов и их возврат между ходами, точки кэша Anthropic через OpenRouter, понятные ошибки.
+/// 基于 Microsoft.Extensions.AI 的 <see cref="IChatClient"/> 实现的 Chat Completions：会话密钥、按具体服务字段处理的推理过程、
+/// 跨回合返回这些推理、通过 OpenRouter 实现 Anthropic 的缓存点，以及清晰的错误提示。
 /// </summary>
 internal sealed class OpenAIChatCompletionsClient : IChatClient
 {
@@ -152,10 +152,10 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
         var maxTokensField = maxOutput is null
             ? null
             : ChatVendor.MaxTokensField(slug, ProviderOptions.GetString(additional, "max_tokens_field"));
-        // Стандартный маппинг MEAI всегда пишет max_completion_tokens; поле выбираем сами, как в оригинале.
+        // MEAI 的标准映射总是写入 max_completion_tokens；字段由我们自己选择，与原版一致。
         callOptions.MaxOutputTokens = null;
 
-        // Поля усилия рассуждения под конкретные сервисы задаём сами; стандартный маппинг MEAI отключаем.
+        // 针对具体服务的推理力度字段由我们自己设置；禁用 MEAI 的标准映射。
         callOptions.Reasoning = null;
         var session = this.ResolveSessionId(additional);
         var state = new ProviderCallState
@@ -185,7 +185,7 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
                 raw.Patch.Set("$.service_tier"u8, serviceTier);
             }
 
-            // Явные поля пользователя перекрывают всё, как body.update(request_extra) в оригинале.
+            // 显式的用户字段覆盖一切，相当于原版中的 body.update(request_extra)。
             foreach (var (name, json) in extras)
             {
                 raw.Patch.Set(Encoding.UTF8.GetBytes("$." + name), json);
@@ -445,7 +445,7 @@ internal sealed class OpenAIChatCompletionsClient : IChatClient
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            // сырое обновление не разобралось — оставляем как есть
+            // 原始更新未能解析——保持原样
         }
 
         return update;

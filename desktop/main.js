@@ -1,10 +1,10 @@
-// Настольное приложение Freehand.NET: окно вокруг локального `freehand-web`.
+// Freehand.NET 桌面应用：围绕本地 `freehand-web` 的窗口。
 //
-// Оболочка не содержит логики агента. Она запускает исполняемый файл freehand-web (сервер браузерного интерфейса
-// Freehand.Web) и показывает его страницу. В оригинале сервер работал в фоне через `freehand web --background` и
-// переживал закрытие приложения; у freehand-web такого режима нет, поэтому процессами владеет само приложение:
-// сервер завершается вместе с окном, а перезапуск и восстановление делает эта оболочка.
-// Сессии, настройки и ключи — те же, что у терминала, в ~/.freehand.
+// 外壳不包含任何代理逻辑。它只负责启动 freehand-web 可执行文件（浏览器界面的服务器
+// Freehand.Web）并显示其页面。在原版中，服务器通过 `freehand web --background` 在后台运行并能
+// 在应用关闭后继续存在；freehand-web 没有这种模式，因此进程由应用自身管理：
+// 服务器随窗口一起结束，重启和恢复由这个外壳完成。
+// 会话、设置和密钥与终端相同，位于 ~/.freehand。
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell, nativeImage, nativeTheme, screen } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -12,10 +12,10 @@ const os = require("node:os");
 const path = require("node:path");
 
 const ICON = path.join(__dirname, "build", "icon.png");
-// macOS рисует значок как есть, поэтому у значка в Dock должен быть отступ, как у всех значков Mac
+// macOS 会按原样绘制图标，因此 Dock 中的图标需要留白边距，与其他 Mac 图标一致
 const DOCK_ICON = path.join(__dirname, "build", "icon-mac.png");
 const DEVELOPMENT = !app.isPackaged || Boolean(require("./package.json").freehandDevelopment);
-const SMOKE = process.env.FREEHAND_DESKTOP_SMOKE === "1";   // загрузить страницу, напечатать отчёт, выйти: проверка сборки
+const SMOKE = process.env.FREEHAND_DESKTOP_SMOKE === "1";   // 加载页面、打印报告、退出：构建检查
 const recovery = require("./recovery");
 const { createNotices } = require("./notice");
 const WEB_EXE = process.platform === "win32" ? "freehand-web.exe" : "freehand-web";
@@ -24,17 +24,17 @@ const BUILD_HINT = "Соберите сервер из исходников: dot
 let win = null;
 let unseenTurns = 0;
 let serviceBin = null, restarting = null, serviceStale = false, serviceProcess = null, quitting = false;
-let address = null;                                   // адрес страницы вместе с токеном
-let allowedOrigin = null;                             // обновляется при каждом запуске сервера на новом порту
+let address = null;                                   // 页面地址及令牌
+let allowedOrigin = null;                             // 每次服务器在新端口启动时都会更新
 
-// Существует ли исполняемый файл (на Windows X_OK не проверяется, достаточно доступа на чтение).
+// 可执行文件是否存在（Windows 上不检查 X_OK，有读取权限即可）。
 function existingExecutable(file) {
   if (!file) return null;
   try { fs.accessSync(file, fs.constants.X_OK); return file; } catch { return null; }
 }
 
-// Приложение, запущенное из ярлыка, не получает PATH оболочки, поэтому кроме PATH смотрятся обычные места
-// установки и сборка рядом с репозиторием. FREEHAND_WEB_BIN (или FREEHAND_BIN) задаёт команду явно.
+// 从快捷方式启动的应用不会继承外壳的 PATH，因此除了 PATH 之外还会查找常见的安装
+// 位置以及仓库旁的构建产物。FREEHAND_WEB_BIN（或 FREEHAND_BIN）可显式指定命令。
 function findWebServer() {
   if (process.env.FREEHAND_WEB_BIN) return process.env.FREEHAND_WEB_BIN;
   if (process.env.FREEHAND_BIN) return process.env.FREEHAND_BIN;
@@ -49,7 +49,7 @@ function findWebServer() {
           candidates.push(path.join(dir, tfm, WEB_EXE));
           candidates.push(path.join(dir, tfm, "publish", WEB_EXE));
         }
-      } catch { /* этой конфигурации ещё нет */ }
+      } catch { /* 这个配置还不存在 */ }
     }
     candidates.push(path.join(__dirname, "runtime", "freehand-web", WEB_EXE));
   }
@@ -70,7 +70,7 @@ function findWebServer() {
 
 const statePath = () => path.join(app.getPath("userData"), "state.json");
 
-// Что приложение помнит между запусками: папку последней работы, место окна и горячие клавиши.
+// 应用在多次运行之间记住的内容：最近一次工作的文件夹、窗口位置和快捷键。
 function readState() {
   try {
     const state = JSON.parse(fs.readFileSync(statePath(), "utf8"));
@@ -85,7 +85,7 @@ function remember(changes) {
     fs.mkdirSync(path.dirname(statePath()), { recursive: true });
     fs.writeFileSync(statePath(), JSON.stringify({ ...readState(), ...changes }) + "\n");
   } catch {
-    // из-за этого не стоит останавливаться
+    // 因此不应停止
   }
 }
 
@@ -103,8 +103,8 @@ const selectedFolder = () => {
 const lastFolder = () => selectedFolder() || os.homedir();
 const rememberFolder = (folder) => { if (folder === null || isFolder(folder)) remember({ folder }); };
 
-// Запускает freehand-web и ждёт строку с адресом страницы. Сервер работает на переднем плане, пока его не
-// остановят; старый формат ответа (`{"url", "stale"}` первой строкой от будущего фонового режима) тоже принят.
+// 启动 freehand-web 并等待包含页面地址的行。服务器在前台运行，直到被
+// 停止；旧格式的响应（`{"url", "stale"}` 作为未来后台模式输出的首行）同样被接受。
 function startServer(bin) {
   return new Promise((resolve, reject) => {
     let out = "", err = "", settled = false, timer = null;
@@ -114,7 +114,7 @@ function startServer(bin) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try { run.kill(); } catch { /* уже завершился */ }
+      try { run.kill(); } catch { /* 已经退出 */ }
       reject(error);
     };
     timer = setTimeout(() => fail(new Error("Локальный сервис не запустился за 45 секунд.")), 45000);
@@ -130,7 +130,7 @@ function startServer(bin) {
           try {
             const reply = JSON.parse(line);
             if (reply && typeof reply.url === "string") { found = reply.url; stale = reply.stale === true; break; }
-          } catch { /* строка ещё не дописана или это не JSON */ }
+          } catch { /* 该行尚未写完，或者不是 JSON */ }
         }
         const match = /freehand web is running:\s*(http\S+)/i.exec(line);
         if (match) { found = match[1]; break; }
@@ -156,19 +156,19 @@ function startServer(bin) {
   });
 }
 
-// Дождаться завершения процесса сервера; если он не закрылся сам за timeoutMs, завершить принудительно.
+// 等待服务器进程结束；如果它在 timeoutMs 内没有自行关闭，则强制终止。
 function endServer(child, timeoutMs = 3000) {
   return new Promise((resolve) => {
     if (!child || child.exitCode !== null || child.signalCode !== null) return resolve();
     const timer = setTimeout(() => {
-      try { child.kill(); } catch { /* уже завершился */ }
+      try { child.kill(); } catch { /* 已经退出 */ }
       resolve();
     }, timeoutMs);
     child.once("exit", () => { clearTimeout(timer); resolve(); });
   });
 }
 
-// Остановить сервер по /api/shutdown (отказ 409 при идущей задаче пробрасывается) и дождаться выхода процесса.
+// 通过 /api/shutdown 停止服务器（有任务运行时的 409 拒绝会向上抛出），并等待进程退出。
 async function shutdownAndWait() {
   const child = serviceProcess;
   if (!child) return;
@@ -334,7 +334,7 @@ function createWindow(url) {
         "workspaceOverview: Boolean(document.querySelector('.workspace-menu.icon')), " +
         "ready: typeof view !== 'undefined' && Boolean(view.overview), " +
         "signedIn: !location.search.includes('token=')})");
-      if (process.env.FREEHAND_DESKTOP_SHOT) {        // снимок окна для просмотра сборки
+      if (process.env.FREEHAND_DESKTOP_SHOT) {        // 用于查看构建版本的窗口快照
         fs.writeFileSync(process.env.FREEHAND_DESKTOP_SHOT, (await win.webContents.capturePage()).toPNG());
       }
       console.log(JSON.stringify(report));
@@ -350,7 +350,7 @@ function createWindow(url) {
       win.show();
     };
     win.once("ready-to-show", reveal);
-    // страница, которая не загрузилась или не нарисовалась, всё равно получает окно
+    // 未加载或未渲染完成的页面仍然会获得窗口
     win.webContents.once("did-finish-load", reveal);
     win.webContents.once("did-fail-load", reveal);
   }
@@ -368,14 +368,14 @@ function createWindow(url) {
 ipcMain.handle("pick-folder", (event) => { assertTrusted(event); return pickFolder(); });
 ipcMain.handle("last-folder", (event) => { assertTrusted(event); return selectedFolder(); });
 ipcMain.on("folder", (event, folder) => { if (trusted(event)) rememberFolder(folder); });
-ipcMain.on("focus", (event) => {                     // нажали на уведомление страницы
+ipcMain.on("focus", (event) => {                     // 点击了页面的通知
   if (!trusted(event) || !win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
 });
-// Ход закончился, пока окно было не в фокусе, а уведомления включены: своя карточка Freehand (notice.js), ей не
-// нужна подпись приложения.
+// 窗口不在焦点时回合已结束，且通知已启用：使用自己的 Freehand 卡片（notice.js），它不需要
+// 应用签名。
 const notices = createNotices({ BrowserWindow, screen, platform: process.platform, onOpen(id) {
   if (!win) return;
   if (win.isMinimized()) win.restore();
@@ -393,14 +393,14 @@ ipcMain.on("notify", (event, title, body, id, look) => {
 ipcMain.on("notice-resize", (event, height) => notices.resized(event.sender, height));
 ipcMain.on("notice-open", (event, id) => notices.clicked(event.sender, id));
 ipcMain.on("notice-pointer", (event, over) => notices.pointer(event.sender, over));
-ipcMain.on("attention", (event) => {                 // ход закончился, пока человек смотрел в другое окно
+ipcMain.on("attention", (event) => {                 // 在人看着其他窗口时回合结束了
   if (!trusted(event) || !win || win.isFocused()) return;
   unseenTurns += 1;
   if (app.dock) app.dock.setBadge(String(unseenTurns)); else win.flashFrame(true);
 });
 
-// Проверка сборки — отдельное приложение: с папкой приложения она нашла бы замок открытого приложения и сразу
-// вышла бы, ничего не сообщив, как будто проверка прошла.
+// 构建检查是一个独立的应用程序：如果使用应用文件夹，它会找到已打开应用的锁并立即
+// 退出，不做任何提示，就像检查通过了一样。
 if (SMOKE) app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "freehand-smoke-")));
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -415,13 +415,13 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on("window-all-closed", () => app.quit());
   app.whenReady().then(async () => {
-    if (app.dock && !app.isPackaged) app.dock.setIcon(DOCK_ICON);   // из исходников Dock показал бы значок Electron
+    if (app.dock && !app.isPackaged) app.dock.setIcon(DOCK_ICON);   // 从源码运行时 Dock 会显示 Electron 图标
     buildMenu();
     await launchWithRecovery();
   });
 }
-// Если процесс завершился аварийно, не оставлять сервер сиротой.
-process.on("exit", () => { try { serviceProcess?.kill(); } catch { /* уже завершился */ } });
+// 如果进程异常终止，不要让服务器成为孤儿进程。
+process.on("exit", () => { try { serviceProcess?.kill(); } catch { /* 已经退出 */ } });
 
 const recoveryPath = () => path.join(app.getPath("userData"), "draft-recovery.json");
 function trusted(event) {
@@ -545,7 +545,7 @@ async function checkUpdates() {
     let packageType = process.env.APPIMAGE ? "AppImage" : "";
     if (process.platform === "linux" && !packageType) {
       try { packageType = fs.readFileSync(path.join(process.resourcesPath, "package-type"), "utf8").trim(); }
-      catch { /* распакованные сборки Linux скачивают вручную */ }
+      catch { /* 解包的 Linux 构建版本需要手动下载 */ }
     }
     const { createUpdates, prepareMacInstall } = require("./updates");
     installedUpdates = createUpdates({ currentVersion: app.getVersion(),

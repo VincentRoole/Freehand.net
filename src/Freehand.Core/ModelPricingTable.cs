@@ -1,8 +1,8 @@
 namespace Freehand.Core;
 
 /// <summary>
-/// Встроенная таблица цен за миллион токенов (порт <c>PRICING</c> из <c>runtime/agent.py</c>): вход, кэш, запись в кэш,
-/// выход и длинный тариф. Цены моделей без записи в таблице не показываются.
+/// 内置的每百万 token 价格表（移植自 <c>runtime/agent.py</c> 中的 <c>PRICING</c>）：输入、缓存、写入缓存、
+/// 输出和长文本费率。表中没有条目的模型价格不显示。
 /// </summary>
 internal static class ModelPricingTable
 {
@@ -68,7 +68,7 @@ internal static class ModelPricingTable
         ["grok-4"] = P(3.00m, 0.75m, 3.00m, 15.00m),
     };
 
-    /// <summary>Имя модели без префикса шлюза и провайдера — для поиска во встроенной таблице.</summary>
+    /// <summary>去掉网关和提供商前缀后的模型名 —— 用于在内置表中查找。</summary>
     public static string BaseModel(string? model)
     {
         var name = (model ?? string.Empty).Split('@', 2)[0];
@@ -107,7 +107,7 @@ internal static class ModelPricingTable
         return best.Length > 0 ? best : slug;
     }
 
-    /// <summary>Цены модели из встроенной таблицы; <see langword="null"/>, если модель неизвестна.</summary>
+    /// <summary>内置表中的模型价格；若模型未知则为 <see langword="null"/>。</summary>
     public static ModelPricing? Lookup(string? model) =>
         !string.IsNullOrWhiteSpace(model) && Prices.TryGetValue(BaseModel(model), out var pricing) ? pricing : null;
 }

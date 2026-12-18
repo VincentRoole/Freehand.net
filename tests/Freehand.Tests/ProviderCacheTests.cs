@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Кэш промпта: ключ сессии OpenAI, точки cache_control Anthropic и OpenRouter.</summary>
+/// <summary>提示词缓存：OpenAI 会话键、Anthropic 和 OpenRouter 的 cache_control 断点。</summary>
 public sealed class ProviderCacheTests
 {
     private const string SessionHex = "0123456789abcdef0123456789abcdef";
@@ -163,7 +163,7 @@ public sealed class ProviderCacheTests
         Assert.Equal(1, CacheControlCount(fourthMessages[4]));
         Assert.Equal(0, CacheControlCount(fourthMessages[6]));
 
-        // Точки кэша живут только в запросе: исходные сообщения вызывающего не мутируют.
+        // 缓存断点仅存在于请求中：调用方的原始消息不会被修改。
         Assert.False(u1.Contents.OfType<TextContent>().Single().AdditionalProperties?.ContainsKey("anthropic:cache_control") == true);
         Assert.False(a1.Contents.OfType<TextContent>().Single().AdditionalProperties?.ContainsKey("anthropic:cache_control") == true);
     }

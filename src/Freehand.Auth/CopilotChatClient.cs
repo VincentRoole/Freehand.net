@@ -9,20 +9,20 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Провайдер модели GitHub Copilot (<c>Name = "Copilot"</c>): вызовы идут через официальный Copilot runtime
-/// (<see cref="CopilotBridge"/>), внешний цикл средств и транскрипт остаются за Freehand.
+/// GitHub Copilot 模型提供程序（<c>Name = "Copilot"</c>）：调用通过官方 Copilot runtime
+/// （<see cref="CopilotBridge"/>）进行，外部工具循环和转录文本仍由 Freehand 负责。
 /// </summary>
 public sealed class CopilotChatClientProvider : IChatClientProvider
 {
     private readonly AuthStore? store;
     private readonly Func<string, string?>? env;
 
-    /// <summary>Провайдер с хранилищем по умолчанию (<c>$FREEHAND_HOME</c>) и окружением процесса.</summary>
+    /// <summary>使用默认存储（<c>$FREEHAND_HOME</c>）和进程环境的提供程序。</summary>
     public CopilotChatClientProvider()
     {
     }
 
-    /// <summary>Провайдер с заданным хранилищем и окружением (для Host, Web и тестов).</summary>
+    /// <summary>带有指定存储和环境的提供程序（用于 Host、Web 和测试）。</summary>
     public CopilotChatClientProvider(AuthStore store, Func<string, string?>? env = null)
     {
         this.store = store;
@@ -40,7 +40,7 @@ public sealed class CopilotChatClientProvider : IChatClientProvider
     }
 }
 
-/// <summary>Клиент модели Copilot поверх моста: история Chat Completions, инструменты, поток и ошибки.</summary>
+/// <summary>基于桥接的 Copilot 模型客户端：Chat Completions 历史、工具、流和错误。</summary>
 internal sealed class CopilotChatClient : IChatClient
 {
     private const string WireBase = "https://api.githubcopilot.com";
@@ -335,7 +335,7 @@ internal sealed class CopilotChatClient : IChatClient
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
-                // схема средства не разобралась — объявим средство без параметров
+                // 工具的 schema 解析失败——声明一个不带参数的工具
             }
 
             tools.Add(definition);

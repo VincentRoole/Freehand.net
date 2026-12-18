@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>MCP: личный config.json (mcp_servers), подстановка ${NAME}, запрет перенаправлений (порт mcp.py).</summary>
+/// <summary>MCP：个人 config.json（mcp_servers）、${NAME} 替换、禁止重定向（移植 mcp.py）。</summary>
 public sealed class McpConfigParityTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-mcp-parity-").FullName;
@@ -48,7 +48,7 @@ public sealed class McpConfigParityTests : IDisposable
 
         Assert.Equal(2, merged.Count);
         Assert.False(merged.ContainsKey("disabled-entry"));
-        Assert.Equal("dotnet", merged["files"].Command);   // mcp.json перекрыл config.json
+        Assert.Equal("dotnet", merged["files"].Command);   // mcp.json 覆盖了 config.json
         Assert.Equal("run", merged["files"].Args[0]);
         Assert.Equal("https://example.com/config-mcp", merged["docs"].Url);
         Assert.Equal("Bearer ${DOCS_TOKEN}", merged["docs"].Headers["Authorization"]);
@@ -129,7 +129,7 @@ public sealed class McpConfigParityTests : IDisposable
             }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
             {
-                // сервер остановлен
+                // 服务器已停止
             }
         }, TestContext.Current.CancellationToken);
         var serveRedirect = Task.Run(async () =>
@@ -155,7 +155,7 @@ public sealed class McpConfigParityTests : IDisposable
             }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException)
             {
-                // сервер остановлен
+                // 服务器已停止
             }
         }, TestContext.Current.CancellationToken);
         try

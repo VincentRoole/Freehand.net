@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Восстановление пар «вызов средства — результат» при загрузке и по ошибке 400 unpaired.</summary>
+/// <summary>在加载时以及遇到 400 unpaired 错误时恢复「工具调用 — 结果」配对。</summary>
 public sealed class ToolPairRepairTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-pairs-" + Guid.NewGuid().ToString("N"));

@@ -6,17 +6,17 @@ using SnapshotError = Freehand.Workbench.SnapshotException;
 
 namespace Freehand.Web;
 
-/// <summary>Ход модели, очередь сообщений, прерывание и события ядра.</summary>
+/// <summary>模型轮次、消息队列、中断和内核事件。</summary>
 public sealed partial class SessionController
 {
     private int bashCount;
 
-    /// <summary>Сколько сообщений человека (не поставленных в очередь) уже было в сессии.</summary>
+    /// <summary>会话中已有的人类消息数量（未排入队列的）。</summary>
     public int AskedCount() =>
         SessionJournal.Timeline(this.Dir).Count(e =>
             WebJson.GetString(e, "kind") == "user" && !WebJson.IsTrue(e, "queued"));
 
-    /// <summary>Начинает ход, ставит сообщение в очередь или откладывает отдельный ход (аналог Controller.send).</summary>
+    /// <summary>开始一个轮次、将消息排入队列或推迟单独的轮次（类似 Controller.send）。</summary>
     public string Send(string text, List<(string Name, byte[] Data)> images, string mode = "steer")
     {
         if (mode is not ("steer" or "queue"))
@@ -31,7 +31,7 @@ public sealed partial class SessionController
         }
 
         text = text.Length > 0 ? text : "(see the image)";
-        // Не картинка (сигнатура не PNG/JPEG/GIF/WEBP) в модель не идёт — как image_part в оригинале.
+        // 非图片（签名不是 PNG/JPEG/GIF/WEBP）不会发送给模型 — 与原始版本中的 image_part 相同。
         images = images.Where(i => SessionStore.ImageMime(i.Data) is not null).ToList();
         string original = text;
         var modelMessage = text;
@@ -57,7 +57,7 @@ public sealed partial class SessionController
                 }
                 else
                 {
-                    // Steer: сообщение уходит в inbox ядра и доставляется на следующем шаге этого же хода.
+                    // Steer：消息进入内核的 inbox，并在同一轮次的下一步被送达。
                     try
                     {
                         var parts = images.Select(i => AgentImage.FromBytes(i.Data)).ToList();
@@ -90,7 +90,7 @@ public sealed partial class SessionController
             this.turnCancel = new CancellationTokenSource();
             token = this.turnCancel.Token;
 
-            // Блок контекста и заметки об общих командах видит модель; история сообщения — только его текст.
+            // 模型能看到上下文块和常用命令的说明；消息历史仅为其文本。
             var journalText = original;
             var trusted = !WebJson.IsFalse(this.config, "project_instructions");
             if (this.fresh)
@@ -173,7 +173,7 @@ public sealed partial class SessionController
                     break;
                 }
 
-                // 1) Остаток inbox ядра (steer, пришедший после последнего шага модели) — новый ход с полными данными.
+                // 1) 内核 inbox 中残留的内容（在模型最后一步之后到达的 steer）——作为包含完整数据的新回合。
                 string? nextText = null;
                 var nextImages = new List<(string Name, byte[] Data)>();
                 var nextPics = new List<string>();
@@ -204,7 +204,7 @@ public sealed partial class SessionController
                 }
                 else
                 {
-                    // 2) Отложенный отдельный ход (mode=queue): начинается после конца текущего.
+                    // 2) 延迟的独立回合（mode=queue）：在当前回合结束后开始。
                     lock (this.gate)
                     {
                         nextEntry = this.deferred.Count > 0 ? this.deferred[0] : null;
@@ -255,7 +255,7 @@ public sealed partial class SessionController
         }
         finally
         {
-            // Неотправленные сообщения (ошибка хода, отложенные ходы) возвращаются в поле ввода, не теряются.
+            // 未发送的消息（回合出错、延迟的回合）会被放回输入框，不会丢失。
             var pendingCore = this.agent.TakePending();
             var returnedTexts = new List<string>();
             var returnedImages = new List<object?>();
@@ -546,8 +546,8 @@ public sealed partial class SessionController
                     ("items_before", edited.MessagesBefore), ("items_after", edited.MessagesAfter)));
                 break;
             case QueuedMessageDeliveredEvent delivered:
-                // Ядро доставило сообщение в текущем ходу (на следующем шаге модели): журнал ведёт Web,
-                // поэтому запись, картинки и событие для страницы — здесь.
+                // 内核在当前回合中投递了消息（在模型的下一步）：日志由 Web 记录，
+                // 因此写入记录、图片和页面事件都在这里完成。
                 QueueEntry? deliveredEntry = null;
                 var deliveredPictures = new List<string>();
                 lock (this.gate)
@@ -582,7 +582,7 @@ public sealed partial class SessionController
         }
     }
 
-    /// <summary>Останавливает текущий ход или команду пользователя (аналог Controller.interrupt).</summary>
+    /// <summary>停止当前回合或用户命令（相当于 Controller.interrupt）。</summary>
     public void Interrupt()
     {
         CancellationTokenSource? cancel = null;
@@ -613,7 +613,7 @@ public sealed partial class SessionController
         cancel?.Cancel();
     }
 
-    /// <summary>Забирает сообщение из очереди (аналог Controller.unqueue).</summary>
+    /// <summary>从队列中取出消息（相当于 Controller.unqueue）。</summary>
     public void Unqueue(string text, string queueId)
     {
         JsonObject payload;
@@ -665,7 +665,7 @@ public sealed partial class SessionController
                 }
             }
 
-            // Steer-сообщение лежит в inbox ядра: забрать его можно, только пока модель не прочитала.
+            // Steer 消息位于内核的 inbox 中：只有在模型尚未读取时才能取回。
             if (!this.queuedTexts.Contains(text) || !this.agent.Unqueue(text))
             {
                 throw new ControlException("The model has read it already.");

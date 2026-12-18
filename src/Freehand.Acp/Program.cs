@@ -7,8 +7,8 @@ using Freehand.OpenAI;
 namespace Freehand.Acp;
 
 /// <summary>
-/// Точка входа <c>Freehand.Acp</c>: без аргументов (или <c>acp</c>) — ACP-сервер на stdio; <c>mcp tools/call</c> —
-/// мост модели к сессионным MCP-серверам ACP через <c>FREEHAND_SESSION</c>.
+/// <c>Freehand.Acp</c> 的入口点：无参数（或 <c>acp</c>）时在 stdio 上运行 ACP 服务器；<c>mcp tools/call</c> 时——
+/// 通过 <c>FREEHAND_SESSION</c> 将模型桥接到 ACP 的会话级 MCP 服务器。
 /// </summary>
 internal static class Program
 {

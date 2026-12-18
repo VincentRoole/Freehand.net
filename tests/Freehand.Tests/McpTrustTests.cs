@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Доверие к MCP-серверам рабочего каталога. Сервер-пустышка — команда, создающая файл-маркер.</summary>
+/// <summary>对工作目录中 MCP 服务器的信任。占位程序——一个创建标记文件的命令。</summary>
 public sealed class McpTrustTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-mcp-trust-").FullName;
@@ -22,7 +22,7 @@ public sealed class McpTrustTests : IDisposable
 
     public void Dispose()
     {
-        // Дочерний процесс пустышки может ещё секунду держать свой рабочий каталог.
+        // 占位程序的子进程可能还会将其工作目录占用一秒钟。
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -78,7 +78,7 @@ public sealed class McpTrustTests : IDisposable
             await manager.ConnectAllAsync(cancellationToken: TestContext.Current.CancellationToken);
         }
 
-        // Пустышка не говорит по MCP, поэтому подключение падает, но команда при этом выполняется.
+        // 占位程序不支持 MCP，因此连接会失败，但命令仍会执行。
         for (var i = 0; i < 20 && !File.Exists(this.Marker) && result.Configs.Count > 0; i++)
         {
             await Task.Delay(100, TestContext.Current.CancellationToken);

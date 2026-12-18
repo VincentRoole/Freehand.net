@@ -1,6 +1,6 @@
-// То, что страница не может сделать сама: попросить у системы папку, услышать меню приложения, подать знак в Dock,
-// когда ход закончился в фоне, показать своё уведомление и выйти вперёд при нажатии на него, узнать путь
-// перетащенного файла. Всё остальное идёт через тот же локальный API, что и в браузере.
+// 页面自己无法做到的事情：向系统请求文件夹，监听应用菜单，在后台
+// 回合结束时向 Dock 发出提示，显示自己的通知并在被点击时跳到前台，获取
+// 被拖放文件的路径。其余一切都通过与浏览器相同的本地 API 进行。
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("freehandDesktop", {
@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld("freehandDesktop", {
   focus: () => ipcRenderer.send("focus"),
   notify: (title, body, id, look) => ipcRenderer.send("notify", String(title || ""), String(body || ""),
     String(id || ""), { ok: Boolean(look?.ok), dark: Boolean(look?.dark), lang: String(look?.lang || "") }),
-  // файл, брошенный на страницу или выбранный: его путь на диске ("" для файла без пути, например из буфера)
+  // 被拖到页面上或选择的文件：其在磁盘上的路径（无路径的文件为 ""，例如来自剪贴板）
   pathFor: (file) => { try { return webUtils.getPathForFile(file) || ""; } catch { return ""; } },
   thumbnailFor: async (file) => {
     try {

@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Подставная модель для ACP: сценарий по вызовам, запоминает запросы и слушает отмену.</summary>
+/// <summary>用于 ACP 的模拟模型：按调用编排场景，记录请求并监听取消。</summary>
 internal sealed class AcpFakeClient : IChatClient
 {
     private readonly object gate = new();
@@ -103,7 +103,7 @@ internal sealed class AcpFakeClient : IChatClient
     }
 }
 
-/// <summary>Помощники команд оболочки, подходящие и bash, и pwsh (какая нашлась в системе).</summary>
+/// <summary>shell 命令助手，同时适用于 bash 和 pwsh（取决于系统中找到哪个）。</summary>
 internal static class TestShell
 {
     private static readonly Lazy<Shell> Detected = new(Shell.Detect);
@@ -122,8 +122,8 @@ internal static class TestShell
         {
             if (OperatingSystem.IsWindows())
             {
-                // В Git Bash $$ — это PID MSYS, а не Windows; для Process.GetProcessById нужен PID Windows,
-                // поэтому вся долгая команда идёт в одном процессе Windows PowerShell.
+                // 在 Git Bash 中 $$ 是 MSYS 的 PID，而不是 Windows 的；Process.GetProcessById 需要 Windows PID，
+                // 因此整个长命令都在单个 Windows PowerShell 进程中运行。
                 return $"powershell -NoProfile -Command \"\\$PID | Set-Content -Path '{pidFile}'; "
                        + $"Set-Content -NoNewline -Path '{readyFile}' -Value 'started'; Start-Sleep 20; "
                        + $"Set-Content -Path '{afterFile}' -Value 'x'\"";
@@ -140,7 +140,7 @@ internal static class TestShell
         : $"Start-Sleep 20; Set-Content '{afterFile}' 'x'";
 }
 
-/// <summary>ACP-сервер в памяти: входящие запросы подаются через <see cref="Send"/>, ответы собираются в списке.</summary>
+/// <summary>内存中的 ACP 服务器：传入请求通过 <see cref="Send"/> 提交，响应收集到列表中。</summary>
 internal sealed class AcpPeer : IDisposable
 {
     private readonly List<JsonNode> seen = [];
@@ -335,7 +335,7 @@ internal sealed class AcpPeer : IDisposable
         && value.TryGetValue<string>(out var text) && text == expected;
 }
 
-/// <summary>Поддельный Streamable HTTP MCP-сервер на loopback: JSON и SSE, проверка заголовков, медленный вызов.</summary>
+/// <summary>运行在 loopback 上的伪 Streamable HTTP MCP 服务器：JSON 和 SSE、标头校验、慢速调用。</summary>
 internal sealed class FakeMcpHttpServer : IDisposable
 {
     private readonly TcpListener listener;
@@ -651,7 +651,7 @@ internal sealed class FakeMcpHttpServer : IDisposable
     }
 }
 
-/// <summary>Настоящий stdio MCP-сервер на скрипте найденной оболочки: проверяет буквальное окружение и pid.</summary>
+/// <summary>基于所找到的 shell 脚本的真实 stdio MCP 服务器：校验字面环境变量和 pid。</summary>
 internal static class StdioMcpFixture
 {
     public static (JsonObject Spec, string PidFile) Create(string directory, string name = "host", string token = "${LOCAL_VALUE}")

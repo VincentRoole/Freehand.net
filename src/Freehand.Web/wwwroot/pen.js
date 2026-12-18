@@ -1,18 +1,18 @@
-/* A filled outline written as one pen stroke, for the opening animation (splash.js) and the welcome page
-   (welcome-motion.js). An outline that is one stroke runs out along one edge from the tail to the tip and back along
-   the other; pairing the two edges point by point gives the stroke in order, so it can grow along itself.
-   freehandPen(path) takes a path element holding one closed outline and returns { length, at(k) }: at(k) is the path
-   data of the stroke written to the fraction k, with a round nib at its leading edge. */
+/* 用一笔写出的填充轮廓，用于开场动画（splash.js）和欢迎页
+   （welcome-motion.js）。一笔画成的轮廓会沿一条边从尾部走到尖端，再沿另一条边
+   返回；把两条边的点逐点配对即可按顺序得到笔画，因此它能沿自身生长。
+   freehand(path) 接收一个包含一条闭合轮廓的 path 元素，返回 { length, at(k) }：at(k) 是
+   写到比例 k 处的笔画路径数据，其前端带有一个圆形笔尖。 */
 (function pen() {
   "use strict";
   const made = new Map();  // the same outline drawn again (each new welcome page) is not worked out again
 
-  /* The outline's points, *step* apart along it. Worked out here from the path data, which takes a few milliseconds:
-     the browser's getPointAtLength, asked once per point, takes the better part of a second for the logo. Absolute
-     M, L, Q, C and Z are what the drawings use; anything else is left to the browser. */
+  /* 轮廓上的点，沿轮廓彼此相距 *step*。这里直接从路径数据算出，只需几毫秒：
+     若对每个点都调用一次浏览器的 getPointAtLength，光 logo 就要花将近一秒。绘制
+     只用绝对坐标的 M、L、Q、C 和 Z；其余一律交给浏览器处理。 */
   function outline(d, step) {
     const tokens = d.match(/[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) || [];
-    const fine = [];  // the outline as short straight pieces
+    const fine = [];  // 用短直线段近似表示轮廓
     let at = 0, cmd = "", x = 0, y = 0, x0 = 0, y0 = 0;
     const num = () => +tokens[at++];
     while (at < tokens.length) {
@@ -24,7 +24,7 @@
       else if (cmd === "Q" || cmd === "C") {
         const c = cmd === "Q" ? [num(), num()] : [num(), num(), num(), num()], ex = num(), ey = num();
         const pts = [[x, y], ...(cmd === "Q" ? [c] : [[c[0], c[1]], [c[2], c[3]]]), [ex, ey]].map((q) => q.flat());
-        for (let i = 1; i <= 16; i++) {  // de Casteljau, sixteen pieces a curve
+        for (let i = 1; i <= 16; i++) {  // de Casteljau 算法，每条曲线分成十六段
           let q = pts.map((v) => v.slice());
           while (q.length > 1) q = q.slice(1).map((v, j) => [lerp(q[j][0], v[0], i / 16), lerp(q[j][1], v[1], i / 16)]);
           fine.push(q[0]);
@@ -53,21 +53,21 @@
     return P;
   }
 
-  // the points of an outline, for whoever needs its size or its turn without a pen (null: ask the browser)
+  // 轮廓上的点，供需要其尺寸或转向而不需要笔的人使用（null：询问浏览器）
   window.freehandOutline = outline;
 
   window.freehandPen = function freehandPen(path, step = .5) {
     const whole = path.getAttribute("d"), key = step + " " + whole;
     if (made.has(key)) return made.get(key);
     const P = outline(whole, step) || slowly(path, step), N = P.length;
-    let iS = 0, iE = 0;  // the two caps: the leftmost and the rightmost point of the outline
+    let iS = 0, iE = 0;  // 两个端帽：轮廓的最左点和最右点
     P.forEach((q, i) => { if (q[0] < P[iS][0]) iS = i; if (q[0] > P[iE][0]) iE = i; });
     const A = [], B = [];
     for (let i = iS; ; i = (i + 1) % N) { A.push(P[i]); if (i === iE) break; }
     for (let i = iS; ; i = (i - 1 + N) % N) { B.push(P[i]); if (i === iE) break; }
     const n = A.length, m = B.length, D = new Float32Array(n * m);
     const dist = (i, j) => Math.hypot(A[i][0] - B[j][0], A[i][1] - B[j][1]);
-    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {  // the shortest rungs stay square to the stroke
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {  // 最短的横档保持与笔画垂直
       const best = !i && !j ? 0 : Math.min(i ? D[(i - 1) * m + j] : Infinity, j ? D[i * m + j - 1] : Infinity,
         i && j ? D[(i - 1) * m + j - 1] : Infinity);
       D[i * m + j] = dist(i, j) + best;
@@ -99,7 +99,7 @@
       let lo = 0, hi = cum.length - 1;
       while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < target) lo = mid + 1; else hi = mid; }
       const [i, j] = steps[lo], r = (dist(i, j) / 2).toFixed(2);
-      // the leading edge is a half circle from one edge to the other: a round nib
+      // 前端是从一条边到另一条边的半圆：即圆形笔尖
       return "M" + sa.slice(0, i + 1).join("L") + `A${r} ${r} 0 0 ${sweep} ` + sbr.slice(m - 1 - j).join("L") + "Z";
     }
     const made1 = { length: total, at };

@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Менеджер MCP: загрузка конфигураций из настроек и .mcp.json, изоляция ошибок подключения.</summary>
+/// <summary>MCP 管理器：从设置和 .mcp.json 加载配置，隔离连接错误。</summary>
 public sealed class McpTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-mcp-").FullName;
@@ -51,7 +51,7 @@ public sealed class McpTests : IDisposable
         var merged = McpManager.LoadConfigurations(fromSettings, workdir, home);
 
         Assert.Equal(4, merged.Count);
-        Assert.Equal("dotnet", merged["shared"].Command); // локальный .mcp.json перекрыл глобальный
+        Assert.Equal("dotnet", merged["shared"].Command); // 本地 .mcp.json 覆盖了全局配置
         Assert.Equal("http://localhost:9000/mcp", merged["globalOnly"].Url);
         Assert.Equal("test", merged["localOnly"].Env["MODE"]);
         Assert.Equal("1", merged["fromAppSettings"].Headers["X-Test"]);
@@ -72,7 +72,7 @@ public sealed class McpTests : IDisposable
         await manager.ConnectAllAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(0, manager.ConnectedCount);
-        Assert.Equal(3, manager.Statuses.Count); // disabled пропущен
+        Assert.Equal(3, manager.Statuses.Count); // 已跳过 disabled
         Assert.All(manager.Statuses, s => Assert.False(s.Connected));
         Assert.All(manager.Statuses, s => Assert.False(string.IsNullOrWhiteSpace(s.Error)));
         Assert.Empty(manager.Tools);

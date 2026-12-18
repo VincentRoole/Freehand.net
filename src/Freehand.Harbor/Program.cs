@@ -6,10 +6,10 @@ using Freehand.Core;
 using Freehand.OpenAI;
 using Microsoft.Extensions.AI;
 
-// freehand-harbor — рантайм сессии для benchmark-контейнеров Harbor (аналог src/freehand/runtime/agent.py).
-// Читает $FREEHAND_SESSION/{config.json,task.md}, гоняет один ход Freehand.Core.Agent и пишет
-// log/result.md и .state/meta.json (input_tokens, cached_tokens, output_tokens, cost_usd) — их читает
-// адаптер integrations/harbor на стороне Harbor.
+// freehand-harbor 是 Harbor benchmark 容器的会话运行时（相当于 src/freehand/runtime/agent.py）。
+// 读取 $FREEHAND_SESSION/{config.json,task.md}，运行一轮 Freehand.Core.Agent 并写入
+// log/result.md 和 .state/meta.json（input_tokens、cached_tokens、output_tokens、cost_usd）——由
+// Harbor 端的 integrations/harbor 适配器读取。
 internal static class Program
 {
     private static string Text(JsonObject cfg, string key, string fallback) =>
@@ -87,7 +87,7 @@ internal static class Program
         var key = Environment.GetEnvironmentVariable(keyEnv) ?? string.Empty;
         if (key.Length == 0)
         {
-            // За прокси без ключа (auth=none или пустая переменная) SDK всё равно требует непустую строку.
+            // 对于无密钥的代理（auth=none 或变量为空），SDK 仍然要求非空字符串。
             key = "no-key";
         }
 
@@ -142,7 +142,7 @@ internal static class Program
             _ => null,
         };
 
-        // Цены benchmark-прогона заданы за токен (pricing_per_token), ModelPricing — за миллион токенов.
+        // benchmark 运行的价格按每 token 计（pricing_per_token），ModelPricing 按每百万 token 计。
         ModelPricing? pricing = null;
         if (cfg["pricing_per_token"] is JsonObject rates)
         {
@@ -206,7 +206,7 @@ internal static class Program
             }
         }
 
-        // Ядро порта пишет счётчики в <сессия>/meta.json, а Harbor-адаптер читает .state/meta.json, как в оригинале.
+        // 内核将计数器写入 <会话>/meta.json，而 Harbor 适配器读取 .state/meta.json，与原始实现一致。
         void SyncMeta()
         {
             try

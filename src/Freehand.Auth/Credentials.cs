@@ -1,12 +1,12 @@
 namespace Freehand.Auth;
 
-/// <summary>Снимок учётных данных для интерфейса и команд без раскрытия секретов.</summary>
-/// <param name="ChatGptSignedIn">Есть ли вход с ChatGPT с refresh token.</param>
-/// <param name="Email">Почта активной учётной записи.</param>
-/// <param name="Subject">Идентификатор активной учётной записи.</param>
-/// <param name="PlanUsage">Выдан ли тариф ChatGPT.</param>
-/// <param name="ExpiresAt">Срок действия access token в секундах эпохи Unix.</param>
-/// <param name="SavedApiKeys">Сохранённые ключи API по имени переменной окружения.</param>
+/// <summary>面向界面和命令的凭据快照，不泄露机密。</summary>
+/// <param name="ChatGptSignedIn">是否已使用 refresh token 通过 ChatGPT 登录。</param>
+/// <param name="Email">当前活跃账户的邮箱。</param>
+/// <param name="Subject">当前活跃账户的标识符。</param>
+/// <param name="PlanUsage">是否已发放 ChatGPT 套餐。</param>
+/// <param name="ExpiresAt">access token 的过期时间，以 Unix 纪元秒数表示。</param>
+/// <param name="SavedApiKeys">按环境变量名保存的 API 密钥。</param>
 public sealed record CredentialStatus(
     bool ChatGptSignedIn,
     string? Email,
@@ -15,10 +15,10 @@ public sealed record CredentialStatus(
     double? ExpiresAt,
     IReadOnlyDictionary<string, string> SavedApiKeys);
 
-/// <summary>Чтение учётных данных для CLI, Host и Web (порт части <c>providers.api_key</c> и <c>cmd_status</c>).</summary>
+/// <summary>为 CLI、Host 和 Web 读取凭据（<c>providers.api_key</c> 与 <c>cmd_status</c> 部分的移植）。</summary>
 public static class Credentials
 {
-    /// <summary>Состояние входа ChatGPT и сохранённых ключей API.</summary>
+    /// <summary>ChatGPT 登录状态以及已保存的 API 密钥。</summary>
     public static CredentialStatus Read(AuthStore store)
     {
         var account = store.Active();
@@ -32,10 +32,10 @@ public static class Credentials
             store.ApiKeys());
     }
 
-    /// <summary>Ключ API по имени переменной: из окружения, иначе сохранённый в <c>auth.json</c>.</summary>
-    /// <param name="store">Хранилище <c>auth.json</c>.</param>
-    /// <param name="envName">Имя переменной окружения (например, <c>OPENAI_API_KEY</c>).</param>
-    /// <param name="getEnvironment">Чтение окружения; <see langword="null"/> — <see cref="Environment.GetEnvironmentVariable(string)"/>.</param>
+    /// <summary>按环境变量名获取 API 密钥：优先从环境读取，否则使用保存在 <c>auth.json</c> 中的密钥。</summary>
+    /// <param name="store"><c>auth.json</c> 存储区。</param>
+    /// <param name="envName">环境变量名（例如 <c>OPENAI_API_KEY</c>）。</param>
+    /// <param name="getEnvironment">读取环境；<see langword="null"/> — <see cref="Environment.GetEnvironmentVariable(string)"/>。</param>
     public static string? ApiKey(AuthStore store, string? envName, Func<string, string?>? getEnvironment = null)
     {
         if (string.IsNullOrEmpty(envName))

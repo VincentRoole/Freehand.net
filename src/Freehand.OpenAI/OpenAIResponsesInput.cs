@@ -5,10 +5,10 @@ using OpenAI.Responses;
 
 namespace Freehand.OpenAI;
 
-/// <summary>Преобразование истории Microsoft.Extensions.AI в элементы входа Responses API (родной формат).</summary>
+/// <summary>将 Microsoft.Extensions.AI 的历史转换为 Responses API 的输入元素（原生格式）。</summary>
 internal static class OpenAIResponsesInput
 {
-    /// <summary>Собирает элементы входа; первые системные сообщения становятся <paramref name="instructions"/>.</summary>
+    /// <summary>收集输入元素；开头的系统消息成为 <paramref name="instructions"/>。</summary>
     public static List<ResponseItem> Build(IEnumerable<ChatMessage> messages, out string? instructions)
     {
         var items = new List<ResponseItem>();
@@ -82,8 +82,8 @@ internal static class OpenAIResponsesInput
                     switch (content)
                     {
                         case TextReasoningContent reasoning:
-                            // С store=false элемент рассуждений проверяется только зашифрованным содержимым;
-                            // без него он сломал бы все следующие запросы (sendable в оригинале).
+                            // 在 store=false 时，推理元素只能通过加密内容来校验；
+                            // 否则它会破坏后续所有请求（原始版本中的 sendable）。
                             if (string.IsNullOrEmpty(reasoning.ProtectedData))
                             {
                                 continue;
@@ -120,7 +120,7 @@ internal static class OpenAIResponsesInput
                                 }
                                 catch (JsonException)
                                 {
-                                    // поле content не разобралось — рассуждение уходит без него
+                                    // content 字段未能解析 —— 推理内容不带该字段发送
                                 }
                             }
 

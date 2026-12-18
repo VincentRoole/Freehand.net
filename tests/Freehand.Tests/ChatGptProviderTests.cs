@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Провайдер ChatGPT: OAuth-токен, потоковый запрос к Responses API, обновление и понятные ошибки.</summary>
+/// <summary>ChatGPT 提供者：OAuth 令牌、对 Responses API 的流式请求、更新以及易于理解的错误。</summary>
 public sealed class ChatGptProviderTests : IDisposable
 {
     private const string SessionHex = "0123456789abcdef0123456789abcdef";

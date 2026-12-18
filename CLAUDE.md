@@ -58,7 +58,7 @@ context size, tokens, cost, time) after every turn.
 ## Code rules
 
 - .NET 11, C#, nullable enabled, warnings are errors.
-- Comments and commit messages in Russian; identifiers in English.
+- Comments and commit messages in Simplified Chinese; identifiers in English.
 - Private fields without a `_` prefix, accessed through `this.field`.
 - Do not create private helper methods without a real need: logic of a public method belongs in its body.
 - An interface with one implementation, a factory for one product, a setting for a constant value — not needed.

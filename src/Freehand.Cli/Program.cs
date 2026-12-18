@@ -8,12 +8,12 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Chat;
 
-// freehand — консольная программа поверх Freehand.Core.
-// Headless: freehand -p "задача" — активность в stderr, итог в stdout. Без -p — интерактивный цикл чтения строк.
+// freehand — 构建于 Freehand.Core 之上的控制台程序.
+// Headless：freehand -p "任务" — 过程信息输出到 stderr，结果输出到 stdout。不带 -p 则为交互式逐行读取循环.
 
 internal class Program
 {
-    /// <summary>Имя оболочки модели для записи команды kv; оболочки нет — bash (о ней сообщит создание агента).</summary>
+    /// <summary>用于写入 kv 命令的模型 shell 名称；无 shell 时使用 bash（代理创建时会予以提示）。</summary>
     private static string ShellName()
     {
         try
@@ -31,7 +31,7 @@ internal class Program
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
-        // Подкоманды (status, models, sessions, mcp, doctor, gc, acp, web и др.) — отдельный путь без модели.
+        // 子命令（status、models、sessions、mcp、doctor、gc、acp、web 等）— 无需模型的独立路径.
         if (args.Length > 0 && CliSubcommands.IsCommand(args[0]))
         {
             var commandHome = FreehandPaths.Home();
@@ -97,7 +97,7 @@ internal class Program
     Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
     """;
 
-        // Valkey у freehand — только из переменных окружения (файла настроек нет); скиллов у freehand нет.
+        // freehand 的 Valkey 仅从环境变量获取（没有设置文件）；freehand 没有技能（skill）.
         var valkeyOptions = new ValkeyOptions
         {
             Enabled = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ValkeyOptions.ConnectionVariable)),
@@ -106,7 +106,7 @@ internal class Program
             Skills = false,
         };
 
-        // freehand kv ... — отдельный запуск без модели и ключа API.
+        // freehand kv ... — 无需模型和 API 密钥的独立运行.
         if (args.Length > 0 && args[0] == "kv")
         {
             var kvProject = Environment.GetEnvironmentVariable(ValkeyOptions.ProjectVariable) is { Length: > 0 } fromSession
@@ -207,11 +207,11 @@ internal class Program
         }
         catch (InvalidOperationException)
         {
-            // Оболочки нет — сообщение об этом даст создание агента ниже.
+            // 没有外壳（shell）——下面的代理创建操作会给出相应提示.
         }
 
-        // Доверие к папке проекта: интерактивно спрашиваем один раз и запоминаем в <FREEHAND_HOME>/config.json;
-        // headless-запуск не спрашивает, а только предупреждает, что инструкции проекта не загружены.
+        // 项目文件夹的信任：交互式询问一次并记住在 <FREEHAND_HOME>/config.json 中;
+        // headless 运行不会询问，只警告项目指令未加载.
         var interactive = prompt is null;
         var trusted = ProjectContext.Trust(home, workingDirectory) is true;
         if (interactive)
@@ -253,7 +253,7 @@ internal class Program
                 + "To load them, run `freehand` here once and trust the folder.");
         }
 
-        // Valkey — до создания агента: первая синхронизация может принести память с сервера.
+        // Valkey —— 在创建代理之前：首次同步可能会从服务器获取记忆.
         Environment.SetEnvironmentVariable(ValkeyOptions.ProjectVariable, workingDirectory);
         await using var valkey = await ValkeySession.StartAsync(
             valkeyOptions,
@@ -317,7 +317,7 @@ internal class Program
         Console.Error.WriteLine($"freehand: модель {model}, оболочка {agent.Shell.Name} ({agent.Shell.ExecutablePath}), "
                                 + $"контекст {agent.ContextPath}");
         Console.Error.WriteLine($"freehand: проект — {Path.GetFullPath(workdir ?? Environment.CurrentDirectory)}");
-        // Пути и размеры файлов памяти, без содержимого.
+        // 记忆文件的路径和大小，不包含内容.
         string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
         Console.Error.WriteLine(noMemory
             ? "freehand: память выключена (--no-memory)"
@@ -327,7 +327,7 @@ internal class Program
         CancellationTokenSource? running = null;
         Console.CancelKeyPress += (_, e) =>
         {
-            // Ctrl+C во время задачи прерывает её; в ожидании ввода — завершает программу.
+            // 任务执行期间的 Ctrl+C 会中断任务；在等待输入时则结束程序.
             if (running is { } cts)
             {
                 e.Cancel = true;
@@ -359,13 +359,13 @@ internal class Program
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Сбой запроса к модели или ввода-вывода — сообщение без трассировки стека.
+                // 模型请求或输入输出失败 —— 显示消息但不输出堆栈跟踪.
                 Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
                 return 1;
             }
             finally
             {
-                // Синхронизация с Valkey после задачи, в том числе прерванной или упавшей.
+                // 任务结束后与 Valkey 同步，包括被中断或失败的任务.
                 if (valkey is not null)
                 {
                     await valkey.AfterTurnAsync();
@@ -390,7 +390,7 @@ internal class Program
             running = new CancellationTokenSource();
             try
             {
-                // ответ уже показан событием ModelTextEvent; здесь только сообщения об остановке или ошибке
+                // 回答已通过 ModelTextEvent 事件显示；此处仅显示停止或错误消息е
                 var result = await agent.RunTurnAsync(line, running.Token);
                 if (result.Status is not ("done" or "replied"))
                 {
@@ -405,7 +405,7 @@ internal class Program
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Сбой запроса к модели или ввода-вывода — сообщение без трассировки стека.
+                // 模型请求或输入输出失败 —— 显示消息但不输出堆栈跟踪.
                 Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
             }
             finally

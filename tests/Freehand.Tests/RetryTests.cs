@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Повторы запросов к модели: 5xx/408/409/429, Retry-After, пустой ответ и локальный отказ соединения.</summary>
+/// <summary>模型请求的重试：5xx/408/409/429、Retry-After、空响应以及本地连接失败。</summary>
 public sealed class RetryTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-retry-" + Guid.NewGuid().ToString("N"));

@@ -3,13 +3,13 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Tests;
 
-/// <summary>Подставная модель: отвечает по сценарию, заданному в тесте, и запоминает каждый запрос.</summary>
+/// <summary>模拟模型：按测试设定的场景响应，并记录每个请求。</summary>
 internal sealed class FakeChatClient : IChatClient
 {
-    /// <summary>Ответы по порядку; функция получает разговор, отправленный в этом запросе.</summary>
+    /// <summary>按顺序返回的响应；函数会接收本次请求中发送的对话。</summary>
     public Queue<Func<List<ChatMessage>, ChatResponse>> Script { get; } = new();
 
-    /// <summary>Все запросы: разговор (с системным промптом) и параметры.</summary>
+    /// <summary>所有请求：对话（含系统提示词）和参数。</summary>
     public List<(List<ChatMessage> Messages, ChatOptions? Options)> Requests { get; } = [];
 
     public Task<ChatResponse> GetResponseAsync(
@@ -35,7 +35,7 @@ internal sealed class FakeChatClient : IChatClient
     {
     }
 
-    /// <summary>Ответ модели с одним вызовом средства и заданным расходом токенов.</summary>
+    /// <summary>包含一次工具调用及指定令牌消耗的模型响应。</summary>
     public static ChatResponse Call(string tool, string command, int? timeoutSeconds = null, long input = 1000, long cached = 400, long output = 50)
     {
         var args = new Dictionary<string, object?>
@@ -57,7 +57,7 @@ internal sealed class FakeChatClient : IChatClient
         };
     }
 
-    /// <summary>Ответ модели без вызова средства.</summary>
+    /// <summary>不包含工具调用的模型响应。</summary>
     public static ChatResponse Reply(string text, long input = 100, long output = 10) =>
         new(new ChatMessage(ChatRole.Assistant, text))
         {

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Какой файл на самом деле запускается как stdio-сервер MCP. Пустышки — .cmd, создающие файл-маркер.</summary>
+/// <summary>实际作为 MCP stdio 服务器启动的是哪个文件。占位文件为 .cmd，会创建标记文件。</summary>
 public sealed class McpCommandTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-mcp-command-").FullName;
@@ -19,7 +19,7 @@ public sealed class McpCommandTests : IDisposable
 
     public void Dispose()
     {
-        // Дочерний процесс пустышки может ещё секунду держать свой рабочий каталог.
+        // 占位文件的子进程可能还会占用其工作目录一秒钟。
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -90,7 +90,7 @@ public sealed class McpCommandTests : IDisposable
         var places = new Dictionary<string, string> { ["home"] = this.home, ["settings"] = AppContext.BaseDirectory, ["project"] = this.work };
         try
         {
-            // Одноимённый файл лежит во всех трёх местах; запуститься должен тот, что рядом с описанием сервера.
+            // 同名文件位于三个位置；应当启动与服务器描述相邻的那个。
             foreach (var (place, directory) in places)
             {
                 var file = Path.Combine(directory, relative);

@@ -12,13 +12,13 @@ using Microsoft.Extensions.AI;
 using Serilog;
 using Serilog.Events;
 
-// freehand-agents — Freehand как агент Microsoft Agent Framework. С -p — одна задача: активность в stderr, итог в stdout.
-// Без -p — диалог: задача на строку, разговор в одной сессии.
-// Работает только через API AIAgent (сессия, стриминг, сериализация сессии) — так же агента примет любой потребитель фреймворка.
+// freehand-agents —— 作为 Microsoft Agent Framework 代理的 Freehand。带 -p 时执行单个任务：活动输出到 stderr，结果输出到 stdout.
+// 不带 -p 时为对话模式：每行一个任务，在同一会话中交流.
+// 仅通过 AIAgent API 工作（会话、流式传输、会话序列化）——这样框架的任何使用者都能以同样方式接受该代理.
 
 internal class Program
 {
-    /// <summary>Имя оболочки модели для записи команды kv; оболочки нет — bash (о ней сообщит создание агента).</summary>
+    /// <summary>用于记录 kv 命令的模型 shell 名称；无 shell 时为 bash（代理创建时会提示）。</summary>
     private static string ShellName()
     {
         try
@@ -34,7 +34,7 @@ internal class Program
     private static async Task<int> Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
-        // Набранное в консоли Windows читается через UTF-16: при UTF-8 консоль может терять нелатинские буквы.
+        // Windows 控制台中输入的内容以 UTF-16 读取：UTF-8 时控制台可能丢失非拉丁字母.
         if (Console.IsInputRedirected)
         {
             Console.InputEncoding = Encoding.UTF8;
@@ -44,7 +44,7 @@ internal class Program
             Console.InputEncoding = Encoding.Unicode;
         }
 
-        // Подкоманды (login, models, sessions, mcp, gc, doctor, stats, acp, web и др.) — отдельный путь без модели.
+        // 子命令（login、models、sessions、mcp、gc、doctor、stats、acp、web 等）——不涉及模型的独立路径.
         if (args.Length > 0 && Subcommands.IsCommand(args[0]))
         {
             var commandHome = FreehandPaths.Home();
@@ -73,7 +73,7 @@ internal class Program
             }
         }
 
-        // freehand-agents kv ... — отдельный запуск без модели, MCP и вопросов о доверии: только настройки и Valkey.
+        // freehand-agents kv ... —— 独立运行，不加载模型、MCP 和信任询问：仅用于设置和 Valkey.
         if (args.Length > 0 && args[0] == "kv")
         {
             FreehandSettings kvSettings;
@@ -87,7 +87,7 @@ internal class Program
                 return 2;
             }
 
-            // Проект — тот, в котором запущена сессия агента (переменная задаётся ею), иначе текущая папка.
+            // 项目为代理会话启动时所在的项目（变量由其设置），否则为当前文件夹.
             var kvProject = Environment.GetEnvironmentVariable(ValkeyOptions.ProjectVariable) is { Length: > 0 } fromSession
                 ? fromSession
                 : Environment.CurrentDirectory;
@@ -261,12 +261,12 @@ internal class Program
             return 2;
         }
 
-        // Каталог журнала в appsettings.json задан как %FREEHAND_HOME%/logs, чтобы не писать в рабочий каталог модели.
+        // 日志目录在 appsettings.json 中设为 %FREEHAND_HOME%/logs，以免写入模型的工作目录.
         var home = FreehandPaths.Home();
         Environment.SetEnvironmentVariable("FREEHAND_HOME", home);
 
-        // Личный config.json: тема, политика окружения, сжатие, лимиты, повторы, подсказки. Битый файл останавливает
-        // запуск (как в оригинале), чтобы умолчания не записались поверх него.
+        // 个人 config.json：主题、环境策略、压缩、限制、重试、提示。文件损坏时会停止т
+        // 启动（与原版相同），以免默认值覆盖写入.
         RuntimeSettings runtime;
         try
         {
@@ -278,7 +278,7 @@ internal class Program
             return 2;
         }
 
-        // В журнале — текст модели и команды, а в них могут оказаться секреты: на Unix каталог доступен только владельцу.
+        // 日志中包含模型文本和命令，其中可能含有机密：在 Unix 上该目录仅所有者可访问.
         if (!OperatingSystem.IsWindows())
         {
             Directory.CreateDirectory(
@@ -369,15 +369,15 @@ internal class Program
         }
         catch (Exception ex)
         {
-            // Ошибка настроек (значения, формат JSON, раздел Serilog) — понятное сообщение без трассировки стека.
+            // 配置错误（值、JSON 格式、Serilog 节）——给出清晰的提示信息，不输出堆栈跟踪.
             Console.Error.WriteLine($"freehand-agents: {ex.Message}{(ex.InnerException is { } inner ? " " + inner.Message : "")}. Справка: freehand-agents --help");
             return 2;
         }
 
-        // Dispose при любом выходе сбрасывает журнал на диск.
+        // 无论以何种方式退出，Dispose 都会把日志刷写到磁盘.
         using var log = logger;
 
-        // Без -p и без ввода (запуск без консоли) диалогу нечего читать.
+        // 没有 -p 且没有输入（无控制台运行）时，对话没有内容可读取.
         if (prompt is null && Console.IsInputRedirected && Console.In.Peek() == -1)
         {
             Console.Error.WriteLine("freehand-agents: не задана задача: -p \"...\". Справка: freehand-agents --help");
@@ -392,10 +392,10 @@ internal class Program
         var journal = new Journal(log, selection.Connection.ApiKey);
         journal.AddSecret(settings.Valkey.Password);
 
-        // Valkey — до поиска скиллов: первая синхронизация может принести скиллы и память с сервера.
-        // Подкоманда kv из оболочки модели узнаёт проект по этой переменной, даже если модель сменила папку.
+        // Valkey——放在技能查找之前：首次同步可能会从服务器带来技能和记忆.
+        // 模型外壳中的 kv 子命令会根据此变量识别项目，即使模型切换了目录.
         Environment.SetEnvironmentVariable(ValkeyOptions.ProjectVariable, workingDirectory);
-        var memoryInUse = settings.Memory.Enabled && !settings.Harness.Enabled;   // в --harness MEMORY.md не используется
+        var memoryInUse = settings.Memory.Enabled && !settings.Harness.Enabled;   // 在 --harness 中不使用 MEMORY.mdя
         await using var valkey = await ValkeySession.StartAsync(
             settings.Valkey,
             home,
@@ -406,13 +406,13 @@ internal class Program
             message => journal.Write(LogEventLevel.Warning, $"freehand-agents: {message}"));
         Func<Task>? afterTask = valkey is null ? null : () => valkey.AfterTurnAsync();
 
-        // Скиллы (SKILL.md + индекс index.json) и MCP-серверы
+        // 技能（SKILL.md + 索引 index.json）和 MCP 服务器ы
         var skills = SkillRegistry.Discover(workingDirectory, home, settings.SkillDirectories);
         var skillPrompt = skills.BuildSystemPromptSection();
         var skillTools = skills.CreateTools();
 
-        // Одна задача: своя команда-сообщение (/init, /review, ~/.freehand/commands/*.md) раскрывается до отправки —
-        // так же, как в интерактивном режиме и в оригинале (cli.run_print -> usercommands.expand).
+        // 单一任务：自己的命令消息（/init、/review、~/.freehand/commands/*.md）在发送前会被展开—
+        // 与交互模式和原始实现一致（cli.run_print -> usercommands.expand）.
         if (prompt is not null
             && UserCommands.Expand(
                 workingDirectory, prompt.Trim(), project: true, taken: OpenCodeConsole.BuiltInCommandNames,
@@ -422,7 +422,7 @@ internal class Program
         }
         if (valkey is { SkillsPulled: true })
         {
-            // Скиллы пришли с сервера: индекс index.json — производный, пересобирается по найденным SKILL.md.
+            // 技能来自服务器：索引 index.json 是派生数据，会根据找到的 SKILL.md 重新构建.
             foreach (var root in new[] { skills.ProjectSkillsRoot, skills.GlobalSkillsRoot })
             {
                 if (root is not null && Directory.Exists(root))
@@ -437,8 +437,8 @@ internal class Program
             journal.AddSecret(provider.ApiKey);
         }
 
-        // Вопрос о доверии задаётся тем же вводом, что и диалог: клавиша в TUI, строка в простом режиме.
-        // С -p и перенаправленным вводом спрашивать некого.
+        // 信任询问使用与对话相同的输入方式：TUI 中按按键，简单模式中输入字符串.
+        // 使用 -p 且输入被重定向时，无人可询问.
         Func<string, bool>? askTrust = prompt is not null || Console.IsInputRedirected
             ? null
             : question =>
@@ -495,7 +495,7 @@ internal class Program
         var combinedSystemPrompt = skillPrompt;
         if (valkey is not null && !settings.Harness.Enabled)
         {
-            // Абзац о Valkey — для модели с оболочкой: kv вызывается командой; в --harness оболочки нет.
+            // 关于 Valkey 的段落——面向带外壳的模型：kv 由命令调用；在 --harness 中没有外壳.
             combinedSystemPrompt = string.IsNullOrWhiteSpace(combinedSystemPrompt)
                 ? valkey.PromptSection
                 : combinedSystemPrompt.TrimEnd() + "\n\n" + valkey.PromptSection;
@@ -527,16 +527,16 @@ internal class Program
             return list;
         }
 
-        // Заглушки хуков пишут в журнал; в полноэкранном режиме журнал идёт только в файл, и строка показывается в ленте.
-        // Хуки пользователя (pre_bash и др.) читаются только из личного ~/.freehand/config.json, не из репозитория.
+        // 钩子存根会写入日志；在全屏模式下日志仅写入文件，同时该行显示在信息流中.
+        // 用户钩子（pre_bash 等）仅从个人 ~/.freehand/config.json 读取，不从仓库读取.
         OpenCodeConsole? tui = null;
         Action<string>? showHook = useTui ? line => tui?.ShowHook(line) : null;
         var userHooks = UserHooks.Load(home);
         var hooks = await HookStubs.CreateAsync(
             settings, journal, showHook, userHooks, workingDirectory);
 
-        // pre_bash из config.json подключается к ядру (AgentOptions.PreBashHook): запрет срабатывает до выполнения
-        // команды в -p, TUI и Web; пользовательские хуки — отдельный механизм и работают в обоих режимах AGENT-HOOKS.
+        // config.json 中的 pre_bash 连接到内核（AgentOptions.PreBashHook）：禁止操作在执行之前即生效я
+        // 在 -p、TUI 和 Web 中执行命令；用户钩子是独立机制，在两种 AGENT-HOOKS 模式下均可工作.
         Func<string, Func<string, string?>?>? preBashFor = userHooks is null
             ? null
             : directory => CoreIntegration.PreBashHook(
@@ -614,7 +614,7 @@ internal class Program
             journal.Write(LogEventLevel.Warning, "freehand-agents: Valkey недоступен — история --harness хранится только в памяти сессии");
         }
 
-        // Пути и размеры файлов памяти — без содержимого: в нём могут быть сведения, которым не место в журнале.
+        // 记忆文件的路径和大小——不包含内容：其中可能有不宜出现在日志中的信息.
         string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
         journal.Write(LogEventLevel.Information,
             settings.Memory.Enabled && !settings.Harness.Enabled
@@ -690,7 +690,7 @@ internal class Program
             model: selection.Connection.Model);
         Console.CancelKeyPress += (_, e) =>
         {
-            // Ctrl+C во время задачи прерывает её (и идущую команду); в ожидании ввода — завершает программу.
+            // 任务进行中按 Ctrl+C 会中断任务（及正在执行的命令）；等待输入时——则退出程序.
             e.Cancel = conversation.CancelCurrent();
         };
 

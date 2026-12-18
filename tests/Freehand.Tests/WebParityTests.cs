@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Проверки второго раунда веб-сервера: каталог, обнаружение моделей, подсказки, снимки, терминалы, MCP,предпросмотр и daemon.</summary>
+/// <summary>第二轮 Web 服务器检查：目录、模型检测、提示、快照、终端、MCP、预览和 daemon。</summary>
 public sealed class WebParityTests
 {
     [Fact]

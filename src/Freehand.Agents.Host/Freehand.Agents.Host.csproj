@@ -4,7 +4,7 @@
     <AssemblyName>freehand-agents</AssemblyName>
     <RootNamespace>Freehand.Agents.Host</RootNamespace>
     <PublishAot>false</PublishAot>
-    <!-- LibraryImport для включения VT100 в консоли Windows (OpenCodeConsole.cs) -->
+    <!-- LibraryImport 用于在 Windows 控制台中启用 VT100 (OpenCodeConsole.cs) -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
@@ -29,10 +29,10 @@
     <ProjectReference Include="..\Freehand.Web\Freehand.Web.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Страница браузерного интерфейса: копируется рядом с freehand-agents для подкоманды web. -->
+    <!-- 浏览器界面页面：复制到 freehand-agents 旁边以供 web 子命令使用。 -->
     <Content Include="..\Freehand.Web\wwwroot\**\*" Link="wwwroot\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Локальный файл с ключом (в git не попадает): копируется к программе, но не в публикацию. -->
+    <!-- 本地密钥文件（不会进入 git）：会复制到程序目录，但不复制到发布目录。 -->
     <None Update="appsettings.Local.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
 </Project>

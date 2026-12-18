@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
-/// <summary>Маршруты GET: состояние, сессии, файлы, экспорт, поток событий.</summary>
+/// <summary>GET 路由：状态、会话、文件、导出、事件流。</summary>
 public sealed partial class WebServer
 {
     private static readonly Regex SessionScope = new(@"^/api/sessions/[A-Za-z0-9_.-]+/$", RegexOptions.Compiled);
@@ -331,7 +331,7 @@ public sealed partial class WebServer
         });
     }
 
-    /// <summary>Поток событий сессии: hello, пропущенные события и живые, с пингом (аналог Handler.events).</summary>
+    /// <summary>会话事件流：hello、错过的事件与实时事件，并带心跳（类似 Handler.events）。</summary>
     private async Task EventsAsync(HttpContext ctx, SessionController controller, int? after)
     {
         var (inbox, missed, helloSeq) = controller.Subscribe(after);

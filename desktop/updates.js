@@ -1,12 +1,12 @@
-// Поиск обновлений отделён от установки: у превью-релизов версия может не иметь суффикса prerelease.
-// У порта нет своего сервера обновлений: адреса задаются в package.json (freehandUpdateApi, freehandUpdateReleases)
-// или переменными FREEHAND_UPDATE_API / FREEHAND_UPDATE_RELEASES. Пока они пусты, проверка обновлений честно
-// сообщает, что обновления не настроены, и ничего не скачивает.
+// 检查更新与安装是分离的：预览版本的版本号可能没有 prerelease 后缀。
+// 端口没有自己的更新服务器：地址在 package.json 中指定（freehandUpdateApi、freehandUpdateReleases）
+// 或通过环境变量 FREEHAND_UPDATE_API / FREEHAND_UPDATE_RELEASES 指定。当它们为空时，检查更新会如实
+// 报告未配置更新，并且不会下载任何内容。
 const pkg = require("./package.json");
 let semver = null;
 try { semver = require("semver"); } catch { semver = null; }
 
-// Запасная реализация разбора и сравнения SemVer на случай, если node_modules ещё не установлены.
+// 备用的 SemVer 解析和比较实现，以防 node_modules 尚未安装。
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 function parse(value) {
   if (typeof value !== "string") return null;

@@ -5,34 +5,34 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Valkey;
 
-/// <summary>Один уровень синхронизации: файл памяти, корень скиллов и файл состояния последней синхронизации.</summary>
-/// <param name="Project">Уровень проекта (рабочий каталог может быть чужим: ссылки не читаются и не пишутся).</param>
-/// <param name="MemoryPath">Файл памяти уровня или <see langword="null"/>, если память не синхронизируется.</param>
-/// <param name="SkillsRoot">Корень скиллов уровня или <see langword="null"/>.</param>
-/// <param name="StatePath">Файл с хешами содержимого на момент последней синхронизации.</param>
+/// <summary>一个同步级别：内存文件、技能根目录以及上次同步的状态文件。</summary>
+/// <param name="Project">项目级别（工作目录可能属于别人：链接不读取也不写入）。</param>
+/// <param name="MemoryPath">级别的内存文件，若内存不同步则为 <see langword="null"/>。</param>
+/// <param name="SkillsRoot">级别的技能根目录，或 <see langword="null"/>。</param>
+/// <param name="StatePath">记录上次同步时内容哈希的文件。</param>
 public sealed record SyncLevel(bool Project, string? MemoryPath, string? SkillsRoot, string StatePath);
 
-/// <summary>Итог одной синхронизации.</summary>
+/// <summary>一次同步的结果。</summary>
 public sealed class SyncReport
 {
-    /// <summary>Синхронизация пропущена: сервер недавно не ответил, а интервал повтора ещё не истёк.</summary>
+    /// <summary>同步已跳过：服务器最近无响应，且重试间隔尚未到期。</summary>
     public bool Skipped { get; init; }
 
-    /// <summary>Ошибка хранилища (сервер недоступен или оборвал связь); файлы при этом не тронуты.</summary>
+    /// <summary>存储错误（服务器不可用或断开连接）；此时文件未被改动。</summary>
     public string? Error { get; init; }
 
-    /// <summary>Сообщения о конфликтах и пропущенных файлах — для журнала и модели.</summary>
+    /// <summary>冲突与被跳过文件的消息——用于日志和模型。</summary>
     public List<string> Notices { get; } = [];
 
-    /// <summary>В каталоги скиллов пришли изменения с сервера — индекс <c>index.json</c> стоит пересобрать.</summary>
+    /// <summary>技能目录收到来自服务器的更改——应当重建 <c>index.json</c> 索引。</summary>
     public bool SkillsPulled { get; set; }
 }
 
 /// <summary>
-/// Синхронизация рабочей копии (файлов) с Valkey, источником истины. На каждый элемент — память уровня или каталог скилла —
-/// сравниваются три версии: локальная, на сервере и последняя синхронизированная (её хеш в файле состояния).
-/// Изменилась одна сторона — её версия уходит в другую; обе — версия сервера ложится в файл, а локальная сохраняется рядом.
-/// Удаление действует только из рабочей копии: ключ, пропавший с сервера, заново заполняется локальной версией.
+/// 将工作副本（文件）与作为唯一事实来源的 Valkey 同步。对每个元素——级别内存或技能目录——
+/// 比较三个版本：本地版本、服务器版本和上次同步版本（其哈希保存在状态文件中）。
+/// 若只有一方发生变化，其版本被发送到另一方；若双方都变化，服务器版本写入文件，本地版本保存在旁边。
+/// 删除只作用于工作副本：从服务器消失的键会被本地版本重新填充。
 /// </summary>
 public sealed class ValkeySync(
     KeyValueStore store,
@@ -41,7 +41,7 @@ public sealed class ValkeySync(
     TimeSpan retryInterval,
     TimeProvider? time = null)
 {
-    /// <summary>Больше этого размера память или скилл не синхронизируются, байт.</summary>
+    /// <summary>内存或技能超过此大小则不同步，单位为字节。</summary>
     public const int MaxItemBytes = 1_048_576;
 
     private static readonly Regex SkillSlug = new(@"^[a-z0-9][a-z0-9._-]{0,99}\z", RegexOptions.CultureInvariant);
@@ -52,8 +52,8 @@ public sealed class ValkeySync(
     private DateTimeOffset retryAfter = DateTimeOffset.MinValue;
 
     /// <summary>
-    /// Синхронизирует все уровни. Отказ хранилища не бросает исключение: возвращает <see cref="SyncReport.Error"/>,
-    /// и до истечения интервала повтора следующие вызовы сразу возвращают <see cref="SyncReport.Skipped"/>.
+    /// 同步所有级别。存储故障不会抛出异常：返回 <see cref="SyncReport.Error"/>，
+    /// 且在重试间隔到期之前，后续调用会立即返回 <see cref="SyncReport.Skipped"/>。
     /// </summary>
     public async Task<SyncReport> SyncAsync(CancellationToken cancellationToken = default)
     {
@@ -71,7 +71,7 @@ public sealed class ValkeySync(
                 var stamp = this.time.GetLocalNow().ToString("yyyyMMdd-HHmmss");
                 var name = level.Project ? "проекта" : "глобального уровня";
 
-                // Файл состояния: ключ на сервере → хеш содержимого на момент последней синхронизации.
+                // 状态文件：服务器上的键 → 上次同步时的内容哈希。
                 var state = new Dictionary<string, string>(StringComparer.Ordinal);
                 if (IsLinkedPath(level.StatePath, level.Project))
                 {
@@ -88,14 +88,14 @@ public sealed class ValkeySync(
                     }
                     catch (JsonException)
                     {
-                        // Испорченное состояние равно его отсутствию: разошедшиеся версии станут конфликтом, а не потерей.
+                        // 损坏的状态等同于没有状态：分叉的版本会成为冲突，而不是丢失。
                     }
                 }
 
-                // Новое состояние начинается с прежнего: элементы, пропущенные в этот раз, сохраняют свою базу.
+                // 新状态从旧状态开始：这次被跳过的元素保留其基线。
                 var newState = new Dictionary<string, string>(state, StringComparer.Ordinal);
 
-                // Память уровня.
+                // 级别内存。
                 if (level.MemoryPath is { } memoryPath)
                 {
                     var key = keys.Memory(level.Project);
@@ -104,7 +104,7 @@ public sealed class ValkeySync(
                     var readable = true;
                     if (IsLinkedPath(full, level.Project) || Directory.Exists(full))
                     {
-                        // Как в Agent: файл проекта по ссылке не читается — иначе в Valkey ушло бы содержимое цели ссылки.
+                        // 与 Agent 中一样：不读取链接指向的项目文件——否则链接目标的内容会被写入 Valkey。
                         report.Notices.Add($"Память {name} ({full}) не синхронизирована: это ссылка или каталог.");
                         readable = false;
                     }
@@ -140,7 +140,7 @@ public sealed class ValkeySync(
                                 var copy = Path.Combine(
                                     Path.GetDirectoryName(full)!,
                                     $"{Path.GetFileNameWithoutExtension(full)}.local-{stamp}{Path.GetExtension(full)}");
-                                // CreateNew: существующий файл или ссылка на месте копии не открывается и не перезаписывается.
+                                // CreateNew：副本位置已存在的文件或链接不会被打开或覆盖。
                                 await using (var copyStream = new FileStream(copy, FileMode.CreateNew, FileAccess.Write))
                                 await using (var copyWriter = new StreamWriter(copyStream, new UTF8Encoding(false)))
                                 {
@@ -153,8 +153,8 @@ public sealed class ValkeySync(
                                 goto case Action.Pull;
                             case Action.Pull:
                                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-                                // Временный файл со случайным именем и CreateNew: заранее подложенная ссылка не будет открыта;
-                                // перемещение заменяет сам файл (или ссылку), а не цель ссылки.
+                                // 使用随机文件名和 CreateNew 的临时文件：预先放置的链接不会被打开；
+                                // 移动操作会替换文件本身（或链接），而不是链接的目标。
                                 var temp = $"{full}.{Guid.NewGuid():N}.tmp";
                                 await using (var tempStream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
                                 await using (var tempWriter = new StreamWriter(tempStream, new UTF8Encoding(false)))
@@ -175,7 +175,7 @@ public sealed class ValkeySync(
                     }
                 }
 
-                // Скиллы уровня: каждый каталог со SKILL.md — один ключ, значение — JSON «путь → текст файла».
+                // 技能层级：每个包含 SKILL.md 的目录为一个键，值为 JSON「路径 → 文件内容」。
                 if (level.SkillsRoot is { } skillsRoot)
                 {
                     var root = Path.GetFullPath(skillsRoot);
@@ -186,7 +186,7 @@ public sealed class ValkeySync(
                     }
                     else
                     {
-                        // Локальные каталоги скиллов (без ссылок) и их содержимое.
+                        // 本地技能目录（不含链接）及其内容。
                         var locals = new Dictionary<string, string>(StringComparer.Ordinal);
                         if (Directory.Exists(root))
                         {
@@ -214,7 +214,7 @@ public sealed class ValkeySync(
                                     var bytes = await File.ReadAllBytesAsync(file.FullName, cancellationToken);
                                     if (bytes.Contains((byte)0))
                                     {
-                                        // Двоичные файлы не синхронизируются: хранилище строковое.
+                                        // 二进制文件不同步：存储为字符串。
                                         continue;
                                     }
 
@@ -269,7 +269,7 @@ public sealed class ValkeySync(
                             Dictionary<string, string>? remoteFiles = null;
                             if (remote is not null)
                             {
-                                // Сервер — не доверенный источник путей: только относительные пути внутри каталога скилла.
+                                // 服务器不是可信的路径来源：仅允许技能目录内的相对路径。
                                 try
                                 {
                                     remoteFiles = JsonSerializer.Deserialize<Dictionary<string, string>>(remote);
@@ -305,7 +305,7 @@ public sealed class ValkeySync(
                                     var copy = Path.Combine(conflicts, $"{slug}-{stamp}");
                                     if (new DirectoryInfo(conflicts).LinkTarget is not null || Path.Exists(copy))
                                     {
-                                        // Каталог конфликтов — ссылка или место занято: локальная версия не переносится и не теряется.
+                                        // 冲突目录——是链接或位置被占用：本地版本不会被移动也不会丢失。
                                         report.Notices.Add($"Скилл {slug}: каталог и сервер изменились независимо, но {copy} недоступен — оставлена локальная версия.");
                                         continue;
                                     }
@@ -352,7 +352,7 @@ public sealed class ValkeySync(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Отказ сервера (или файла): не обработанные элементы остаются как есть, следующая попытка — не раньше интервала повтора.
+            // 服务器（或文件）故障：未处理的条目保持原样，下次尝试不早于重试间隔。
             this.retryAfter = this.time.GetUtcNow() + retryInterval;
             return new SyncReport { Error = ex.Message.Split('\n')[0].Trim() };
         }
@@ -371,12 +371,12 @@ public sealed class ValkeySync(
         Conflict,
     }
 
-    /// <summary>Решение по трём версиям: локальной, на сервере и последней синхронизированной (хеш).</summary>
+    /// <summary>基于三个版本的决策：本地版本、服务器版本和最后一次同步的版本（哈希）。</summary>
     private static Action Reconcile(string? local, string? remote, string? synced)
     {
         if (remote is null)
         {
-            // Ключ пропал с сервера (новый сервер, очистка): удаление с сервера в файлы не переносится.
+            // 键已从服务器消失（新服务器、清理）：从服务器删除不会传递到文件。
             return local is null ? Action.InSync : Action.Push;
         }
 
@@ -402,7 +402,7 @@ public sealed class ValkeySync(
 
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
-    /// <summary>Путь или один из его каталогов до рабочего каталога — ссылка (только для уровня проекта).</summary>
+    /// <summary>该路径或其直到工作目录的某个父目录是链接（仅适用于项目层级）。</summary>
     private static bool IsLinkedPath(string path, bool project)
     {
         if (!project)

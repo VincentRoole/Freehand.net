@@ -2,10 +2,10 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Web;
 
-/// <summary>Ошибка HTTP-API с кодом и необязательными полями ответа (аналог ApiError оригинала).</summary>
+/// <summary>带代码和可选响应字段的 HTTP-API 错误（相当于原版的 ApiError）。</summary>
 public class WebException : Exception
 {
-    /// <summary>Создаёт ошибку с текстом, кодом и дополнительными полями ответа.</summary>
+    /// <summary>创建带有文本、代码和附加响应字段的错误。</summary>
     public WebException(int status, string message, string code = "error", params (string Key, object? Value)[] extra)
         : base(message)
     {
@@ -14,16 +14,16 @@ public class WebException : Exception
         this.Extra = extra;
     }
 
-    /// <summary>HTTP-статус ответа.</summary>
+    /// <summary>响应的 HTTP 状态码。</summary>
     public int Status { get; }
 
-    /// <summary>Код ошибки в поле code.</summary>
+    /// <summary>code 字段中的错误代码。</summary>
     public string Code { get; }
 
-    /// <summary>Дополнительные поля ответа (например, project или file).</summary>
+    /// <summary>附加的响应字段（例如 project 或 file）。</summary>
     public IReadOnlyList<(string Key, object? Value)> Extra { get; }
 
-    /// <summary>Тело ответа {"error", "code", ...}.</summary>
+    /// <summary>响应体 {"error", "code", ...}。</summary>
     public JsonObject Payload()
     {
         var payload = WebJson.Obj(("error", this.Message), ("code", this.Code));
@@ -36,10 +36,10 @@ public class WebException : Exception
     }
 }
 
-/// <summary>Ошибка рабочей панели (аналог WorkbenchError): статус и код workbench.</summary>
+/// <summary>工作台错误（相当于 WorkbenchError）：状态码和 workbench 代码。</summary>
 public sealed class WorkbenchException : Exception
 {
-    /// <summary>Создаёт ошибку рабочей панели.</summary>
+    /// <summary>创建工作台错误。</summary>
     public WorkbenchException(string message, int status = 400, string code = "workbench")
         : base(message)
     {
@@ -47,31 +47,31 @@ public sealed class WorkbenchException : Exception
         this.Code = code;
     }
 
-    /// <summary>HTTP-статус ответа.</summary>
+    /// <summary>响应的 HTTP 状态码。</summary>
     public int Status { get; }
 
-    /// <summary>Код ошибки в поле code.</summary>
+    /// <summary>code 字段中的错误代码。</summary>
     public string Code { get; }
 }
 
-/// <summary>Отказ контроллера сессии (аналог ControlError): пользователю — текст, для отчёта — подробность.</summary>
+/// <summary>会话控制器的故障（类似 ControlError）：给用户看文本，报告里存细节。</summary>
 public sealed class ControlException : Exception
 {
-    /// <summary>Создаёт отказ с текстом для пользователя и подробностью.</summary>
+    /// <summary>创建带用户文本和细节的故障。</summary>
     public ControlException(string message, string detail = "")
         : base(message)
     {
         this.Detail = detail;
     }
 
-    /// <summary>Что сказало средство или система — для отчёта об ошибке.</summary>
+    /// <summary>工具或系统的输出内容——用于错误报告。</summary>
     public string Detail { get; }
 }
 
-/// <summary>Файл настроек есть, но не читается (аналог SettingsError).</summary>
+/// <summary>设置文件存在但无法读取（类似 SettingsError）。</summary>
 public sealed class SettingsException : Exception
 {
-    /// <summary>Создаёт ошибку настроек с путём и причиной.</summary>
+    /// <summary>创建带路径和原因的设置错误。</summary>
     public SettingsException(string message)
         : base(message)
     {

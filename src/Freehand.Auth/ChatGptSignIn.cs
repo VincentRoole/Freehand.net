@@ -10,20 +10,20 @@ using System.Text.Json.Nodes;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Вход с ChatGPT по самообслуживаемому потоку OpenAI (порт <c>runtime/auth.py</c>): локальный сервер обратного
-/// вызова, PKCE, регистрация приложения, обмен кода, обновление и отзыв токенов, список моделей.
+/// 通过 OpenAI 自助式流程登录 ChatGPT（移植自 <c>runtime/auth.py</c>）：本地回调
+/// 服务器、PKCE、应用注册、代码交换、令牌刷新与撤销、模型列表。
 /// </summary>
 public sealed class ChatGptSignIn(AuthStore store)
 {
     /// <summary>
-    /// Запускает вход через браузер. Возвращает сохранённую учётную запись и признак первой регистрации.
+    /// 启动通过浏览器登录。返回已保存的账户以及是否为首次注册。
     /// </summary>
-    /// <param name="newAccount">Не переиспользовать активную регистрацию и войти в другой аккаунт.</param>
-    /// <param name="port">Порт локального сервера обратного вызова; 0 — свободный порт.</param>
-    /// <param name="openBrowser">Открывает адрес входа; <see langword="null"/> — системный браузер.</param>
-    /// <param name="notify">Сообщает текст для пользователя, в том числе адрес входа.</param>
-    /// <param name="timeout">Сколько ждать возврата браузера; по умолчанию 600 секунд.</param>
-    /// <param name="cancellationToken">Отмена ожидания.</param>
+    /// <param name="newAccount">不复用现有的注册流程，登录另一个账户。</param>
+    /// <param name="port">本地回调服务器的端口；0 表示使用空闲端口。</param>
+    /// <param name="openBrowser">打开登录地址；<see langword="null"/> 表示使用系统浏览器。</param>
+    /// <param name="notify">向用户通知文本，包括登录地址。</param>
+    /// <param name="timeout">等待浏览器返回的时间；默认为 600 秒。</param>
+    /// <param name="cancellationToken">取消等待。</param>
     public async Task<SignInResult> LoginAsync(
         bool newAccount = false,
         int port = AuthStore.DefaultPort,
@@ -80,7 +80,7 @@ public sealed class ChatGptSignIn(AuthStore store)
                 }
                 catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
                 {
-                    // Браузер не открылся: адрес уже передан через notify.
+                    // 浏览器未能打开：地址已通过 notify 传递。
                 }
             }
             else
@@ -184,9 +184,9 @@ public sealed class ChatGptSignIn(AuthStore store)
     }
 
     /// <summary>
-    /// Отзывает refresh token и очищает токены, сохраняя выданный client_id и host_id.
+    /// 撤销 refresh token 并清除令牌，同时保留已颁发的 client_id 和 host_id。
     /// </summary>
-    /// <returns>Подтверждён ли отзыв сервером.</returns>
+    /// <returns>撤销是否得到服务器确认。</returns>
     public async Task<bool> LogoutAsync(CancellationToken cancellationToken = default)
     {
         var data = store.Load();
@@ -251,8 +251,8 @@ public sealed class ChatGptSignIn(AuthStore store)
     }
 
     /// <summary>
-    /// Модели, доступные этому токену, в порядке сервера. Вход с тарифом отдаёт <c>models</c> с видимостью
-    /// <c>list</c>, ключ API — обычный <c>data</c>.
+    /// 该令牌可用的模型，按服务器返回顺序排列。订阅登录返回的 <c>models</c> 具有可见性
+    /// <c>list</c>，API 密钥则是普通的 <c>data</c>。
     /// </summary>
     public async Task<IReadOnlyList<AuthModel>> ListModelsAsync(
         string token, string? apiBase = null, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
@@ -299,7 +299,7 @@ public sealed class ChatGptSignIn(AuthStore store)
     }
 }
 
-/// <summary>Локальный HTTP-сервер на 127.0.0.1 для возврата браузера после входа.</summary>
+/// <summary>运行在 127.0.0.1 上的本地 HTTP 服务器，用于登录后浏览器的回调。</summary>
 internal sealed class LoopbackCallbackServer : IAsyncDisposable
 {
     private readonly string state;
@@ -319,7 +319,7 @@ internal sealed class LoopbackCallbackServer : IAsyncDisposable
         }
         catch (SocketException) when (port != 0)
         {
-            // Занят только указанный порт: меняется лишь порт, адрес остаётся 127.0.0.1.
+            // 仅指定端口被占用：只更换端口，地址保持 127.0.0.1 不变。
             this.listener = new TcpListener(IPAddress.Loopback, 0);
             this.listener.Start();
         }
@@ -356,7 +356,7 @@ internal sealed class LoopbackCallbackServer : IAsyncDisposable
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException)
         {
-            // Сервер уже остановлен.
+            // 服务器已经停止。
         }
 
         this.stop.Dispose();
@@ -440,7 +440,7 @@ internal sealed class LoopbackCallbackServer : IAsyncDisposable
                     }
                     catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
                     {
-                        // Браузер закрыл соединение раньше ответа — ждём следующий запрос.
+                        // 浏览器在响应之前关闭了连接——等待下一个请求。
                     }
                 }
             }
@@ -516,7 +516,7 @@ internal sealed class LoopbackCallbackServer : IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
         {
-            // Ответ не дошёл до браузера — это не отменяет полученный код.
+            // 响应未到达浏览器——这不会使已获取的代码失效。
         }
     }
 }

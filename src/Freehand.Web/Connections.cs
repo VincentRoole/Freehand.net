@@ -5,34 +5,34 @@ using Freehand.Auth;
 
 namespace Freehand.Web;
 
-/// <summary>Именованные подключения и их общие правила (аналог connections.py и session.py).</summary>
+/// <summary>命名连接及其通用规则（相当于 connections.py 和 session.py）。</summary>
 public static class Connections
 {
-    /// <summary>Поля, которые хранятся в профиле подключения и в плоских настройках.</summary>
+    /// <summary>存储在连接配置文件和扁平化设置中的字段。</summary>
     public static readonly string[] ConnectionKeys =
     [
         "provider", "gateway", "reasoning_effort", "model", "api_base", "auth", "api_key_env", "request_extra",
         "context_window", "max_output_tokens", "image_max_bytes", "model_options", "service_tier",
     ];
 
-    /// <summary>Поля, зависящие от провайдера.</summary>
+    /// <summary>依赖提供方的字段。</summary>
     public static readonly string[] ProviderKeys =
     [
         "model", "api_base", "auth", "api_key_env", "request_extra", "context_window", "max_output_tokens",
         "image_max_bytes", "model_options", "service_tier",
     ];
 
-    /// <summary>Известные провайдеры (как providers.PROVIDERS оригинала).</summary>
+    /// <summary>已知提供方（相当于原版的 providers.PROVIDERS）。</summary>
     public static readonly HashSet<string> Providers =
         new(["openai-responses", "openai-chat", "anthropic", "copilot"], StringComparer.Ordinal);
 
     private static readonly Regex EnvName = new("^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
-    /// <summary>Старое имя провайдера Copilot в порте приводится к имени оригинала.</summary>
+    /// <summary>移植版本中 Copilot 提供方的旧名称会被转换为原版名称。</summary>
     public static string NormalizeProvider(string? provider) =>
         provider is null or "" ? "openai-responses" : provider == "github-copilot" ? "copilot" : provider;
 
-    /// <summary>Адрес API по умолчанию для провайдера.</summary>
+    /// <summary>提供方默认的 API 地址。</summary>
     public static string ProviderBase(string provider) => NormalizeProvider(provider) switch
     {
         "anthropic" => "https://api.anthropic.com",
@@ -41,7 +41,7 @@ public static class Connections
         _ => "https://api.openai.com/v1",
     };
 
-    /// <summary>Переменная окружения с ключом провайдера по умолчанию.</summary>
+    /// <summary>存放提供方默认密钥的环境变量。</summary>
     public static string ProviderEnv(string provider) => NormalizeProvider(provider) switch
     {
         "anthropic" => "ANTHROPIC_API_KEY",
@@ -49,7 +49,7 @@ public static class Connections
         _ => "OPENAI_API_KEY",
     };
 
-    /// <summary>Модель по умолчанию для провайдера.</summary>
+    /// <summary>提供方默认的模型。</summary>
     public static string? DefaultModel(string provider) => NormalizeProvider(provider) switch
     {
         "anthropic" => "claude-opus-5-5",
@@ -58,7 +58,7 @@ public static class Connections
         _ => "gpt-6.1-sol",
     };
 
-    /// <summary>Переменная с ключом конфига: названная явно или собственная переменная провайдера только на его адресе.</summary>
+    /// <summary>配置密钥变量：显式命名的名称，或仅在其自身地址上使用的提供方专属变量。</summary>
     public static string KeyEnv(JsonObject? config)
     {
         if (config is null)
@@ -83,7 +83,7 @@ public static class Connections
         return baseUrl.TrimEnd('/') == own.TrimEnd('/') ? ProviderEnv(provider) : string.Empty;
     }
 
-    /// <summary>Конфигурация из полей верхнего уровня настроек.</summary>
+    /// <summary>由设置中顶层字段构成的配置。</summary>
     public static JsonObject ConfigOf(JsonObject settings)
     {
         var config = new JsonObject();
@@ -98,7 +98,7 @@ public static class Connections
         return config;
     }
 
-    /// <summary>Кто подписывает запрос: провайдер, адрес, переменная ключа, способ и шлюз (connections.identity).</summary>
+    /// <summary>请求的签名方：提供方、地址、密钥变量、认证方式和网关（connections.identity）。</summary>
     public static string Identity(JsonObject config)
     {
         var name = NormalizeProvider(WebJson.GetString(config, "provider"));
@@ -115,7 +115,7 @@ public static class Connections
         return string.Join('\u001f', name, baseUrl, KeyEnv(config), mode, gateway);
     }
 
-    /// <summary>Детерминированная строка JSON с отсортированными ключами (для сравнения настроек).</summary>
+    /// <summary>键已排序的确定性 JSON 字符串（用于比较设置）。</summary>
     public static string Canonical(JsonNode? node)
     {
         static string Write(JsonNode? item)
@@ -135,7 +135,7 @@ public static class Connections
         return Write(node);
     }
 
-    /// <summary>Название подключения для человека (connections.label).</summary>
+    /// <summary>面向用户的连接名称（connections.label）。</summary>
     public static string Label(JsonObject config)
     {
         var provider = NormalizeProvider(WebJson.GetString(config, "provider"));
@@ -201,7 +201,7 @@ public static class Connections
         return Regex.IsMatch(baseUrl.TrimEnd('/'), pattern.ToString(), RegexOptions.CultureInvariant);
     }
 
-    /// <summary>Встроенная служба по провайдеру и адресу (session.service_of).</summary>
+    /// <summary>按提供方和地址确定的内置服务（session.service_of）。</summary>
     public static string? ServiceOf(string provider, string baseUrl)
     {
         provider = NormalizeProvider(provider);
@@ -236,7 +236,7 @@ public static class Connections
         return null;
     }
 
-    /// <summary>Создаёт активный профиль при записи; чтение настроек файлы не меняет (connections.materialize).</summary>
+    /// <summary>在写入时创建活动配置文件；读取设置不会修改文件（connections.materialize）。</summary>
     public static JsonObject Materialize(JsonObject settings)
     {
         var data = (JsonObject)settings.DeepClone();
@@ -283,7 +283,7 @@ public static class Connections
         return data;
     }
 
-    /// <summary>Делает подключение активным и переносит его поля в плоские настройки (connections.activate).</summary>
+    /// <summary>将连接设为活动状态，并将其字段迁移到扁平化设置中（connections.activate）。</summary>
     public static void Activate(JsonObject data, string cid)
     {
         if (data["connections"] is not JsonObject profiles || profiles[cid] is not JsonObject profile)
@@ -313,7 +313,7 @@ public static class Connections
         data["active_connection"] = cid;
     }
 
-    /// <summary>Проверяет http(s)-адрес без учётных данных, параметров и фрагмента; возвращает без хвостового слэша.</summary>
+    /// <summary>校验不带凭据、参数和片段的 http(s) 地址；返回时去除尾部斜杠。</summary>
     public static string ValidateEndpoint(string value)
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
@@ -331,7 +331,7 @@ public static class Connections
         return value.TrimEnd('/');
     }
 
-    /// <summary>Проверяет расширенные поля конфигурации (workbench.validate_advanced).</summary>
+    /// <summary>校验扩展配置字段（workbench.validate_advanced）。</summary>
     public static void ValidateAdvanced(JsonObject values)
     {
         foreach (var (key, value) in values)
@@ -542,7 +542,7 @@ public static class Connections
         }
     }
 
-    /// <summary>Проверяет профиль подключения (connections.validate) и возвращает нормализованную копию.</summary>
+    /// <summary>校验连接配置文件（connections.validate）并返回规范化副本。</summary>
     public static JsonObject ValidateConfig(JsonNode? node)
     {
         if (node is not JsonObject config || config.Any(kv => !ConnectionKeys.Contains(kv.Key)))
@@ -631,7 +631,7 @@ public static class Connections
         return result;
     }
 
-    /// <summary>Список моделей подключения: без пустых, с уникальными идентификаторами и ограничениями размера.</summary>
+    /// <summary>连接模型列表：不含空项，标识符唯一且受大小限制。</summary>
     public static List<string> CleanModels(JsonNode? models)
     {
         if (models is not JsonArray array)
@@ -686,7 +686,7 @@ public static class Connections
         return clean;
     }
 
-    /// <summary>Сохранённый список моделей профиля, если он относится к той же службе (connections.saved_models).</summary>
+    /// <summary>已保存的配置文件模型列表（如果属于同一服务）（connections.saved_models）。</summary>
     public static List<string>? SavedModels(JsonObject cfg, string home)
     {
         var settings = SessionStore.LoadSettings(home);
@@ -720,7 +720,7 @@ public static class Connections
         return models.Select(m => m!.GetValue<string>()).ToList();
     }
 
-    /// <summary>Конфиг соединения для выбора модели без его активации (connections.picker_config).</summary>
+    /// <summary>用于选择模型而无需激活连接的配置（connections.picker_config）。</summary>
     public static JsonObject PickerConfig(string home, string cwd, string? cid)
     {
         var data = Materialize(SessionStore.ReadSettings(home));
@@ -768,7 +768,7 @@ public static class Connections
         return cfg;
     }
 
-    /// <summary>Маршрут шлюза по имени модели: Claude — Anthropic, Gemini — Chat, остальное — Responses.</summary>
+    /// <summary>按模型名称路由网关：Claude — Anthropic，Gemini — Chat，其余 — Responses。</summary>
     public static void GatewayRoute(JsonObject cfg, JsonObject gateway)
     {
         var model = WebJson.GetString(cfg, "model");
@@ -806,7 +806,7 @@ public static class Connections
         }
     }
 
-    /// <summary>Чем подписан запрос конфига (connections.credential).</summary>
+    /// <summary>配置请求的签名方式（connections.credential）。</summary>
     public static JsonObject Credential(JsonObject config, string home)
     {
         var provider = NormalizeProvider(WebJson.GetString(config, "provider"));
@@ -854,7 +854,7 @@ public static class Connections
         return WebJson.Obj(("source", source), ("variable", env), ("ready", source.Length > 0), ("saved", saved));
     }
 
-    /// <summary>Сохранение, активация, удаление и список моделей подключения (connections.mutate).</summary>
+    /// <summary>连接模型的保存、激活、删除和列表（connections.mutate）。</summary>
     public static JsonObject Mutate(JsonObject data, string home)
     {
         var operation = WebJson.GetString(data, "operation", "save");
@@ -1087,7 +1087,7 @@ public static class Connections
         }
     }
 
-    /// <summary>Обзор сохранённых подключений и пресетов (connections.overview).</summary>
+    /// <summary>已保存连接和预设的概览（connections.overview）。</summary>
     public static JsonObject Overview(string home)
     {
         var data = Materialize(SessionStore.LoadSettings(home));
@@ -1177,7 +1177,7 @@ public static class Connections
         return WebJson.Obj(("active", WebJson.GetString(data, "active_connection")), ("items", items), ("presets", presets));
     }
 
-    /// <summary>Модель по умолчанию встроенной службы.</summary>
+    /// <summary>内置服务的默认模型。</summary>
     public static string ServiceDefaultModel(string id) => id switch
     {
         "openrouter" or "aimlapi" => "anthropic/claude-opus-5.5",
@@ -1208,7 +1208,7 @@ public static class Connections
         return string.Empty;
     }
 
-    /// <summary>Меняет провайдера новых сессий, сохраняя профили и восстанавливая подходящий (connections.switch_provider).</summary>
+    /// <summary>更改新会话的提供商，保留配置文件并恢复合适的配置（connections.switch_provider）。</summary>
     public static List<string> SwitchProvider(string home, string provider, JsonObject extra)
     {
         var data = Materialize(SessionStore.ReadSettings(home));

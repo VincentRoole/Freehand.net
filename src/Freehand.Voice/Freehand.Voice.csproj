@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>Freehand.Voice</RootNamespace>
-    <!-- Прямые COM vtable-вызовы Windows WASAPI в WasapiMicCapture.cs -->
+    <!-- WasapiMicCapture.cs 中对 Windows WASAPI 的直接 COM vtable 调用 -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>

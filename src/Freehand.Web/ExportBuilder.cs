@@ -5,12 +5,12 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Web;
 
-/// <summary>Экспорт сессии в Markdown и HTML из её журнала (аналог session.export_markdown и export.export_html).</summary>
+/// <summary>从会话日志将会话导出为 Markdown 和 HTML（类似 session.export_markdown 和 export.export_html）。</summary>
 public static class ExportBuilder
 {
     private const int MaxOutputLines = 400;
 
-    /// <summary>Вся сессия как Markdown: сообщения, команды, вывод, правки контекста.</summary>
+    /// <summary>整个会话的 Markdown：消息、命令、输出、上下文修改。</summary>
     public static string Markdown(string dir, string version)
     {
         var info = SessionStore.Info(dir);
@@ -167,7 +167,7 @@ public static class ExportBuilder
         return string.Join('\n', output);
     }
 
-    /// <summary>Автономная HTML-страница сессии со стилями и встроенными картинками.</summary>
+    /// <summary>带有样式和内嵌图片的独立 HTML 会话页面。</summary>
     public static string Html(string dir, string version)
     {
         var info = SessionStore.Info(dir);
@@ -311,7 +311,7 @@ public static class ExportBuilder
                + $"<footer>Exported from Freehand {Escape(version)} on {now} · session {Escape(id)}</footer></main></body></html>\n";
     }
 
-    /// <summary>Экранирование текста для HTML.</summary>
+    /// <summary>用于 HTML 的文本转义。</summary>
     public static string Escape(string text) => WebUtility.HtmlEncode(text);
 
     private const string Css =

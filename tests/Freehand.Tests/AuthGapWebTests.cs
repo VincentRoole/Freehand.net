@@ -9,7 +9,7 @@ using WebException = Freehand.Web.WebException;
 
 namespace Freehand.Tests;
 
-/// <summary>Web: согласие и вход Copilot, пресеты Vertex, credential/ready и обнаружение моделей Google.</summary>
+/// <summary>Web：Copilot 的同意与登录、Vertex 预设、credential/ready 以及 Google 模型发现。</summary>
 [Collection("Copilot")]
 public sealed class AuthGapWebTests : IDisposable
 {
@@ -98,7 +98,7 @@ public sealed class AuthGapWebTests : IDisposable
         Assert.Equal("octocat", copilotRow["detail"]!.GetValue<string>());
         Assert.Equal("sign-in", copilotRow["source"]!.GetValue<string>());
 
-        // Подключение Copilot сохраняется только в форме официального входа и считается готовым.
+        // Copilot 连接仅以官方登录表单的形式保存，并被视为就绪。
         var saved = await host.PostAsync("/api/workbench/connection", new JsonObject
         {
             ["name"] = "My Copilot",
@@ -215,8 +215,8 @@ public sealed class AuthGapWebTests : IDisposable
         Assert.Equal("discovery_credentials", missingDiscovery.Code);
         Assert.Contains("GOOGLE_APPLICATION_CREDENTIALS", missingDiscovery.Message);
 
-        // Появляется ADC-файл — подключение и строка учётных данных становятся готовыми,
-        // а обнаружение моделей объясняет, что Vertex не отдаёт список.
+        // 当出现 ADC 文件时，连接和凭据字符串变为就绪，
+        // 而模型发现则会说明 Vertex 不提供列表。
         var adc = Path.Combine(this.root, "adc.json");
         await File.WriteAllTextAsync(adc, """
             {"type":"authorized_user","client_id":"cid","client_secret":"secret","refresh_token":"refresh-fixture"}

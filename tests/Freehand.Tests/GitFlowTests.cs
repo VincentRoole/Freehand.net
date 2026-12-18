@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Git-действия человека: сводка и быстрое действие, коммит, push с подтверждением цели, ветка, worktree (порт gitflow.py).</summary>
+/// <summary>人类执行的 Git 操作：摘要与快速操作、提交、带目标确认的 push、分支、worktree（gitflow.py 的移植）。</summary>
 public sealed class GitFlowTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-gitflow-").FullName;

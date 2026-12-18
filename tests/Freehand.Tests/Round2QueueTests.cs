@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Очередь сообщений во время хода, steering на следующем шаге и контекст без хода (<c>!command</c>).</summary>
+/// <summary>回合期间的消息队列、下一步的 steering 以及无回合的上下文（<c>!command</c>）。</summary>
 public sealed class Round2QueueTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-queue-" + Guid.NewGuid().ToString("N"));

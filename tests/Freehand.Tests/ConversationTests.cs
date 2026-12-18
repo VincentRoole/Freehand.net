@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Диалог <c>freehand-agents</c> с подставной моделью.</summary>
+/// <summary>使用假模型进行 <c>freehand-agents</c> 对话。</summary>
 public sealed class ConversationTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-dialog-").FullName;
@@ -46,7 +46,7 @@ public sealed class ConversationTests : IDisposable
         Assert.Contains("первая задача", second);
         Assert.Contains("ответ один", second);
         Assert.Contains("вторая задача", second);
-        // Итог виден в журнале и не повторяется в выводе: там только приглашения.
+        // 结果在日志中可见，且不会在输出中重复：那里只有提示符。
         Assert.Contains("ответ два", this.Log());
         Assert.DoesNotContain("ответ", this.output.ToString());
     }
@@ -83,7 +83,7 @@ public sealed class ConversationTests : IDisposable
     public async Task Dialog_CancelledTask_ReturnsToPrompt()
     {
         var conversation = await this.NewConversation();
-        Assert.False(conversation.CancelCurrent());   // на приглашении отменять нечего — Ctrl+C завершает программу
+        Assert.False(conversation.CancelCurrent());   // 在提示符处没有可取消的内容 —— Ctrl+C 会终止程序
         this.model.Script.Enqueue(_ =>
         {
             Assert.True(conversation.CancelCurrent());

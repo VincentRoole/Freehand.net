@@ -4,14 +4,14 @@ using System.Text;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Ячейка терминала с цветом (порт <c>meter.Cell</c>): символ, цвет текста и фона <c>#rrggbb</c>, жирность.</summary>
+/// <summary>带颜色的终端单元格（<c>meter.Cell</c> 的移植）：字符、文字和背景颜色 <c>#rrggbb</c>、粗体。</summary>
 public sealed class MeterCell
 {
-    /// <summary>Создаёт ячейку.</summary>
-    /// <param name="ch">Символ.</param>
-    /// <param name="fg">Цвет текста <c>#rrggbb</c>.</param>
-    /// <param name="bg">Цвет фона <c>#rrggbb</c>.</param>
-    /// <param name="bold">Жирный шрифт.</param>
+    /// <summary>创建单元格。</summary>
+    /// <param name="ch">字符。</param>
+    /// <param name="fg">文字颜色 <c>#rrggbb</c>。</param>
+    /// <param name="bg">背景颜色 <c>#rrggbb</c>。</param>
+    /// <param name="bold">粗体字体。</param>
     public MeterCell(string ch, string? fg = null, string? bg = null, bool bold = false)
     {
         this.Ch = ch;
@@ -20,26 +20,26 @@ public sealed class MeterCell
         this.Bold = bold;
     }
 
-    /// <summary>Символ ячейки.</summary>
+    /// <summary>单元格的字符。</summary>
     public string Ch { get; set; }
 
-    /// <summary>Цвет текста.</summary>
+    /// <summary>文字颜色。</summary>
     public string? Fg { get; set; }
 
-    /// <summary>Цвет фона.</summary>
+    /// <summary>背景颜色。</summary>
     public string? Bg { get; set; }
 
-    /// <summary>Жирный шрифт.</summary>
+    /// <summary>粗体字体。</summary>
     public bool Bold { get; set; }
 
-    /// <summary>ANSI-коды стиля ячейки (без сброса).</summary>
+    /// <summary>单元格样式的 ANSI 代码（不含重置）。</summary>
     public string Style() =>
         (this.Fg is null ? string.Empty : ThemePalette.HexAnsi(this.Fg))
         + (this.Bg is null ? string.Empty : ThemePalette.HexAnsi(this.Bg, background: true))
         + (this.Bold ? "\x1b[1m" : string.Empty);
 
-    /// <summary>Строка ячеек как ANSI-текст одной строки терминала.</summary>
-    /// <param name="row">Ячейки строки.</param>
+    /// <summary>将一行单元格渲染为终端单行 ANSI 文本。</summary>
+    /// <param name="row">该行的单元格。</param>
     public static string RenderRow(IEnumerable<MeterCell> row)
     {
         var sb = new StringBuilder();
@@ -66,67 +66,67 @@ public sealed class MeterCell
 }
 
 /// <summary>
-/// Полоса контекста и удар при правке контекста моделью (порт <c>freehand/meter.py</c>). В покое полоса стоит в
-/// подвале цветом акцента. Когда модель правит свой контекст, полоса выезжает на сцену: ждёт, оттягивается,
-/// бьёт к новому уровню со следом, на попадании число белеет, вокруг летят искры, сцена вздрагивает на колонку и
-/// затухает. Свечение и масштаб, которых терминал не рисует, заменены более яркими ячейками и точками-искрами;
-/// фоны не трогаются, чтобы работало на любых цветах терминала.
+/// 上下文条以及模型修改上下文时的打击动画（移植自 <c>freehand/meter.py</c>）。静止时，条位于
+/// 地下室区域，使用强调色。当模型修改自己的上下文时，条滑出到场景：等待、回拉、
+/// 带着轨迹击向新高度，命中时数字变白，火花四溅，场景震动一列然后
+/// 逐渐平息。终端无法绘制的发光与缩放效果，用更亮的单元格和火花点替代；
+/// 不改动背景色，以便在任何终端配色下都能正常工作。
 /// </summary>
 public static class Meter
 {
-    /// <summary>Кадров в секунду плана удара.</summary>
+    /// <summary>打击动画的每秒帧数。</summary>
     public const int Fps = 30;
 
-    /// <summary>Кадр оттягивания края.</summary>
+    /// <summary>边缘回拉的帧。</summary>
     public const int Arm = 16;
 
-    /// <summary>Кадр начала удара.</summary>
+    /// <summary>开始打击的帧。</summary>
     public const int Go = 30;
 
-    /// <summary>Кадр попадания.</summary>
+    /// <summary>命中帧。</summary>
     public const int Hit = 44;
 
-    /// <summary>Кадр конца затухания.</summary>
+    /// <summary>平息结束的帧。</summary>
     public const int End = 90;
 
-    /// <summary>Кадров на выезд с подвала на сцену и обратно.</summary>
+    /// <summary>从地下室滑出到场景以及返回所需的帧数。</summary>
     public const int Travel = 10;
 
-    /// <summary>Кадров ожидания на сцене до удара.</summary>
+    /// <summary>打击前在场景中等待的帧数。</summary>
     public const int Wait = 60;
 
-    /// <summary>Кадров удержания результата после удара.</summary>
+    /// <summary>打击后保持结果的帧数。</summary>
     public const int Hold = 45;
 
-    /// <summary>Длина всей анимации в кадрах.</summary>
+    /// <summary>整段动画的长度，以帧为单位。</summary>
     public const int Total = (2 * Travel) + Wait + End + Hold;
 
-    /// <summary>Период пульса рабочей точки, секунд.</summary>
+    /// <summary>工作点脉冲的周期，单位为秒。</summary>
     public const double Breath = 2.6;
 
-    /// <summary>Кратчайший пробег света по буквам, секунд.</summary>
+    /// <summary>光在字母间划过的最短时长，单位为秒。</summary>
     public const double Sweep = 3.0;
 
-    /// <summary>Один вдох ромба, пока идёт правка, секунд.</summary>
+    /// <summary>编辑过程中菱形的一次呼吸，单位为秒。</summary>
     public const double Pulse = 1.2;
 
-    /// <summary>Кадров в секунду при отрисовке удара.</summary>
+    /// <summary>绘制敲击效果时的每秒帧数。</summary>
     public const int Refresh = 60;
 
-    /// <summary>Строк сцены: искры, надпись, полоса, искры.</summary>
+    /// <summary>场景行：火花、文字、条纹、火花。</summary>
     public const int StageRows = 4;
 
-    /// <summary>Белый цвет.</summary>
+    /// <summary>白色。</summary>
     public const string White = "#ffffff";
 
     private const string Parts = " ▏▎▍▌▋▊▉█";
 
     private const string HotLetters = "◇◈◆";
 
-    /// <summary>Смешивает два цвета <c>#rrggbb</c>: 0 — <paramref name="a"/>, 1 — <paramref name="b"/>.</summary>
-    /// <param name="a">Первый цвет.</param>
-    /// <param name="b">Второй цвет.</param>
-    /// <param name="t">Доля второго цвета.</param>
+    /// <summary>混合两个 <c>#rrggbb</c> 颜色：0 — <paramref name="a"/>，1 — <paramref name="b"/>。</summary>
+    /// <param name="a">第一个颜色。</param>
+    /// <param name="b">第二个颜色。</param>
+    /// <param name="t">第二个颜色的占比。</param>
     public static string Blend(string a, string b, double t)
     {
         t = Math.Clamp(t, 0.0, 1.0);
@@ -142,9 +142,9 @@ public static class Meter
         return result.ToString();
     }
 
-    /// <summary>Цвет на доле <paramref name="t"/> (0..1) вдоль остановок <paramref name="stops"/>, равномерно разложенных.</summary>
-    /// <param name="stops">Цвета остановок.</param>
-    /// <param name="t">Доля пути.</param>
+    /// <summary>返回 <paramref name="t"/>（0..1）沿均匀分布的停靠点 <paramref name="stops"/> 的插值颜色。</summary>
+    /// <param name="stops">停靠点颜色。</param>
+    /// <param name="t">路径比例。</param>
     public static string Ramp(IReadOnlyList<string> stops, double t)
     {
         t = Math.Clamp(t, 0.0, 1.0) * (stops.Count - 1);
@@ -152,21 +152,21 @@ public static class Meter
         return Blend(stops[i], stops[i + 1], t - i);
     }
 
-    /// <summary>Спектр логотипа в этой палитре — от левого кончика ленты до правого.</summary>
-    /// <param name="palette">Палитра.</param>
+    /// <summary>此调色板中徽标的色谱——从丝带的左端到右端。</summary>
+    /// <param name="palette">调色板。</param>
     public static IReadOnlyList<string> Spectrum(ThemePalette palette) => palette.Spectrum;
 
-    /// <summary>Заливка ячейки <paramref name="k"/> из <paramref name="n"/>: акцент, одинаковый во всех ячейках.</summary>
-    /// <param name="palette">Палитра.</param>
-    /// <param name="k">Номер ячейки.</param>
-    /// <param name="n">Число ячеек.</param>
+    /// <summary>为第 <paramref name="k"/> 个单元格着色（共 <paramref name="n"/> 个）：强调色，所有单元格相同。</summary>
+    /// <param name="palette">调色板。</param>
+    /// <param name="k">单元格编号。</param>
+    /// <param name="n">单元格数量。</param>
     public static string Gradient(ThemePalette palette, int k, int n) => palette.Hex("accent").ToLowerInvariant();
 
-    /// <summary>Цвета букв <paramref name="n"/> с полосой света, медленно идущей вдоль них.</summary>
-    /// <param name="n">Число букв.</param>
-    /// <param name="secs">Время, секунд.</param>
-    /// <param name="palette">Палитра.</param>
-    /// <param name="dark">Тёмный ли терминал.</param>
+    /// <summary>字母颜色 <paramref name="n"/>，带有一道缓慢流动的光带。</summary>
+    /// <param name="n">字母数量。</param>
+    /// <param name="secs">时间，秒。</param>
+    /// <param name="palette">调色板。</param>
+    /// <param name="dark">终端是否为深色。</param>
     public static List<string> Shimmer(int n, double secs, ThemePalette palette, bool dark)
     {
         var peak = dark ? White : palette.Hex("text");
@@ -182,25 +182,25 @@ public static class Meter
         return result;
     }
 
-    /// <summary>Тёмный ли терминал: по светлоте текста палитры.</summary>
-    /// <param name="palette">Палитра.</param>
+    /// <summary>终端是否为深色：根据调色板文本的亮度判断。</summary>
+    /// <param name="palette">调色板。</param>
     public static bool IsDark(ThemePalette palette) => Oklch(palette.Hex("text")).L > 0.6;
 
-    /// <summary>К чему стремится вспышка света: белый на тёмном терминале, цвет текста на светлом.</summary>
-    /// <param name="palette">Палитра.</param>
+    /// <summary>闪光趋向的目标：深色终端上为白色，浅色终端上为文本颜色。</summary>
+    /// <param name="palette">调色板。</param>
     public static string Hot(ThemePalette palette) => IsDark(palette) ? White : palette.Hex("text");
 
-    /// <summary>Плавное замедление 0..1.</summary>
-    /// <param name="u">Доля пути.</param>
+    /// <summary>平滑减速 0..1。</summary>
+    /// <param name="u">路径占比。</param>
     public static double Ease(double u)
     {
         u = Math.Clamp(u, 0.0, 1.0);
         return u * u * (3 - (2 * u));
     }
 
-    /// <summary>Сколько ячеек получает полоса в подвале такой ширины (0 — места нет).</summary>
-    /// <param name="columns">Ширина терминала в колонках.</param>
-    /// <param name="kind">Вид: <c>line</c>, <c>wide</c> или <c>block</c>.</param>
+    /// <summary>条带在如此宽度的页脚中可获得多少单元格（0 表示没有空间）。</summary>
+    /// <param name="columns">以列数表示的终端宽度。</param>
+    /// <param name="kind">类型：<c>line</c>、<c>wide</c> 或 <c>block</c>。</param>
     public static int BarWidth(int columns, string kind = "line")
     {
         if (columns < 72)
@@ -217,10 +217,10 @@ public static class Meter
     }
 
     /// <summary>
-    /// Ячейки полосы: <paramref name="n"/> ячеек, заполненных до <paramref name="pct"/> процентов акцентом, плюс свет
-    /// удара — <paramref name="heat"/> белит заливку к концу, <paramref name="head"/> сам конец, <paramref name="trail"/>
-    /// подсвечивает ячейки за движущимся краем, <paramref name="glint"/> — соседние в момент попадания.
-    /// Линия кончается на целой ячейке; сплошная полоса — с точностью до восьмой доли ячейки.
+    /// 条带单元格：<paramref name="n"/> 个单元格填充至 <paramref name="pct"/> 百分比并使用强调色，加上打击的
+    /// 余辉——<paramref name="heat"/> 使填充向末端泛白，<paramref name="head"/> 表示末端本身，<paramref name="trail"/>
+    /// 高亮移动边缘之后的单元格，<paramref name="glint"/> 表示命中瞬间的相邻单元格。
+    /// 线形条带终止于整数单元格；实心条带精确到八分之一单元格。
     /// </summary>
     public static List<MeterCell> Bar(
         double pct, int n, ThemePalette palette, double heat = 0, double head = 0, double trail = 0,
@@ -321,7 +321,7 @@ public static class Meter
         return cells;
     }
 
-    /// <summary>Полоса подвала в покое, затем пробел и процент (<c>meter.footer</c>).</summary>
+    /// <summary>静止状态的页脚条带，随后是空格和百分比（<c>meter.footer</c>）。</summary>
     public static List<MeterCell> Footer(double level, int n, ThemePalette palette, string kind = "line")
     {
         var cells = Bar(level * 100, n, palette, kind: kind);
@@ -331,7 +331,7 @@ public static class Meter
         return cells;
     }
 
-    /// <summary>Монотонные секунды для анимации.</summary>
+    /// <summary>用于动画的单调递增秒数。</summary>
     public static double Monotonic() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     private static (double L, double C, double H) Oklch(string color)
@@ -385,13 +385,13 @@ public static class Meter
     }
 
     /// <summary>
-    /// От серого к цвету по светлоте серого и оттенку цвета (порт <c>meter.tint</c>): шаги между ними — тот же
-    /// цвет, только серее, без ухода в жёлтый или синий, как даёт смешение RGB.
+    /// 根据灰色的明度和颜色的色调从灰色过渡到颜色（移植自 <c>meter.tint</c>）：中间的步骤是同一
+    /// 颜色，只是更灰，不会像 RGB 混合那样偏黄或偏蓝。
     /// </summary>
-    /// <param name="grey">Серый цвет (берётся светлота).</param>
-    /// <param name="colour">Целевой цвет.</param>
-    /// <param name="t">Доля пути 0..1.</param>
-    /// <param name="lift">Сдвиг светлоты дальнего конца.</param>
+    /// <param name="grey">灰色（取其明度）。</param>
+    /// <param name="colour">目标颜色。</param>
+    /// <param name="t">路径比例 0..1。</param>
+    /// <param name="lift">远端明度的偏移。</param>
     public static string Tint(string grey, string colour, double t, double lift = 0.0)
     {
         t = Math.Clamp(t, 0.0, 1.0);
@@ -408,8 +408,8 @@ public static class Meter
     }
 
     /// <summary>
-    /// Одна правка контекста: от доли окна до правки к доле после (0..1). <paramref name="note"/> встаёт после
-    /// надписи, например «48.2K → ≈9.6K tokens (-80%)»; <paramref name="byModel"/> = false — правил человек.
+    /// 一次上下文修正：从修正前的窗口比例到修正后的比例（0..1）。<paramref name="note"/> 显示在
+    /// 文字之后，例如「48.2K → ≈9.6K tokens (-80%)」；<paramref name="byModel"/> = false 表示修正由人工完成。
     /// </summary>
     public sealed class Slam
     {
@@ -423,13 +423,13 @@ public static class Meter
         private readonly Func<double> now;
         private readonly List<(double Vx, double Vy, double Life, double Delay)> sparks = [];
 
-        /// <summary>Создаёт удар.</summary>
-        /// <param name="before">Доля окна до правки (0..1).</param>
-        /// <param name="after">Доля окна после правки (0..1).</param>
-        /// <param name="note">Приписка к итоговой строке.</param>
-        /// <param name="start">Момент начала по часам <paramref name="clock"/>, секунд.</param>
-        /// <param name="byModel">Правила модель, а не человек.</param>
-        /// <param name="clock">Монотонные часы для тестов; по умолчанию <see cref="Monotonic"/>.</param>
+        /// <summary>创建打击。</summary>
+        /// <param name="before">编辑前窗口占比（0..1）。</param>
+        /// <param name="after">编辑后窗口占比（0..1）。</param>
+        /// <param name="note">附在最终行后的备注。</param>
+        /// <param name="start">按 <paramref name="clock"/> 计的开始时刻，单位为秒。</param>
+        /// <param name="byModel">规则按模型，而非按人。</param>
+        /// <param name="clock">用于测试的单调时钟；默认为 <see cref="Monotonic"/>。</param>
         public Slam(double before, double after, string note = "", double? start = null, bool byModel = true, Func<double>? clock = null)
         {
             this.a = Math.Clamp(before, 0.0, 1.0) * 100;
@@ -457,8 +457,8 @@ public static class Meter
             this.topSpeed = top;
         }
 
-        /// <summary>Итоговая строка — ячейки, как её печатает прокрутка после закрытия сцены.</summary>
-        /// <param name="palette">Палитра.</param>
+        /// <summary>最终行——场景关闭后滚动所打印的单元格。</summary>
+        /// <param name="palette">调色板。</param>
         public List<MeterCell> Line(ThemePalette palette)
         {
             var cells = new List<MeterCell>
@@ -475,8 +475,8 @@ public static class Meter
             return cells;
         }
 
-        /// <summary>Где кончается полоса на кадре удара <paramref name="f"/> (без выезда), в процентах.</summary>
-        /// <param name="f">Кадр удара.</param>
+        /// <summary>打击帧 <paramref name="f"/> 上进度条的终点位置（不含伸出部分），以百分比表示。</summary>
+        /// <param name="f">打击帧。</param>
         public double Edge(double f)
         {
             if (f < Arm)
@@ -499,23 +499,23 @@ public static class Meter
             return Math.Max(0.0, this.b + (2.6 * Math.Exp(-t / 5) * Math.Sin(t * 0.8)));
         }
 
-        /// <summary>Кадры с начала выезда: выезд, ожидание, удар, удержание и возврат.</summary>
-        /// <param name="at">Момент часов; <see langword="null"/> — сейчас.</param>
+        /// <summary>从伸出开始计的帧：伸出、等待、打击、保持和返回。</summary>
+        /// <param name="at">时钟时刻；<see langword="null"/> 表示当前。</param>
         public double Clock(double? at = null) => ((at ?? this.now()) - this.t0) * Fps;
 
-        /// <summary>Закончилась ли анимация.</summary>
-        /// <param name="at">Момент часов; <see langword="null"/> — сейчас.</param>
+        /// <summary>动画是否已结束。</summary>
+        /// <param name="at">时钟时刻；<see langword="null"/> 表示当前。</param>
         public bool Done(double? at = null) => this.Clock(at) >= Total;
 
         /// <summary>
-        /// Строки сцены на момент <paramref name="at"/>: искры, надпись, полоса, искры. <paramref name="origin"/> —
-        /// колонка и число ячеек полосы в подвале, откуда она выезжает и куда возвращается.
+        /// 时刻 <paramref name="at"/> 的场景行：火花、题字、进度条、火花。<paramref name="origin"/> 为
+        /// 进度条在地下室中的起始列和单元格数，它从这里伸出并返回到这里。
         /// </summary>
-        /// <param name="width">Ширина терминала.</param>
-        /// <param name="palette">Палитра.</param>
-        /// <param name="origin">Колонка и длина полосы в подвале.</param>
-        /// <param name="at">Момент часов; <see langword="null"/> — сейчас.</param>
-        /// <param name="kind">Вид полосы.</param>
+        /// <param name="width">终端宽度。</param>
+        /// <param name="palette">调色板。</param>
+        /// <param name="origin">进度条在地下室中的列与长度。</param>
+        /// <param name="at">时钟时刻；<see langword="null"/> 表示当前。</param>
+        /// <param name="kind">进度条的样式。</param>
         public List<List<MeterCell>> Stage(int width, ThemePalette palette, (int X, int N) origin, double? at = null, string kind = "line")
         {
             var g = this.Clock(at);

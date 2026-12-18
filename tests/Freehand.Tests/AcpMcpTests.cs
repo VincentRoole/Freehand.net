@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Сессионные MCP-серверы ACP: проверка, привязка с надгробиями, HTTP/stdio, отмена, CLI-мост.</summary>
+/// <summary>ACP 会话级 MCP 服务器：检查、带墓碑的绑定、HTTP/stdio、取消、CLI 桥接。</summary>
 public sealed class AcpMcpTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-acp-mcp-tests-" + Guid.NewGuid().ToString("N"));
@@ -76,7 +76,7 @@ public sealed class AcpMcpTests : IDisposable
                 {
                     if (Path.GetFileName(file) == "acp.lock")
                     {
-                        continue;   // файл аренды занят брокером и не содержит данных
+                        continue;   // 租约文件被 broker 占用且不含数据
                     }
 
                     var text = File.ReadAllText(file);

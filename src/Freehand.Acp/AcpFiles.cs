@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Acp;
 
-/// <summary>Общие операции с файлами сессии: атомарная запись JSON и разбор имени.</summary>
+/// <summary>会话文件的通用操作：JSON 的原子写入和名称解析。</summary>
 internal static class AcpFiles
 {
     internal static readonly UTF8Encoding Utf8 = new(false);
@@ -20,7 +20,7 @@ internal static class AcpFiles
         WriteIndented = true,
     };
 
-    /// <summary>Пишет JSON через временный файл рядом и замену, чтобы прерванная запись не портила прежний файл.</summary>
+    /// <summary>通过同目录下的临时文件加替换来写入 JSON，使中断的写入不会损坏原有文件。</summary>
     internal static void WriteJsonAtomic(string path, JsonNode value)
     {
         var directory = Path.GetDirectoryName(path);
@@ -43,7 +43,7 @@ internal static class AcpFiles
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                                            && attempt < 4 && !Directory.Exists(path))
                 {
-                    // Windows иногда кратковременно держит только что записанный файл (индексатор, антивирус).
+                    // Windows 有时会短暂占用刚刚写入的文件（索引服务、杀毒软件）。
                     Thread.Sleep(20 * (attempt + 1));
                 }
             }
@@ -59,7 +59,7 @@ internal static class AcpFiles
             }
             catch (IOException)
             {
-                // временный файл мог не создаться или уже исчезнуть
+                // 临时文件可能未创建或已消失
             }
         }
     }

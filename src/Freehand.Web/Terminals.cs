@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Freehand.Web;
 
-/// <summary>Встроенный терминал человека на ConPTY (Windows) или forkpty (Unix); аналог terminals.py.</summary>
+/// <summary>基于 ConPTY（Windows）或 forkpty（Unix）的人类内嵌终端；相当于 terminals.py。</summary>
 public sealed class TerminalSession
 {
     private const int OutputMax = 1_000_000;
@@ -22,19 +22,19 @@ public sealed class TerminalSession
     private int? exitCode;
     private bool closed;
 
-    // Windows: ConPTY и каналы.
+    // Windows：ConPTY 和管道。
     private IntPtr pseudoConsole;
     private IntPtr processHandle;
     private int processId;
     private FileStream? inputStream;
     private FileStream? outputStream;
 
-    // Unix: мастер-дескриптор pty и pid ребёнка.
+    // Unix：pty 主描述符和子进程 pid。
     private int masterFd = -1;
     private int childPid;
     private bool reaped;
 
-    /// <summary>Запускает оболочку в рабочем каталоге сессии.</summary>
+    /// <summary>在会话的工作目录中启动 shell。</summary>
     public TerminalSession(string cwd, string owner, string name = "")
     {
         this.cwd = Path.GetFullPath(cwd);
@@ -54,16 +54,16 @@ public sealed class TerminalSession
         }
     }
 
-    /// <summary>Идентификатор терминала.</summary>
+    /// <summary>终端标识符。</summary>
     public string Id => this.id;
 
-    /// <summary>Идентификатор разговора-владельца.</summary>
+    /// <summary>所属对话的标识符。</summary>
     public string Owner => this.owner;
 
-    /// <summary>Рабочий каталог терминала.</summary>
+    /// <summary>终端的工作目录。</summary>
     public string Cwd => this.cwd;
 
-    /// <summary>Идёт ли ещё процесс оболочки.</summary>
+    /// <summary>shell 进程是否仍在运行。</summary>
     public bool Running
     {
         get
@@ -76,7 +76,7 @@ public sealed class TerminalSession
         }
     }
 
-    /// <summary>Снимок экрана для опроса: вывод после курсора, сброс, курсор, код выхода (Terminal.read).</summary>
+    /// <summary>用于轮询的屏幕快照：光标后的输出、重置、光标、退出码（Terminal.read）。</summary>
     public JsonObject Read(int after = 0)
     {
         lock (this.gate)
@@ -91,7 +91,7 @@ public sealed class TerminalSession
         }
     }
 
-    /// <summary>Посылает ввод в терминал; не больше 64 КБ за раз (Terminal.write).</summary>
+    /// <summary>向终端发送输入；每次不超过 64 KB（Terminal.write）。</summary>
     public void Write(string text)
     {
         if (!this.Running)
@@ -115,7 +115,7 @@ public sealed class TerminalSession
         }
     }
 
-    /// <summary>Меняет размер окна терминала (Terminal.resize).</summary>
+    /// <summary>更改终端窗口大小（Terminal.resize）。</summary>
     public void Resize(int rows, int cols)
     {
         rows = Math.Clamp(rows, 2, 200);
@@ -135,7 +135,7 @@ public sealed class TerminalSession
         }
     }
 
-    /// <summary>Закрывает терминал: сигнал завершения, затем принудительно (Terminal.close).</summary>
+    /// <summary>关闭终端：先发送结束信号，然后强制关闭（Terminal.close）。</summary>
     public void Close()
     {
         if (OperatingSystem.IsWindows())

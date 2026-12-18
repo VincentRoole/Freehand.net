@@ -8,49 +8,49 @@ using ModelContextProtocol.Client;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Настройки одного MCP-сервера (из <c>Freehand:McpServers</c> или <c>.mcp.json</c>).</summary>
+/// <summary>单个 MCP 服务器的设置（来自 <c>Freehand:McpServers</c> 或 <c>.mcp.json</c>）。</summary>
 public sealed class McpServerSettings
 {
-    /// <summary>Транспорт: <c>stdio</c> или <c>http</c> (<c>sse</c>). Если пусто — определяется по Command/Url.</summary>
+    /// <summary>传输方式：<c>stdio</c> 或 <c>http</c>（<c>sse</c>）。如果为空——根据 Command/Url 判断。</summary>
     public string? Transport { get; set; }
 
-    /// <summary>Команда запуска для stdio-сервера (например, <c>npx</c>, <c>dotnet</c>, <c>python</c>).</summary>
+    /// <summary>stdio 服务器的启动命令（例如 <c>npx</c>、<c>dotnet</c>、<c>python</c>）。</summary>
     public string? Command { get; set; }
 
-    /// <summary>Аргументы команды для stdio-сервера.</summary>
+    /// <summary>stdio 服务器命令的参数。</summary>
     public List<string> Args { get; set; } = [];
 
-    /// <summary>Дополнительные переменные окружения для stdio-сервера.</summary>
+    /// <summary>stdio 服务器的附加环境变量。</summary>
     public Dictionary<string, string?> Env { get; set; } = new(StringComparer.Ordinal);
 
-    /// <summary>Рабочий каталог stdio-сервера; пусто — текущий рабочий каталог агента.</summary>
+    /// <summary>stdio 服务器的工作目录；为空则使用代理的当前工作目录。</summary>
     public string? WorkingDirectory { get; set; }
 
-    /// <summary>URL удалённого MCP-сервера (Streamable HTTP / SSE).</summary>
+    /// <summary>远程 MCP 服务器的 URL（Streamable HTTP / SSE）。</summary>
     public string? Url { get; set; }
 
-    /// <summary>Дополнительные HTTP-заголовки для удалённого сервера.</summary>
+    /// <summary>远程服务器的附加 HTTP 头。</summary>
     public Dictionary<string, string> Headers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Включён ли сервер (по умолчанию <see langword="true"/>).</summary>
+    /// <summary>服务器是否启用（默认 <see langword="true"/>）。</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Таймаут подключения в секундах (по умолчанию 30).</summary>
+    /// <summary>连接超时时间（秒）（默认 30）。</summary>
     public int TimeoutSeconds { get; set; } = 30;
 
     /// <summary>
-    /// Каталог файла, где описан доверенный сервер: от него отсчитывается команда с относительным путём.
-    /// <see langword="null"/> — от рабочего каталога сервера. Из JSON не читается.
+    /// 描述受信任服务器的文件所在目录：带相对路径的命令以此目录为基准。
+    /// <see langword="null"/> — 以服务器工作目录为基准。不从 JSON 中读取。
     /// </summary>
     internal string? DeclaredIn { get; set; }
 }
 
-/// <summary>Состояние подключения одного MCP-сервера.</summary>
-/// <param name="Name">Имя сервера из конфигурации.</param>
-/// <param name="Transport">Использованный транспорт (<c>stdio</c> или <c>http</c>).</param>
-/// <param name="Connected">Удалось ли подключиться.</param>
-/// <param name="ToolNames">Имена зарегистрированных инструментов сервера.</param>
-/// <param name="Error">Сообщение об ошибке, если подключиться не удалось.</param>
+/// <summary>单个 MCP 服务器的连接状态。</summary>
+/// <param name="Name">配置中的服务器名称。</param>
+/// <param name="Transport">所使用的传输方式（<c>stdio</c> 或 <c>http</c>）。</param>
+/// <param name="Connected">是否成功连接。</param>
+/// <param name="ToolNames">服务器已注册的工具名称。</param>
+/// <param name="Error">连接失败时的错误信息。</param>
 public sealed record McpServerStatus(
     string Name,
     string Transport,
@@ -59,8 +59,8 @@ public sealed record McpServerStatus(
     string? Error = null);
 
 /// <summary>
-/// Менеджер подключений к MCP-серверам: читает конфигурацию из <c>appsettings.json</c> и <c>.mcp.json</c>,
-/// подключается по stdio/HTTP, экспортирует инструменты как <see cref="AIFunction"/> и безопасно закрывает клиенты.
+/// MCP 服务器连接管理器：从 <c>appsettings.json</c> 和 <c>.mcp.json</c> 读取配置，
+/// 通过 stdio/HTTP 连接，将工具导出为 <see cref="AIFunction"/>，并安全关闭客户端。
 /// </summary>
 public sealed partial class McpManager : IAsyncDisposable
 {
@@ -72,7 +72,7 @@ public sealed partial class McpManager : IAsyncDisposable
     private readonly List<AIFunction> tools = [];
     private readonly List<McpServerStatus> statuses = [];
 
-    /// <summary>Создаёт менеджер по объединённому словарю настроек внешних MCP-серверов и встроенных MCP-провайдеров.</summary>
+    /// <summary>根据外部 MCP 服务器与内置 MCP 提供程序的合并设置字典创建管理器。</summary>
     public McpManager(
         IReadOnlyDictionary<string, McpServerSettings> configs,
         string workingDirectory,
@@ -85,30 +85,30 @@ public sealed partial class McpManager : IAsyncDisposable
         this.workingDirectory = Path.GetFullPath(workingDirectory);
     }
 
-    /// <summary>Настроенные серверы.</summary>
+    /// <summary>已配置的服务器。</summary>
     public IReadOnlyDictionary<string, McpServerSettings> Configs => this.configs;
 
-    /// <summary>Подключённые клиенты MCP-серверов (для <c>Microsoft.Agents.AI.Mcp</c> и MCP-скиллов).</summary>
+    /// <summary>已连接的 MCP 服务器客户端（供 <c>Microsoft.Agents.AI.Mcp</c> 和 MCP 技能使用）。</summary>
     public IReadOnlyList<McpClient> Clients => this.clients;
 
-    /// <summary>Инструменты всех подключённых MCP-серверов (с поддержкой долгих MCP-задач SEP-2663).</summary>
+    /// <summary>所有已连接 MCP 服务器的工具（支持长时 MCP 任务 SEP-2663）。</summary>
     public IReadOnlyList<AIFunction> Tools => this.tools;
 
-    /// <summary>Статус каждого настроенного сервера.</summary>
+    /// <summary>每个已配置服务器的状态。</summary>
     public IReadOnlyList<McpServerStatus> Statuses => this.statuses;
 
-    /// <summary>Серверы рабочего каталога, которым не доверяют (см. <see cref="McpTrust"/>): не запускаются, но видны в статусах.</summary>
+    /// <summary>不受信任的工作目录服务器（参见 <see cref="McpTrust"/>）：不启动，但在状态中可见。</summary>
     public IReadOnlyList<McpServerStatus> Untrusted { get; init; } = [];
 
-    /// <summary>Куда сообщить, что сервер не запущен.</summary>
+    /// <summary>报告服务器未启动的位置。</summary>
     public Action<string>? Warn { get; init; }
 
-    /// <summary>Количество успешно подключённых серверов.</summary>
+    /// <summary>成功连接的服务器数量。</summary>
     public int ConnectedCount => this.statuses.Count(s => s.Connected);
 
     /// <summary>
-    /// Собирает конфигурацию MCP-серверов из <c>Freehand:McpServers</c>, <c>~/.freehand/mcp.json</c>,
-    /// <c>&lt;workdir&gt;/.mcp.json</c> и <c>&lt;workdir&gt;/mcp.json</c> (локальные перекрывают глобальные).
+    /// 从 <c>Freehand:McpServers</c>、<c>~/.freehand/mcp.json</c>、
+    /// <c>&lt;workdir&gt;/.mcp.json</c> 和 <c>&lt;workdir&gt;/mcp.json</c> 收集 MCP 服务器配置（本地配置覆盖全局配置）。
     /// </summary>
     public static Dictionary<string, McpServerSettings> LoadConfigurations(
         IReadOnlyDictionary<string, McpServerSettings>? fromSettings,
@@ -119,8 +119,8 @@ public sealed partial class McpManager : IAsyncDisposable
 
         if (!string.IsNullOrWhiteSpace(freehandHome))
         {
-            // Личные настройки пользователя: сначала раздел mcp_servers в ~/.freehand/config.json (как в оригинале),
-            // затем ~/.freehand/mcp.json; оба доверенные, серверы из них могут быть только у самого человека.
+            // 用户的个人设置：首先是 ~/.freehand/config.json 中的 mcp_servers 部分（与原始实现一致），
+            // 然后是 ~/.freehand/mcp.json；两者都是可信的，其中的服务器只能属于用户本人。
             MergeJsonFile(merged, Path.Combine(freehandHome, "config.json"), requireEndpoint: true);
             MergeJsonFile(merged, Path.Combine(freehandHome, "mcp.json"));
             foreach (var cfg in merged.Values)
@@ -153,8 +153,8 @@ public sealed partial class McpManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// Серверы из <c>.mcp.json</c> и <c>mcp.json</c> рабочего каталога вместе с файлом-источником. Этим файлам
-    /// нельзя доверять без согласия пользователя — см. <see cref="McpTrust"/>.
+    /// 工作目录中的 <c>.mcp.json</c> 和 <c>mcp.json</c> 服务器配置及其来源文件。这些文件
+    /// 未经用户同意不可信任——参见 <see cref="McpTrust"/>。
     /// </summary>
     public static Dictionary<string, (McpServerSettings Settings, string File)> LoadProjectConfigurations(string workingDirectory)
     {
@@ -173,7 +173,7 @@ public sealed partial class McpManager : IAsyncDisposable
         return result;
     }
 
-    /// <summary>Подключается ко всем включённым MCP-серверам; ошибки отдельных серверов изолируются.</summary>
+    /// <summary>连接到所有已启用的 MCP 服务器；单个服务器的错误会被隔离。</summary>
     public async Task ConnectAllAsync(
         IReadOnlySet<string>? reservedToolNames = null,
         CancellationToken cancellationToken = default)
@@ -311,11 +311,11 @@ public sealed partial class McpManager : IAsyncDisposable
                 IClientTransport transport;
                 if (transportKind == "stdio")
                 {
-                    // ${NAME} в переменных окружения берётся из окружения процесса (mcp.py: expand), чтобы секрету
-                    // не приходилось лежать в файле настроек.
+                    // 环境变量中的 ${NAME} 取自进程环境（mcp.py: expand），这样密钥
+                    // 就不必存放在设置文件中。
                     var env = cfg.Env.ToDictionary(
                         p => p.Key, p => (string?)ExpandEnvironment(p.Value ?? string.Empty), StringComparer.Ordinal);
-                    // cmd.exe сервера и его дочерних .cmd не ищет программы по короткому имени в рабочем каталоге.
+                    // cmd.exe 不会在其子进程 .cmd 的工作目录中按短名称搜索程序。
                     env["NoDefaultCurrentDirectoryInExePath"] = "1";
                     var serverDirectory = Path.Combine(this.workingDirectory, cfg.WorkingDirectory ?? string.Empty);
                     var searchPath = env.FirstOrDefault(p => p.Key.Equals("PATH", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)).Value
@@ -359,8 +359,8 @@ public sealed partial class McpManager : IAsyncDisposable
                         ConnectionTimeout = TimeSpan.FromSeconds(Math.Clamp(cfg.TimeoutSeconds, 1, 300)),
                     };
 
-                    // Перенаправления не выполняются: настроенные заголовки предназначены только этому адресу
-                    // (mcp.py: _NoRedirect), иначе ушли бы по адресу из ответа сервера.
+                    // 不执行重定向：配置的请求头仅用于该地址
+                    // （mcp.py: _NoRedirect），否则会跳转到服务器响应中的地址。
                     var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
                     transport = new HttpClientTransport(httpOptions, http, loggerFactory: null, ownsHttpClient: true);
                 }
@@ -432,7 +432,7 @@ public sealed partial class McpManager : IAsyncDisposable
             }
             catch
             {
-                // Игнорируем ошибки закрытия дочерних MCP-процессов при выходе.
+                // 退出时忽略关闭子 MCP 进程的错误。
             }
         }
 
@@ -446,7 +446,7 @@ public sealed partial class McpManager : IAsyncDisposable
             }
             catch
             {
-                // Игнорируем ошибки освобождения встроенных MCP-провайдеров при выходе.
+                // 退出时忽略释放内置 MCP 提供程序的错误。
             }
         }
 
@@ -482,8 +482,8 @@ public sealed partial class McpManager : IAsyncDisposable
         return null;
     }
 
-    /// <summary>Подставляет в строку значения <c>${NAME}</c> из окружения процесса (незаданное имя — пусто).</summary>
-    /// <param name="value">Значение из env или headers конфигурации сервера.</param>
+    /// <summary>将进程环境中的 <c>${NAME}</c> 值替换进字符串（未设置的名字替换为空）。</summary>
+    /// <param name="value">服务器配置中 env 或 headers 的值。</param>
     public static string ExpandEnvironment(string value) =>
         EnvironmentPattern().Replace(value, match => Environment.GetEnvironmentVariable(match.Groups[1].Value) ?? string.Empty);
 
@@ -600,7 +600,7 @@ public sealed partial class McpManager : IAsyncDisposable
                     }
                 }
 
-                // Сервер без command и url (как в mcp.py: servers) не принимается: строка настроек не про сервер.
+                // 不接受既无 command 又无 url 的服务器（如 mcp.py: servers）：该设置条目不是服务器。
                 if (!requireEndpoint || !string.IsNullOrWhiteSpace(cfg.Command) || !string.IsNullOrWhiteSpace(cfg.Url))
                 {
                     target[prop.Name] = cfg;
@@ -609,11 +609,11 @@ public sealed partial class McpManager : IAsyncDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            // Битый или недоступный .mcp.json не роняет приложение.
+            // 损坏或不可访问的 .mcp.json 不会导致应用崩溃。
         }
     }
 
-    /// <summary>Обёртка для переименования <see cref="AIFunction"/> (например, <c>TaskAwareMcpClientAIFunction</c>) при коллизии имён.</summary>
+    /// <summary>用于在名称冲突时重命名 <see cref="AIFunction"/>（例如 <c>TaskAwareMcpClientAIFunction</c>）的包装器。</summary>
     private sealed class RenamedAIFunction(AIFunction inner, string name) : DelegatingAIFunction(inner)
     {
         public override string Name => name;

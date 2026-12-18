@@ -9,8 +9,8 @@ using OpenAI.Responses;
 namespace Freehand.OpenAI;
 
 /// <summary>
-/// Responses API поверх клиента Microsoft.Extensions.AI: сырые параметры запроса через
-/// <see cref="ChatOptions.RawRepresentationFactory"/>, кэш промпта, рассуждения и понятные ошибки.
+/// 在 Microsoft.Extensions.AI 客户端之上的 Responses API：通过
+/// <see cref="ChatOptions.RawRepresentationFactory"/> 传递原始请求参数、提示词缓存、推理以及清晰的错误信息。
 /// </summary>
 internal sealed class OpenAIResponsesProviderClient : IChatClient
 {
@@ -33,7 +33,7 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
         ProviderCallContext.Current = prepared.State;
         try
         {
-            // Элементы входа уже лежат в сырых параметрах; MEAI не должен добавлять свои из пустого списка.
+            // 输入元素已存放在原始参数中；MEAI 不应从空列表中添加自己的元素。
             var response = await this.inner.GetResponseAsync([], prepared.Options, cancellationToken).ConfigureAwait(false);
             return Enrich(response);
         }
@@ -155,7 +155,7 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
                 ReasoningOptions = reasoning,
                 ParallelToolCallsEnabled = callOptions.AllowMultipleToolCalls ?? true,
             };
-            // История уходит в родном формате Responses: reasoning-элементы, вызовы и их результаты.
+            // 历史以 Responses 原生格式发送：推理元素、调用及其结果。
             foreach (var item in items)
             {
                 raw.InputItems.Add(item);
@@ -177,7 +177,7 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
                 raw.PromptCacheKey = session;
             }
 
-            // request_extra применяется последним и перекрывает штатные поля.
+            // request_extra 最后应用并覆盖标准字段。
             foreach (var (name, json) in extras)
             {
                 raw.Patch.Set(System.Text.Encoding.UTF8.GetBytes("$." + name), json);
@@ -189,8 +189,8 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
     }
 
     /// <summary>
-    /// Сохраняет поле <c>content</c> элементов рассуждений из сырого ответа Responses: адаптер MEAI переносит в
-    /// историю только сводку и зашифрованное содержимое, а оригинал сохраняет и <c>content</c>.
+    /// 从 Responses 原始响应中保留推理元素的 <c>content</c> 字段：MEAI 适配器只把
+    /// 摘要和加密内容搬入历史，而原始版本还会保留 <c>content</c>。
     /// </summary>
     private static ChatResponse Enrich(ChatResponse response)
     {
@@ -272,7 +272,7 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
         return response;
     }
 
-    /// <summary>Сохраняет <c>content</c> элемента рассуждений и в потоковом обновлении <c>output_item.done</c>.</summary>
+    /// <summary>在流式更新 <c>output_item.done</c> 中也保留推理元素的 <c>content</c>。</summary>
     private static ChatResponseUpdate EnrichStreaming(ChatResponseUpdate update)
     {
         if (update.RawRepresentation is null ||
@@ -312,7 +312,7 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            // сырое обновление не разобралось — оставляем как есть
+            // 原始更新未能解析 —— 保持原样
         }
 
         return update;

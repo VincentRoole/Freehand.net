@@ -6,8 +6,8 @@ using Microsoft.Extensions.AI;
 namespace Freehand.OpenAI;
 
 /// <summary>
-/// OpenAI Responses API: родной формат истории, кэш промпта по сессии, зашифрованные рассуждения между ходами.
-/// Отдельный провайдер, чтобы не менять совместимый путь Chat Completions у <see cref="OpenAIChatClientProvider"/>.
+/// OpenAI Responses API：原生的历史格式、按会话的提示缓存、跨回合的加密推理。
+/// 独立的提供程序，以免改动 <see cref="OpenAIChatClientProvider"/> 中兼容的 Chat Completions 路径。
 /// </summary>
 public sealed class OpenAIResponsesChatClientProvider : IChatClientProvider
 {
@@ -18,14 +18,14 @@ public sealed class OpenAIResponsesChatClientProvider : IChatClientProvider
     public IChatClient CreateChatClient(ChatProviderSettings settings) =>
         this.CreateChatClient(settings, ProviderTransport.CreateInnerHandler(settings.BaseUrl));
 
-    /// <summary>Создаёт клиента поверх готового обработчика HTTP (для тестов с подставным обработчиком).</summary>
+    /// <summary>在现成的 HTTP 处理器之上创建客户端（用于使用伪造处理器的测试）。</summary>
     internal IChatClient CreateChatClient(ChatProviderSettings settings, HttpMessageHandler handler)
     {
         var options = settings.BaseUrl is null
             ? new global::OpenAI.OpenAIClientOptions()
             : new global::OpenAI.OpenAIClientOptions { Endpoint = settings.BaseUrl };
         options.Transport = new HttpClientPipelineTransport(new HttpClient(new ProviderHttpHandler(handler), true));
-        // Повторы делает ядро (как request_max_retries/stream_max_retries в оригинале), SDK не должен повторять сам.
+        // 重试由内核负责（对应原始版本中的 request_max_retries/stream_max_retries），SDK 不应自行重试。
         options.RetryPolicy = new ClientRetryPolicy(0);
         var inner = new global::OpenAI.OpenAIClient(new ApiKeyCredential(settings.ApiKey), options)
             .GetResponsesClient()

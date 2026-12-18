@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Журнал сессии, harness.log, result.md и неразрушающая трасса запросов вне каталога сессии.</summary>
+/// <summary>会话日志、harness.log、result.md 以及会话目录之外的非破坏性请求追踪。</summary>
 public sealed class Round2SessionLogTraceTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-log-" + Guid.NewGuid().ToString("N"));
@@ -100,7 +100,7 @@ public sealed class Round2SessionLogTraceTests : IDisposable
         Assert.Equal(1, requests[0]["items"]!.GetValue<int>());
         Assert.Equal(0, requests[0]["keep"]!.GetValue<int>());
         Assert.Single(requests[0]["add"]!.AsArray());
-        // второй запрос продолжает первый: пользователь совпал, добавлены ответ, результат средства и строка счётчика
+        // 第二个请求延续第一个请求：用户匹配，并追加了回复、工具结果和计数器行
         Assert.Equal(1, requests[1]["keep"]!.GetValue<int>());
         Assert.Equal(3, requests[1]["add"]!.AsArray().Count);
         Assert.Equal(4, requests[1]["items"]!.GetValue<int>());

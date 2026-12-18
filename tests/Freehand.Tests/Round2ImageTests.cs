@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Картинки пользователя: путь/байты/DataContent, заморозка в каталог сессии, context.json и бюджеты.</summary>
+/// <summary>用户图片：路径/字节/DataContent、冻结到会话目录、context.json 以及预算。</summary>
 public sealed class Round2ImageTests : IDisposable
 {
     private static readonly byte[] Png = Convert.FromBase64String(

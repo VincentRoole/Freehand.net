@@ -4,10 +4,10 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Web;
 
-/// <summary>Чтение данных рабочей панели: GET /api/workbench/{action}.</summary>
+/// <summary>读取工作面板数据：GET /api/workbench/{action}。</summary>
 public sealed partial class Workbench
 {
-    /// <summary>Выполняет действие чтения панели (аналог Workbench.get).</summary>
+    /// <summary>执行工作面板读取操作（类似 Workbench.get）。</summary>
     public JsonObject Get(string action, Dictionary<string, string> query)
     {
         switch (action)
@@ -203,7 +203,7 @@ public sealed partial class Workbench
         }
     }
 
-    /// <summary>Элементы корзины сессий.</summary>
+    /// <summary>会话购物车的元素。</summary>
     public JsonArray TrashItems()
     {
         var items = new JsonArray();
@@ -227,7 +227,7 @@ public sealed partial class Workbench
         return items;
     }
 
-    /// <summary>Рабочие каталоги сессий без проекта и их владельцы (аналог workbench workspaces).</summary>
+    /// <summary>无项目的会话工作目录及其所有者（类似 workbench workspaces）。</summary>
     public JsonObject Workspaces()
     {
         var records = new List<JsonObject>();
@@ -303,7 +303,7 @@ public sealed partial class Workbench
         return WebJson.Obj(("items", rows), ("free", free));
     }
 
-    /// <summary>Активность и расход сессий по метаданным (аналог workbench usage/tasks).</summary>
+    /// <summary>基于元数据的会话活动与消耗（类似 workbench usage/tasks）。</summary>
     public JsonObject Usage()
     {
         var rows = new List<JsonObject>();
@@ -349,10 +349,10 @@ public sealed partial class Workbench
             ("note", "Local session estimates, not a provider bill or remaining subscription quota."));
     }
 
-    /// <summary>Обзор сохранённых соединений и пресетов (аналог connections.overview).</summary>
+    /// <summary>已保存连接与预设的概览（类似 connections.overview）。</summary>
     public JsonObject ConnectionsOverview() => Connections.Overview(this.hub.Home);
 
-    /// <summary>Diff одного файла или неотслеживаемого файла (аналог git-diff панели).</summary>
+    /// <summary>单个文件或未跟踪文件的 diff（类似工作面板的 git-diff）。</summary>
     public JsonObject GitDiff(string cwd, JsonObject data)
     {
         var root = GitTools.Root(cwd) ?? throw new WorkbenchException("This folder is not a Git repository.", 409);
@@ -386,7 +386,7 @@ public sealed partial class Workbench
             ("patch", patch.Length > 400_000 ? patch[..400_000] : patch), ("cut", patch.Length > 400_000), ("path", relative));
     }
 
-    /// <summary>Разбор CSV/TSV до 1000 строк по 100 столбцов (аналог Workbench.get csv).</summary>
+    /// <summary>解析最多 1000 行、每行 100 列的 CSV/TSV（类似 Workbench.get csv）。</summary>
     public JsonObject Csv(string cwd, JsonObject data)
     {
         var path = Inside(cwd, WebJson.GetString(data, "path"));

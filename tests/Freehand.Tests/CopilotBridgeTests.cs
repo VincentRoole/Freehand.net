@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Мост Copilot и провайдер: протокол операций, вход по коду устройства, одноразовые сессии и поток.</summary>
+/// <summary>Copilot 桥接和提供程序：操作协议、设备码登录、一次性会话和流。</summary>
 [Collection("Copilot")]
 public sealed class CopilotBridgeTests : IDisposable
 {
@@ -59,7 +59,7 @@ public sealed class CopilotBridgeTests : IDisposable
         Assert.Equal("auto", models["models"]![0]!["slug"]!.GetValue<string>());
         Assert.Equal("Test Model", models["models"]![1]!["name"]!.GetValue<string>());
 
-        // Смена copilot-status.json (например, вход из другой команды) перезапускает процесс runtime.
+        // copilot-status.json 的变更（例如从另一个命令登录）会重启 runtime 进程。
         Copilot.Remember(store, true, "another-user");
         await bridge.RequestAsync("status", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(2, rpc.ConnectCount);
@@ -136,7 +136,7 @@ public sealed class CopilotBridgeTests : IDisposable
             Respond = CopilotScripts.Login(
                 rpc: null!, CopilotScripts.Step("completed", "needs-plaintext-consent"), CopilotScripts.Step("completed", "completed")),
         };
-        // Скрипт выше получает null только для ссылки; заменим на настоящий захват.
+        // 上面的脚本仅对引用返回 null；将其替换为真实的捕获。
         rpc.Respond = (method, @params) => method switch
         {
             "account.deviceCodeLogin.begin" => new JsonObject
@@ -208,7 +208,7 @@ public sealed class CopilotBridgeTests : IDisposable
             return rpc;
         }
 
-        // Строка "true" — не согласие; согласие только JSON true.
+        // 字符串 "true" 不是同意；只有 JSON true 才表示同意。
         var stringConsent = MakeRpc(_ => CopilotScripts.Step("completed", "needs-plaintext-consent"));
         using (var bridge = new CopilotBridge(store, null, stringConsent))
         {
@@ -222,7 +222,7 @@ public sealed class CopilotBridgeTests : IDisposable
             Assert.Equal(1, stringConsent.Count("account.deviceCodeLogin.advance"));
         }
 
-        // Повторный запрос согласия после ответа не зацикливается.
+        // 响应之后再次请求同意不会陷入循环。
         var repeated = MakeRpc(_ => CopilotScripts.Step("completed", "needs-plaintext-consent"));
         using (var bridge = new CopilotBridge(store, null, repeated))
         {
@@ -234,7 +234,7 @@ public sealed class CopilotBridgeTests : IDisposable
             Assert.Equal(1, repeated.Count("account.deviceCodeLogin.cancel"));
         }
 
-        // Завершение шага error/declined/needs-account-selection/input-required.
+        // 步骤结束状态 error/declined/needs-account-selection/input-required。
         foreach (var (step, words) in new (JsonNode Step, string Words)[]
                  {
                      (CopilotScripts.Step("error"), "failed or expired"),

@@ -12,21 +12,21 @@ using Serilog.Events;
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Заглушки хуков AGENT-HOOKS-0.1 (<c>Microsoft.Agents.AI.AgentHooks</c>) — по одной на каждую из восьми точек.
-/// Каждая только сообщает, что сработала: строка <c>⚑ hook &lt;точка&gt; [время] сведения</c> уходит в журнал (stderr и файл;
-/// в полноэкранном режиме — в ленту) и никогда в stdout. Заглушка всегда возвращает <see cref="Verdict.Allow"/>, ничего
-/// не меняет и не бросает: сбой её же вывода перехватывается — иначе пакет счёл бы его запретом (<c>host_error</c>).
+/// AGENT-HOOKS-0.1 钩子的桩（stub）（<c>Microsoft.Agents.AI.AgentHooks</c>）——八个触发点各对应一个。
+/// 每个桩只报告自己被触发：行 <c>⚑ hook &lt;触发点&gt; [时间] 详情</c> 写入日志（stderr 和文件；
+/// 在全屏模式下——写入信息流），永不写入 stdout。桩始终返回 <see cref="Verdict.Allow"/>，
+/// 不做任何修改也不抛出异常：其自身输出的失败会被捕获——否则包会将其视为禁止（<c>host_error</c>）。
 /// </summary>
 /// <remarks>
-/// Своя логика — в теле нужной заглушки, вместо <c>return Allow</c>; применяться она будет только с
-/// <c>Freehand:Hooks:Enforce = true</c>. Точку без обработчика пакет запрещает (<c>host_error:no_interceptor</c>),
-/// поэтому из <see cref="Hooks"/> заглушку не удалять, а заменять.
+/// 自定义逻辑——写在所需桩的函数体中，替换 <c>return Allow</c>；只有设置
+/// <c>Freehand:Hooks:Enforce = true</c> 时才会生效。包会禁止没有处理器的触发点（<c>host_error:no_interceptor</c>），
+/// 因此不要从 <see cref="Hooks"/> 中删除桩，而应替换它。
 /// </remarks>
-/// <param name="journal">Журнал: через него идёт вывод и маскируются ключи API.</param>
-/// <param name="show">Дополнительный показ строки (лента полноэкранного режима); <see langword="null"/> — только журнал.</param>
-/// <param name="enforce">Применять вердикты; по умолчанию — режим наблюдения.</param>
-/// <param name="userHooks">Хуки из <c>~/.freehand/config.json</c> (<see cref="UserHooks"/>); <see langword="null"/> — их нет.</param>
-/// <param name="workingDirectory">Рабочий каталог для хуков пользователя.</param>
+/// <param name="journal">日志：输出和 API 密钥掩码都通过它进行。</param>
+/// <param name="show">额外显示行（全屏模式的信息流）；<see langword="null"/>——仅写日志。</param>
+/// <param name="enforce">执行裁决；默认为观察模式。</param>
+/// <param name="userHooks">来自 <c>~/.freehand/config.json</c> 的钩子（<see cref="UserHooks"/>）；<see langword="null"/>——没有钩子。</param>
+/// <param name="workingDirectory">用户钩子的工作目录。</param>
 public sealed partial class HookStubs(
     Journal journal,
     Action<string>? show = null,
@@ -34,18 +34,18 @@ public sealed partial class HookStubs(
     UserHooks? userHooks = null,
     string? workingDirectory = null)
 {
-    // Кириллица в аргументах — как есть, а не \uXXXX: строка для человека, не для HTML.
+    // 参数中的西里尔字母按原样输出，而不是 \uXXXX：字符串是给人看的，不是给 HTML 看的。
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly Stopwatch hookClock = Stopwatch.StartNew();
     private string? startedSession;
 
     /// <summary>
-    /// Хуки по настройкам <c>Freehand:Hooks</c>: выключены (<c>Enabled = false</c> или <c>--no-hooks</c>) — <see langword="null"/>.
-    /// В режиме наблюдения ядро пакета сначала проверяется: если оно не работает на этой платформе, — одно предупреждение
-    /// и <see langword="null"/>, программа работает без хуков.
+    /// 根据设置 <c>Freehand:Hooks</c> 决定钩子：禁用时（<c>Enabled = false</c> 或 <c>--no-hooks</c>）——<see langword="null"/>。
+    /// 在观察模式下会先检查包内核：如果它在该平台上不可用，则发出一条警告
+    /// 并返回 <see langword="null"/>，程序在无钩子的情况下运行。
     /// </summary>
-    /// <param name="userHooks">Хуки из <c>~/.freehand/config.json</c>; <see langword="null"/> — не подключать.</param>
-    /// <param name="workingDirectory">Рабочий каталог агента для хуков пользователя.</param>
+    /// <param name="userHooks">来自 <c>~/.freehand/config.json</c> 的钩子；<see langword="null"/>——不加载。</param>
+    /// <param name="workingDirectory">代理的工作目录，供用户钩子使用。</param>
     public static async Task<FreehandHooks?> CreateAsync(
         FreehandSettings settings,
         Journal journal,
@@ -67,7 +67,7 @@ public sealed partial class HookStubs(
         return new HookStubs(journal, show, settings.Hooks.Enforce, userHooks, workingDirectory).Hooks;
     }
 
-    /// <summary>Все восемь заглушек, каждая — на свою точку.</summary>
+    /// <summary>全部八个桩，每个对应自己的触发点。</summary>
     public FreehandHooks Hooks => new(
     [
         (InterceptionPoint.AgentStartup, "stub:agent_startup", this.OnAgentStartup),
@@ -82,14 +82,14 @@ public sealed partial class HookStubs(
     enforce,
     line =>
     {
-        // Строка о неприменённом вердикте или сбое подсистемы хуков; ключи вырезаются так же, как в блоке заглушки.
+        // 关于未执行的裁决或钩子子系统故障的行；密钥的剔除方式与桩代码块中相同。
         var masked = Secrets().Replace(journal.Mask(line), "$1***");
         journal.Write(LogEventLevel.Warning, masked);
         show?.Invoke(masked);
     });
 
     /// <summary>
-    /// <c>agent_startup</c> — начало запуска, до ввода. Можно вернуть <c>Verdict.Deny(...)</c>: запуск не начнётся.
+    /// <c>agent_startup</c> —— 启动开始阶段，在输入之前。可以返回 <c>Verdict.Deny(...)</c>：启动将不会进行。
     /// </summary>
     public ValueTask<Verdict> OnAgentStartup(AgentContext context, CancellationToken ct)
     {
@@ -97,7 +97,7 @@ public sealed partial class HookStubs(
         {
             var tools = context.Json["agent_init"]?["tools_registered"]?.AsArray().Select(t => t?.GetValue<string>());
             this.Print(context, $"сессия {context.Json["session"]?["id"]}, средства: {string.Join(", ", tools ?? [])}");
-            // on_session_start — один раз на сессию агента: точка поднимается на каждый ход, а событие личное.
+            // on_session_start —— 每个 agent 会话只触发一次：挂载点每回合都会触发，而该事件是会话私有的。
             var sessionId = context.Json["session"]?["id"] is JsonValue value && value.TryGetValue<string>(out var id) ? id : string.Empty;
             if (userHooks is { IsEmpty: false } && this.startedSession != sessionId)
             {
@@ -114,15 +114,15 @@ public sealed partial class HookStubs(
         }
         catch (Exception)
         {
-            // Сбой вывода не должен стать запретом.
+            // 输出失败不应变成禁止。
         }
 
         return ValueTask.FromResult(Verdict.Allow);
     }
 
     /// <summary>
-    /// <c>input</c> — задача пользователя до модели. Можно вернуть <c>Deny</c> (задача не уйдёт модели) или
-    /// <c>Transform</c> (подменить текст; Freehand пока не применяет подмену и останавливает запуск).
+    /// <c>input</c> —— 发送给模型之前的用户任务。可以返回 <c>Deny</c>（任务不会发给模型）或
+    /// <c>Transform</c>（替换文本；Freehand 目前不应用替换，而是停止启动）。
     /// </summary>
     public ValueTask<Verdict> OnInput(AgentContext context, CancellationToken ct)
     {
@@ -132,15 +132,15 @@ public sealed partial class HookStubs(
         }
         catch (Exception)
         {
-            // Сбой вывода не должен стать запретом.
+            // 输出失败不应变成禁止。
         }
 
         return ValueTask.FromResult(Verdict.Allow);
     }
 
     /// <summary>
-    /// <c>pre_model_call</c> — запрос к модели до отправки. Можно вернуть <c>Deny</c> (запрос не уйдёт) или <c>Transform</c>
-    /// (изменить сообщения; не применяется).
+    /// <c>pre_model_call</c> —— 发送之前对模型的请求。可以返回 <c>Deny</c>（请求不会发送）或 <c>Transform</c>
+    ///（修改消息；不应用）。
     /// </summary>
     public ValueTask<Verdict> OnPreModelCall(AgentContext context, CancellationToken ct)
     {
@@ -150,15 +150,15 @@ public sealed partial class HookStubs(
         }
         catch (Exception)
         {
-            // Сбой вывода не должен стать запретом.
+            // 输出失败不应变成禁止。
         }
 
         return ValueTask.FromResult(Verdict.Allow);
     }
 
     /// <summary>
-    /// <c>post_model_call</c> — ответ модели до того, как агент его примет. Можно вернуть <c>Deny</c> (ответ отбрасывается,
-    /// запуск останавливается) или <c>Transform</c> (изменить ответ; не применяется).
+    /// <c>post_model_call</c> —— agent 接收之前的模型回复。可以返回 <c>Deny</c>（回复被丢弃，
+    /// 启动停止）或 <c>Transform</c>（修改回复；不应用）。
     /// </summary>
     public ValueTask<Verdict> OnPostModelCall(AgentContext context, CancellationToken ct)
     {
@@ -173,15 +173,15 @@ public sealed partial class HookStubs(
         }
         catch (Exception)
         {
-            // Сбой вывода не должен стать запретом.
+            // 输出失败不应变成禁止。
         }
 
         return ValueTask.FromResult(Verdict.Allow);
     }
 
     /// <summary>
-    /// <c>pre_tool_call</c> — вызов средства до выполнения. Можно вернуть <c>Deny</c> (не выполнять: в <c>--harness</c> модель
-    /// получит ошибку средства, в обычном режиме задача прервётся) или <c>Transform</c> (изменить аргументы; не применяется).
+    /// <c>pre_tool_call</c> —— 执行之前的工具调用。可以返回 <c>Deny</c>（不执行：在 <c>--harness</c> 模式下模型
+    /// 会收到工具错误，在普通模式下任务会中断）或 <c>Transform</c>（修改参数；不应用）。
     /// </summary>
     public ValueTask<Verdict> OnPreToolCall(AgentContext context, CancellationToken ct)
     {
@@ -191,20 +191,20 @@ public sealed partial class HookStubs(
             var args = call?["args"];
             var shown = args?["command"] is JsonValue command ? command.ToString() : args?.ToJsonString(Readable);
             this.Print(context, $"{call?["name"]}: {shown}");
-            // pre_bash из ~/.freehand/config.json сюда не входит: он подключён к AgentOptions.PreBashHook ядра и
-            // срабатывает до выполнения команды, в обоих режимах AGENT-HOOKS (это отдельный механизм, как в оригинале).
+            // ~/.freehand/config.json 中的 pre_bash 不属于此处：它挂载到核心的 AgentOptions.PreBashHook 上，
+            // 在两种 AGENT-HOOKS 模式下都会在命令执行前触发（这是独立机制，与原版一致）。
         }
         catch (Exception)
         {
-            // Сбой вывода не должен стать запретом.
+            // 输出失败不应变成禁止。
         }
 
         return ValueTask.FromResult(Verdict.Allow);
     }
 
     /// <summary>
-    /// <c>post_tool_call</c> — результат средства до того, как его увидит модель. Можно вернуть <c>Deny</c> (результат
-    /// не отдаётся модели) или <c>Transform</c> (изменить результат; не применяется).
+    /// <c>post_tool_call</c> —— 模型看到之前的工具结果。可以返回 <c>Deny</c>（结果
+    /// 不会交给模型）或 <c>Transform</c>（修改结果；不应用）。
     /// </summary>
     public ValueTask<Verdict> OnPostToolCall(AgentContext context, CancellationToken ct)
     {
@@ -216,7 +216,7 @@ public sealed partial class HookStubs(
                 context,
                 $"{context.Json["tool_call"]?["name"]} {(result?["is_error"]?.GetValue<bool>() == true ? "ошибка" : "ok")}"
                 + $", {result?["duration_ms"]} мс: {(value is JsonValue v && v.TryGetValue<string>(out var s) ? s : value?.ToJsonString(Readable))}");
-            // post_bash — наблюдательный: команда, код выхода и длительность в JSON события.
+            // post_bash —— 观察性挂载点：命令、退出码和耗时都在事件的 JSON 中。
             var call = context.Json["tool_call"];
             var name = call?["name"] is JsonValue nameValue && nameValue.TryGetValue<string>(out var toolName) ? toolName : null;
             if (userHooks is { IsEmpty: false }
@@ -235,7 +235,7 @@ public sealed partial class HookStubs(
                 }
 
                 var durationMs = result?["duration_ms"] is JsonValue d && d.TryGetValue<double>(out var ms) ? ms : 0.0;
-                // Команда, которую не выполняли (запрет pre_bash, неверные аргументы), post_bash не получает — как в оригинале.
+                // 未执行的命令（pre_bash 禁止、参数错误）不会传给 post_bash —— 与原版一致。
                 if (System.Text.RegularExpressions.Regex.IsMatch(text, @"\[(?:exit -?\d+|killed after \d+s timeout),? ?[\d.]*s?\]|\[killed after \d+s timeout\]"))
                 {
                     userHooks.Run(
@@ -254,15 +254,15 @@ public sealed partial class HookStubs(
         }
         catch (Exception)
         {
-            // Сбой вывода не должен стать запретом.
+            // 输出失败不应变成禁止。
         }
 
         return ValueTask.FromResult(Verdict.Allow);
     }
 
     /// <summary>
-    /// <c>output</c> — итог запуска до выдачи. Можно вернуть <c>Deny</c> (итог не выдаётся) или <c>Transform</c>
-    /// (изменить итог; не применяется).
+    /// <c>output</c> — 运行结果在输出前的最终处理。可以返回 <c>Deny</c>（不输出结果）或 <c>Transform</c>
+    /// （修改结果；未应用）。
     /// </summary>
     public ValueTask<Verdict> OnOutput(AgentContext context, CancellationToken ct)
     {
@@ -272,22 +272,22 @@ public sealed partial class HookStubs(
         }
         catch (Exception)
         {
-            // Сбой вывода не должен стать запретом.
+            // 输出失败不应成为禁令。
         }
 
         return ValueTask.FromResult(Verdict.Allow);
     }
 
     /// <summary>
-    /// <c>agent_shutdown</c> — конец запуска (<c>completed</c>, <c>cancelled</c>, <c>error</c>). Отменять уже нечего:
-    /// запрет этой точки пакет и Freehand только отмечают.
+    /// <c>agent_shutdown</c> — 运行结束（<c>completed</c>、<c>cancelled</c>、<c>error</c>）。已无可取消的内容：
+    /// 该点的禁令只会被包和 Freehand 记录。
     /// </summary>
     public ValueTask<Verdict> OnAgentShutdown(AgentContext context, CancellationToken ct)
     {
         try
         {
             this.Print(context, $"{context.Json["summary"]?["reason"]}, сессия {context.Json["session"]?["id"]}");
-            // post_turn — конец хода (задачи): статус берётся из причины закрытия AGENT-HOOKS.
+            // post_turn — 回合（任务）的结束：状态取自 AGENT-HOOKS 的关闭原因。
             if (userHooks is { IsEmpty: false })
             {
                 var reason = context.Json["summary"]?["reason"]?.GetValue<string>() ?? string.Empty;
@@ -305,13 +305,13 @@ public sealed partial class HookStubs(
         }
         catch (Exception)
         {
-            // Сбой вывода не должен стать запретом.
+            // 输出失败不应成为禁令。
         }
 
         return ValueTask.FromResult(Verdict.Allow);
     }
 
-    /// <summary>Строка-блок заглушки: ключи вырезаны, сведения — не длиннее 200 символов и в одну строку.</summary>
+    /// <summary>存根字符串块：密钥已剪除，详细信息不超过 200 个字符且为单行。</summary>
     private void Print(AgentContext context, string detail)
     {
         var text = Secrets().Replace(journal.Mask(detail), "$1***").ReplaceLineEndings(" ↵ ");
@@ -342,8 +342,8 @@ public sealed partial class HookStubs(
         return trimmed.Contains('/') || trimmed.Contains('\\') ? Path.GetFileName(trimmed) : raw;
     }
 
-    // Значения после имён вида api_key, token, secret, password (в том числе FREEHAND_APIKEY=…, --api-key …, Bearer …)
-    // и ключи вида sk-…, ghp_….
+    // 形如 api_key、token、secret、password 的名称之后的值（包括 FREEHAND_APIKEY=…、--api-key …、Bearer …）
+    // 以及形如 sk-…、ghp_… 的密钥。
     [GeneratedRegex(
         @"(?i)((?<![a-z0-9])(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd|pwd)(?![a-z0-9])[""']?(?:\s*[:=]\s*|\s+)[""']?|\bbearer\s+|(?<![a-z0-9])(?:sk|pk|rk|ghp|gho|ghs|xox[abp])[-_](?=[a-z0-9_-]{16}))[^\s""',;&]+")]
     internal static partial Regex Secrets();

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Полоса контекста и строка правки контекста в статус-баре (выравнивание с meter.py).</summary>
+/// <summary>状态栏中的上下文条与上下文修改行（与 meter.py 对齐）。</summary>
 public sealed class StatusBarMeterTests
 {
     private static StatusBarState State(UsageSnapshot? usage = null, int? fallbackWindow = null) =>

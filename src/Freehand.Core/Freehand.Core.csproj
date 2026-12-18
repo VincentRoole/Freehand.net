@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>Freehand.Core</RootNamespace>
-    <!-- LibraryImport для job object Windows (Shell.cs) -->
+    <!-- LibraryImport 用于 Windows 的 job object (Shell.cs) -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>

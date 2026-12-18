@@ -4,25 +4,25 @@ using System.Text.Json;
 
 namespace Freehand.Tests;
 
-/// <summary>Подставной HTTP-обработчик для проверки запросов провайдеров без сети.</summary>
+/// <summary>用于在没有网络的情况下测试提供商请求的模拟 HTTP 处理程序。</summary>
 internal sealed class ProviderStubHandler : HttpMessageHandler
 {
     private readonly Queue<Func<HttpRequestMessage, string, HttpResponseMessage>> responders = new();
 
-    /// <summary>Все запросы в порядке отправки: метод, адрес, заголовки и тело.</summary>
+    /// <summary>按发送顺序排列的所有请求：方法、地址、请求头和请求体。</summary>
     public List<RecordedRequest> Requests { get; } = [];
 
-    /// <summary>Добавляет ответ на очередной запрос.</summary>
+    /// <summary>添加对下一个请求的响应。</summary>
     public void Respond(Func<HttpRequestMessage, string, HttpResponseMessage> responder) =>
         this.responders.Enqueue(responder);
 
-    /// <summary>Добавляет ответ с JSON-телом и необязательными заголовками.</summary>
+    /// <summary>添加带 JSON 正文和可选标头的响应。</summary>
     public void RespondJson(
         string json, HttpStatusCode status = HttpStatusCode.OK,
         params (string Name, string Value)[] headers) =>
         this.Respond((_, _) => Json(json, status, headers));
 
-    /// <summary>Создаёт HTTP-ответ с JSON.</summary>
+    /// <summary>创建带 JSON 的 HTTP 响应。</summary>
     public static HttpResponseMessage Json(
         string json, HttpStatusCode status = HttpStatusCode.OK,
         params (string Name, string Value)[] headers)
@@ -69,33 +69,33 @@ internal sealed class ProviderStubHandler : HttpMessageHandler
     }
 }
 
-/// <summary>Записанный запрос провайдера.</summary>
+/// <summary>记录的提供方请求。</summary>
 internal sealed record RecordedRequest(
     HttpMethod Method, Uri Uri, IReadOnlyDictionary<string, string> Headers, string Body)
 {
-    /// <summary>Значение заголовка или пустая строка.</summary>
+    /// <summary>标头值或空字符串。</summary>
     public string Header(string name) => this.Headers.TryGetValue(name, out var value) ? value : string.Empty;
 
-    /// <summary>Разобранное JSON-тело запроса.</summary>
+    /// <summary>解析后的请求 JSON 正文。</summary>
     public JsonDocument Json() => JsonDocument.Parse(this.Body);
 }
 
-/// <summary>Типичные ответы подставных API.</summary>
+/// <summary>模拟 API 的典型响应。</summary>
 internal static class ProviderReplies
 {
-    /// <summary>Ответ Chat Completions с текстом.</summary>
+    /// <summary>带文本的 Chat Completions 响应。</summary>
     public static string ChatText(string text, string model = "m") =>
         $$$"""
         {"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"{{{model}}}","choices":[{"index":0,"message":{"role":"assistant","content":{{{JsonSerializer.Serialize(text)}}}},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
         """;
 
-    /// <summary>Ответ Anthropic Messages с одним текстовым блоком.</summary>
+    /// <summary>带单个文本块的 Anthropic Messages 响应。</summary>
     public static string AnthropicText(string text, string model = "claude-opus-5") =>
         $$$"""
         {"id":"msg_1","type":"message","role":"assistant","model":"{{{model}}}","content":[{"type":"text","text":{{{JsonSerializer.Serialize(text)}}}}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":5}}
         """;
 
-    /// <summary>Ответ Responses API с одним текстовым сообщением.</summary>
+    /// <summary>带单条文本消息的 Responses API 响应。</summary>
     public static string ResponsesText(string text, string model = "gpt-6-astra") =>
         $$$"""
         {"id":"resp_1","object":"response","created_at":1,"status":"completed","model":"{{{model}}}","output":[{"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":{{{JsonSerializer.Serialize(text)}}},"annotations":[]}]}],"usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":15}}

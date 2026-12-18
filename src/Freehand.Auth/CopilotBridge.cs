@@ -6,10 +6,10 @@ using System.Text.Json.Nodes;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Мост к официальному Copilot runtime: операции <c>status</c>, <c>login</c>, <c>logout</c>, <c>models</c> и
-/// <c>call</c> (порт <c>runtime/copilot.py</c> и <c>copilot_bridge.py</c>). Для каждого вызова модели создаётся
-/// пустая сессия SDK, импортируется история Freehand, запрашивается один ход (<c>maxToolTurns: 1</c>), а затем
-/// сессия прерывается и удаляется.
+/// 到官方 Copilot runtime 的桥接：<c>status</c>、<c>login</c>、<c>logout</c>、<c>models</c> 和
+/// <c>call</c> 操作（移植自 <c>runtime/copilot.py</c> 和 <c>copilot_bridge.py</c>）。每次调用模型时都会创建
+/// 一个空的 SDK 会话，导入 Freehand 历史，请求单个回合（<c>maxToolTurns: 1</c>），然后
+/// 中断并删除该会话。
 /// </summary>
 public sealed class CopilotBridge : IDisposable
 {
@@ -23,12 +23,12 @@ public sealed class CopilotBridge : IDisposable
     private JsonArray? models;
     private bool disposed;
 
-    /// <summary>Мост с хранилищем по умолчанию (<c>$FREEHAND_HOME</c>) и окружением процесса.</summary>
+    /// <summary>使用默认存储（<c>$FREEHAND_HOME</c>）和进程环境的桥接。</summary>
     public CopilotBridge() : this(new AuthStore(), null, null)
     {
     }
 
-    /// <summary>Мост с заданным хранилищем и окружением (для Host, Web и тестов).</summary>
+    /// <summary>使用指定存储和环境的桥接（供 Host、Web 和测试使用）。</summary>
     public CopilotBridge(AuthStore store, Func<string, string?>? env = null) : this(store, env, null)
     {
     }
@@ -40,8 +40,8 @@ public sealed class CopilotBridge : IDisposable
     }
 
     /// <summary>
-    /// Выполняет операцию моста. <paramref name="data"/> для <c>login</c> содержит <c>allow_plaintext</c>;
-    /// <paramref name="notify"/> получает сообщения <c>{"login":{…}}</c> и события потока <c>{"event":…}</c>.
+    /// 执行桥接操作。<paramref name="data"/> 对于 <c>login</c> 包含 <c>allow_plaintext</c>；
+    /// <paramref name="notify"/> 接收 <c>{"login":{…}}</c> 消息和 <c>{"event":…}</c> 流事件。
     /// </summary>
     public async Task<JsonObject> RequestAsync(
         string operation, JsonObject? data = null, Action<JsonObject>? notify = null,
@@ -88,7 +88,7 @@ public sealed class CopilotBridge : IDisposable
         }
     }
 
-    /// <summary>Закрывает процесс runtime (повторный вызов безопасен).</summary>
+    /// <summary>关闭 runtime 进程（重复调用是安全的）。</summary>
     public void Close()
     {
         this.CancelIdle();
@@ -130,7 +130,7 @@ public sealed class CopilotBridge : IDisposable
         }
     }
 
-    /// <summary>Переводит историю в формате Chat Completions в события импорта Copilot (порт <c>copilot_bridge.history</c>).</summary>
+    /// <summary>将 Chat Completions 格式的历史转换为 Copilot 导入事件（移植自 <c>copilot_bridge.history</c>）。</summary>
     internal static JsonArray History(JsonArray items)
     {
         var events = new JsonArray();
@@ -326,7 +326,7 @@ public sealed class CopilotBridge : IDisposable
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException or CopilotException)
         {
-            // процесс уже закрыт
+            // 进程已关闭
         }
 
         this.connected = false;
@@ -456,7 +456,7 @@ public sealed class CopilotBridge : IDisposable
                 var outcome = AuthHelpers.StringField(result, "status") ?? string.Empty;
                 if (kind == "completed" && outcome == "completed")
                 {
-                    flowId = null;          // runtime уже закрыл поток; отмена теперь была бы неудачным запросом
+                    flowId = null;          // runtime 已关闭流；此时取消只会是一次失败的请求
                     return await this.StatusAsync(timeout, cancellationToken).ConfigureAwait(false);
                 }
 
@@ -530,7 +530,7 @@ public sealed class CopilotBridge : IDisposable
                 }
                 catch (CopilotRpcException ex)
                 {
-                    // runtime сообщает об истёкшем коде ошибкой запроса, а не шагом error; его текст не показываем
+                    // runtime 以请求错误而非 error 步骤报告代码已过期；不显示其文本
                     if (decision is null && ex.Message.Contains("expired", StringComparison.OrdinalIgnoreCase))
                     {
                         throw new CopilotException(
@@ -555,7 +555,7 @@ public sealed class CopilotBridge : IDisposable
                 }
                 catch (Exception ex) when (ex is CopilotException or OperationCanceledException or IOException)
                 {
-                    // отмена не должна скрывать исходную ошибку
+                    // 取消不应掩盖原始错误
                 }
             }
         }
@@ -598,8 +598,8 @@ public sealed class CopilotBridge : IDisposable
             available.Add("custom:" + name);
         }
 
-        // Отключаем окружение SDK (инструкции, хуки, память, навыки, бесконечные сессии и автономные продолжения):
-        // системный промпт и схемы средств Freehand — единственный источник.
+        // 禁用 SDK 环境（指令、钩子、记忆、技能、无限会话和自主续接）：
+        // Freehand 的系统提示词和工具模式是唯一来源。
         var payload = new JsonObject
         {
             ["sessionId"] = sessionId,
@@ -660,7 +660,7 @@ public sealed class CopilotBridge : IDisposable
             }
             catch (ObjectDisposedException)
             {
-                // ожидание уже завершилось
+                // 等待已经结束
             }
         }
 
@@ -726,7 +726,7 @@ public sealed class CopilotBridge : IDisposable
                     throw;
                 }
 
-                // экспериментальный RPC может быть недоступен — это не ошибка хода
+                // 实验性 RPC 可能不可用——这不算回合错误
             }
 
             await this.rpc.RequestAsync("session.sendMessages", new JsonObject
@@ -762,7 +762,7 @@ public sealed class CopilotBridge : IDisposable
                 }
                 catch (Exception ex) when (ex is CopilotException or CopilotRpcException or OperationCanceledException or IOException)
                 {
-                    // одноразовая сессия всё равно будет удалена
+                    // 一次性会话反正也会被删除
                 }
 
                 try
@@ -773,7 +773,7 @@ public sealed class CopilotBridge : IDisposable
                 }
                 catch (Exception ex) when (ex is CopilotException or CopilotRpcException or OperationCanceledException or IOException)
                 {
-                    // сессия могла не успеть создаться на диске
+                    // 会话可能还没来得及写入磁盘
                 }
             }
         }

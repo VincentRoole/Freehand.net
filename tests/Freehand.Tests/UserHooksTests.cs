@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Хуки пользователя из ~/.freehand/config.json: разбор, запуск, блокировка pre_bash и точки AGENT-HOOKS.</summary>
+/// <summary>来自 ~/.freehand/config.json 的用户钩子：解析、执行、阻断 pre_bash 以及 AGENT-HOOKS 各节点。</summary>
 public sealed class UserHooksTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-userhooks-").FullName;
@@ -217,8 +217,8 @@ public sealed class UserHooksTests : IDisposable
 
         var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
 
-        // Пользовательский pre_bash — отдельный механизм: блокирует команду в обоих режимах AGENT-HOOKS,
-        // модель получает причину и ход продолжается (как в оригинале), а хук вызывается один раз.
+        // 用户 pre_bash 是独立机制：在两种 AGENT-HOOKS 模式下都阻断命令，
+        // 模型收到原因并继续回合（与原版一致），而钩子只调用一次。
         Assert.Equal("готово", response.Text);
         Assert.False(File.Exists(Path.Combine(this.work, "blocked.txt")));
         var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
@@ -283,7 +283,7 @@ public sealed class UserHooksTests : IDisposable
 
         var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
 
-        // Оболочка запускается, но команды нет: ненулевой код (или ошибка запуска) — причина запрета не пустая.
+        // Shell 会被启动但没有命令：非零退出码（或启动失败）说明禁用原因不为空。
         Assert.Equal("готово", response.Text);
         Assert.False(File.Exists(marker));
         var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)

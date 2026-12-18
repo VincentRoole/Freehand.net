@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Средство оболочки на настоящем bash (Git Bash на Windows) и pwsh — без модели.</summary>
+/// <summary>基于真实 bash（Windows 上为 Git Bash）和 pwsh 的 shell 工具——不使用模型。</summary>
 public sealed class ShellTests : IDisposable
 {
     private readonly string work = Path.Combine(Path.GetTempPath(), "freehand-tests-" + Guid.NewGuid().ToString("N"));
@@ -87,7 +87,7 @@ public sealed class ShellTests : IDisposable
     [Fact]
     public async Task Bash_Timeout_KillsWholeProcessTree()
     {
-        // Два потомка: фоновый и тот, которого ждёт wait. На msys PID процесса Windows лежит в /proc/<pid>/winpid.
+        // 两个子进程：一个后台的，一个是 wait 等待的。在 msys 中，Windows 进程的 PID 位于 /proc/<pid>/winpid。
         const string command = """
             sleep 200 & if [ -r /proc/$!/winpid ]; then cat /proc/$!/winpid; else echo $!; fi
             sleep 201 & if [ -r /proc/$!/winpid ]; then cat /proc/$!/winpid; else echo $!; fi
@@ -142,8 +142,8 @@ public sealed class ShellTests : IDisposable
     [Fact]
     public async Task Bash_Cancellation_KillsImmediateLoop()
     {
-        // Регрессия: дочерний процесс, запущенный Git Bash в первые мгновения после старта, мог не попасть
-        // в job object и пережить отмену, продолжая писать в файл.
+        // 回归问题：Git Bash 在启动后的最初瞬间所启动的子进程可能未能进入
+        // job object，从而在取消后仍然存活，并继续写入文件。
         var bash = Bash();
         for (var attempt = 0; attempt < 4; attempt++)
         {

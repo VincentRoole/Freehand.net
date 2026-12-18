@@ -6,29 +6,29 @@ using Freehand.Auth;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Встроенная служба для <c>login</c> (порт <c>session.SERVICES</c>/<c>cli.KEY_SERVICES</c>).</summary>
-/// <param name="Label">Название для человека.</param>
-/// <param name="Provider">Протокол config.json.</param>
-/// <param name="ApiKeyEnv">Переменная окружения для ключа.</param>
-/// <param name="ApiBase">Адрес API (может содержать <c>{region}</c>, <c>{resource}</c>, <c>{project}</c>).</param>
-/// <param name="Model">Модель пресета.</param>
-/// <param name="Deployment">Модель называется именем развёртывания (Azure).</param>
-/// <param name="Google">Вход через Google Cloud вместо ключа.</param>
+/// <summary>用于 <c>login</c> 的内置服务（端口 <c>session.SERVICES</c>/<c>cli.KEY_SERVICES</c>）。</summary>
+/// <param name="Label">面向人类的名称。</param>
+/// <param name="Provider">config.json 中的协议。</param>
+/// <param name="ApiKeyEnv">存放密钥的环境变量。</param>
+/// <param name="ApiBase">API 地址（可包含 <c>{region}</c>、<c>{resource}</c>、<c>{project}</c>）。</param>
+/// <param name="Model">预设的模型。</param>
+/// <param name="Deployment">模型以部署名称命名（Azure）。</param>
+/// <param name="Google">通过 Google Cloud 登录而非使用密钥。</param>
 public sealed record ServicePreset(
     string Label, string Provider, string? ApiKeyEnv, string? ApiBase = null, string? Model = null,
     bool Deployment = false, bool Google = false);
 
 /// <summary>
-/// Команды учётных данных <c>login</c>, <c>logout</c>, <c>status</c> и <c>limits</c> (порт <c>cli.py: cmd_login/
-/// cmd_logout/cmd_status</c>). Ключи API сохраняются в <c>auth.json</c> и настраивают новые сессии в <c>config.json</c>
-/// через профили подключений. Вход через ChatGPT по браузеру (и Google/Copilot) ждёт проект Freehand.Auth.
+/// 凭据命令 <c>login</c>、<c>logout</c>、<c>status</c> 和 <c>limits</c>（端口 <c>cli.py: cmd_login/
+/// cmd_logout/cmd_status</c>）。API 密钥保存于 <c>auth.json</c>，并通过连接配置文件在 <c>config.json</c>
+/// 中配置新会话。通过浏览器登录 ChatGPT（以及 Google/Copilot）等待 Freehand.Auth 项目。
 /// </summary>
 public static class LoginCommands
 {
-    /// <summary>Подмена браузерного входа ChatGPT в тестах; <see langword="null"/> — настоящий поток Freehand.Auth.</summary>
+    /// <summary>在测试中替换 ChatGPT 浏览器登录；<see langword="null"/> 为真正的 Freehand.Auth 流程。</summary>
     public static Func<CommandContext, IReadOnlyList<string>, int>? ChatGptLogin { get; set; }
 
-    /// <summary>Службы с ключом API.</summary>
+    /// <summary>使用 API 密钥的服务。</summary>
     public static readonly IReadOnlyDictionary<string, ServicePreset> Services = new Dictionary<string, ServicePreset>(StringComparer.Ordinal)
     {
         ["openai"] = new("OpenAI", "openai-responses", "OPENAI_API_KEY"),
@@ -54,7 +54,7 @@ public static class LoginCommands
         ["azure-claude"] = new("Azure Foundry Claude", "anthropic", "ANTHROPIC_FOUNDRY_API_KEY", "https://{resource}.services.ai.azure.com/anthropic", "claude-opus-5-5", Deployment: true),
     };
 
-    /// <summary>Службы со входом Google Cloud (без ключа API).</summary>
+    /// <summary>通过 Google Cloud 登录的服务（无需 API 密钥）。</summary>
     public static readonly IReadOnlyDictionary<string, ServicePreset> GoogleServices = new Dictionary<string, ServicePreset>(StringComparer.Ordinal)
     {
         ["vertex"] = new("Google Vertex AI", "openai-chat", null,
@@ -70,12 +70,12 @@ public static class LoginCommands
         ("project", new Regex(@"^[a-z][a-z0-9-]{4,28}[a-z0-9]$"), "a Google Cloud project ID like my-project"),
     ];
 
-    /// <summary>Все службы для подсказки.</summary>
+    /// <summary>用于提示的所有服务。</summary>
     public static IEnumerable<string> AllServiceNames => ["chatgpt", "copilot", .. Services.Keys, .. GoogleServices.Keys];
 
-    /// <summary>Команда <c>login <служба></c>.</summary>
-    /// <param name="args">Аргументы после <c>login</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>login <服务></c>。</summary>
+    /// <param name="args"><c>login</c> 之后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static int Login(IReadOnlyList<string> args, CommandContext context)
     {
         string service = "chatgpt";
@@ -196,7 +196,7 @@ public static class LoginCommands
             var store = new AuthStore(context.Home);
             if (!allowPlaintext)
             {
-                // Спрашиваем до кода устройства, чтобы авторизация на GitHub не пропала из-за позднего «нет».
+                // 在获取设备码之前先询问，以免因为过晚的“否”导致 GitHub 授权失效。
                 context.Out.WriteLine(Copilot.StorageNotice(store));
                 if (!context.Interactive)
                 {
@@ -272,7 +272,7 @@ public static class LoginCommands
 
         if (GoogleServices.TryGetValue(service, out var google))
         {
-            // Новые сессии указывают на Vertex AI в проекте человека; вход — Google Cloud (ADC или OAuth).
+            // 新会话指向用户项目中的 Vertex AI；登录方式为 Google Cloud（ADC 或 OAuth）。
             var auth = new GoogleAuth(env: context.Env);
             var problem = auth.Problem();
             var googlePlaces = AskPlaces(context, google, region, resource, project);
@@ -535,9 +535,9 @@ public static class LoginCommands
         return context.In.ReadLine()?.Trim() ?? string.Empty;
     }
 
-    /// <summary>Команда <c>logout [служба] [--key-env NAME]</c>.</summary>
-    /// <param name="args">Аргументы после <c>logout</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>logout [服务] [--key-env NAME]</c>。</summary>
+    /// <param name="args"><c>logout</c> 之后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static int Logout(IReadOnlyList<string> args, CommandContext context)
     {
         var service = "chatgpt";
@@ -627,8 +627,8 @@ public static class LoginCommands
         return 0;
     }
 
-    /// <summary>Команда <c>status</c>: какие учётные данные есть, без показа самих ключей.</summary>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>status</c>：列出已有的凭据，但不显示密钥本身。</summary>
+    /// <param name="context">运行上下文。</param>
     public static int Status(CommandContext context)
     {
         var account = AuthFile.ActiveAccount(context.Home);
@@ -705,12 +705,12 @@ public static class LoginCommands
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException)
         {
-            // браузер не открылся — адрес уже напечатан
+            // 浏览器未打开——地址已经打印
         }
     }
 
-    /// <summary>Команда <c>limits</c>: остаток тарифного плана ChatGPT (оригинал <c>limits.py</c>) — ждёт Freehand.Auth.</summary>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>limits</c>：查询 ChatGPT 套餐剩余额度（原版 <c>limits.py</c>）——等待 Freehand.Auth。</summary>
+    /// <param name="context">运行上下文。</param>
     public static int Limits(CommandContext context)
     {
         context.Error.WriteLine("Plan usage limits are unavailable: the ChatGPT plan sign-in (Freehand.Auth) is not integrated yet.");

@@ -3,8 +3,8 @@ using System.Reflection;
 namespace Freehand.Valkey;
 
 /// <summary>
-/// Valkey на время сессии агента: подключение, первая синхронизация до создания агента, синхронизация после каждой задачи
-/// и абзац для системного промпта. Хранилище не настроено или недоступно — сессии нет, программа работает на файлах.
+/// 在代理会话期间的 Valkey：连接、创建代理前的首次同步、每个任务之后的同步
+/// 以及用于系统提示词的段落。存储未配置或不可用时则没有会话，程序基于文件运行。
 /// </summary>
 public sealed class ValkeySession : IAsyncDisposable
 {
@@ -17,29 +17,29 @@ public sealed class ValkeySession : IAsyncDisposable
         this.warn = warn;
     }
 
-    /// <summary>Подключение (для истории режима <c>--harness</c>).</summary>
+    /// <summary>连接（用于 <c>--harness</c> 模式的历史）。</summary>
     public ValkeyConnection Connection { get; }
 
-    /// <summary>Синхронизация рабочей копии с сервером.</summary>
+    /// <summary>将工作副本与服务器同步。</summary>
     public ValkeySync Sync { get; }
 
-    /// <summary>Абзац для системного промпта: что синхронизируется и как пользоваться своими ключами.</summary>
+    /// <summary>用于系统提示词的段落：同步什么以及如何使用自己的键。</summary>
     public string PromptSection { get; private set; } = string.Empty;
 
-    /// <summary>Первая синхронизация принесла скиллы с сервера — индекс <c>index.json</c> стоит пересобрать.</summary>
+    /// <summary>首次同步从服务器带来了技能 — 应当重建 <c>index.json</c> 索引。</summary>
     public bool SkillsPulled { get; private set; }
 
     /// <summary>
-    /// Подключается и синхронизирует память и скиллы до создания агента. <see langword="null"/> — хранилище выключено
-    /// или недоступно (тогда предупреждение уже отправлено в <paramref name="warn"/>).
+    /// 在创建代理之前连接并同步内存与技能。<see langword="null"/> — 存储已关闭
+    /// 或不可用（此时警告已发送到 <paramref name="warn"/>）。
     /// </summary>
-    /// <param name="options">Настройки <c>Freehand:Valkey</c>.</param>
-    /// <param name="home">Домашний каталог Freehand (глобальные скиллы и состояние синхронизации).</param>
-    /// <param name="workingDirectory">Рабочий каталог (проектные скиллы и состояние синхронизации, идентификатор проекта).</param>
-    /// <param name="globalMemoryPath">Глобальный файл памяти или <see langword="null"/>, если память выключена.</param>
-    /// <param name="projectMemoryPath">Файл памяти проекта или <see langword="null"/>.</param>
-    /// <param name="shellName">Имя средства оболочки модели (<c>bash</c>, <c>pwsh</c>): от него зависит запись команды <c>kv</c>.</param>
-    /// <param name="warn">Куда писать предупреждения (журнал, stderr), но не stdout.</param>
+    /// <param name="options"><c>Freehand:Valkey</c> 的设置。</param>
+    /// <param name="home">Freehand 的主目录（全局技能和同步状态）。</param>
+    /// <param name="workingDirectory">工作目录（项目技能和同步状态、项目标识符）。</param>
+    /// <param name="globalMemoryPath">全局内存文件，或当内存关闭时为 <see langword="null"/>。</param>
+    /// <param name="projectMemoryPath">项目内存文件，或 <see langword="null"/>。</param>
+    /// <param name="shellName">模型外壳工具的名称（<c>bash</c>、<c>pwsh</c>）：它决定 <c>kv</c> 命令的写法。</param>
+    /// <param name="warn">写入警告的目标（日志、stderr），但不写入 stdout。</param>
     public static async Task<ValkeySession?> StartAsync(
         ValkeyOptions options,
         string home,
@@ -109,8 +109,8 @@ public sealed class ValkeySession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Абзац системного промпта при доступном хранилище — описание, а не правила: что лежит в хранилище,
-    /// как файлы попадают в него и как достать свои ключи; заметки синхронизации — в конце.
+    /// 存储可用时系统提示词中的段落 —— 是描述而非规则：存储里有什么、
+    /// 文件如何进入存储以及如何取出自己的键；同步说明在末尾。
     /// </summary>
     public static string PromptText(ValkeyOptions options, bool memory, string shellName, IReadOnlyList<string> notices)
     {
@@ -147,8 +147,8 @@ public sealed class ValkeySession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Синхронизация после задачи. Отказ сервера — предупреждение один раз за интервал повтора; в интервале к серверу
-    /// не обращаемся, так что ход не ждёт таймаута.
+    /// 任务后的同步。服务器故障时每个重试间隔只发出一次警告；在该间隔内不再访问服务器，
+    /// 因此回合不会等待超时。
     /// </summary>
     public async Task AfterTurnAsync(CancellationToken cancellationToken = default)
     {
@@ -165,8 +165,8 @@ public sealed class ValkeySession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Команда запуска этой программы для оболочки модели: путь к исполняемому файлу (или <c>dotnet &lt;сборка&gt;</c>)
-    /// в записи, понятной <c>bash</c> (прямые косые черты) или PowerShell (<c>&amp;</c> перед путём в кавычках).
+    /// 供模型外壳使用的本程序启动命令：可执行文件路径（或 <c>dotnet &lt;程序集&gt;</c>），
+    /// 以 <c>bash</c> 能理解的形式（正斜杠）或 PowerShell 的形式（引号中路径前加 <c>&amp;</c>）书写。
     /// </summary>
     public static string SelfCommand(string shellName)
     {
@@ -185,9 +185,9 @@ public sealed class ValkeySession : IAsyncDisposable
     }
 
     /// <summary>
-    /// Подкоманда <c>kv</c> отдельным запуском программы: подключение по настройкам, без модели, MCP и вопросов о доверии.
-    /// Коды выхода: 0 — успех, 1 — ключа нет или значение велико, 2 — ошибка в аргументах или хранилище не включено,
-    /// 3 — сервер недоступен.
+    /// 作为独立程序运行时的 <c>kv</c> 子命令：按设置连接，不涉及模型、MCP 和信任询问。
+    /// 退出码：0 — 成功，1 — 键不存在或值过大，2 — 参数错误或存储未启用，
+    /// 3 — 服务器不可用。
     /// </summary>
     public static async Task<int> RunKvAsync(
         IReadOnlyList<string> args,
@@ -227,7 +227,7 @@ public sealed class ValkeySession : IAsyncDisposable
             return 2;
         }
 
-        // Подключение — только когда команда уже проверена: неверные аргументы не ждут сервера.
+        // 只有当命令已通过校验后才连接：无效的参数不需要等待服务器。
         ValkeyConnection? connection = null;
         try
         {

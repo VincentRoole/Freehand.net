@@ -7,42 +7,42 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Auth;
 
-/// <summary>Итог входа Google Cloud через OAuth: почта (если известна) и путь сохранённого ADC-файла.</summary>
-/// <param name="Email">Почта из ID token или пустая строка.</param>
-/// <param name="CredentialsPath">Путь <c>application_default_credentials.json</c>.</param>
+/// <summary>通过 OAuth 登录 Google Cloud 的结果：邮箱（如果已知）和已保存的 ADC 文件路径。</summary>
+/// <param name="Email">来自 ID token 的邮箱，或空字符串。</param>
+/// <param name="CredentialsPath"><c>application_default_credentials.json</c> 的路径。</param>
 public sealed record GoogleSignInResult(string Email, string CredentialsPath);
 
 /// <summary>
-/// Вход Google Cloud для Vertex AI в чистом .NET: loopback-приложение с PKCE (S256), как у установленного
-/// приложения Google, и сохранение <c>authorized_user</c> в формате ADC gcloud. Порт поведения
-/// <c>gcloud auth application-default login</c> в той части, которая нужна Freehand.
+/// 在纯 .NET 中为 Vertex AI 实现 Google Cloud 登录：采用带 PKCE（S256）的 loopback 应用，与 Google 安装版
+/// 应用一致，并将 <c>authorized_user</c> 以 gcloud 的 ADC 格式保存。移植
+/// <c>gcloud auth application-default login</c> 中 Freehand 所需的部分行为。
 /// </summary>
 public static class GoogleOAuth
 {
-    /// <summary>Публичный клиент установленного приложения Google Cloud SDK (тот же, что у gcloud).</summary>
+    /// <summary>Google Cloud SDK 安装版应用的公开客户端（与 gcloud 相同）。</summary>
     public const string DefaultClientId = "764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleusercontent.com";
 
-    /// <summary>Открытый секрет установленного приложения Google Cloud SDK (не является тайной).</summary>
+    /// <summary>Google Cloud SDK 安装版应用的公开密钥（并非机密）。</summary>
     public const string DefaultClientSecret = "d-FL95Q19q7MQmFpd7hHD0Ty";
 
-    /// <summary>Адрес страницы согласия Google.</summary>
+    /// <summary>Google 同意页面的地址。</summary>
     public const string DefaultAuthEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
 
-    /// <summary>Адрес обмена кода на токены Google.</summary>
+    /// <summary>Google 令牌兑换（code 换 token）端点地址。</summary>
     public const string DefaultTokenEndpoint = "https://oauth2.googleapis.com/token";
 
     /// <summary>
-    /// Выполняет вход Google Cloud и пишет ADC-совместимый файл <c>authorized_user</c> (права 0600 на Unix).
+    /// 执行 Google Cloud 登录并写入兼容 ADC 的 <c>authorized_user</c> 文件（Unix 上权限为 0600）。
     /// </summary>
-    /// <param name="credentialsPath">Куда сохранить ADC; <see langword="null"/> — путь gcloud по умолчанию.</param>
-    /// <param name="openBrowser">Получает адрес входа; <see langword="null"/> — только ждать callback.</param>
-    /// <param name="cancellationToken">Отмена.</param>
-    /// <param name="handler">HTTP-обработчик для тестов.</param>
-    /// <param name="env">Переменные окружения для путей; <see langword="null"/> — процесса.</param>
-    /// <param name="clientId">Клиент OAuth; <see langword="null"/> — <see cref="DefaultClientId"/> или <c>FREEHAND_GOOGLE_CLIENT_ID</c>.</param>
-    /// <param name="clientSecret">Секрет клиента OAuth; <see langword="null"/> — <see cref="DefaultClientSecret"/> или <c>FREEHAND_GOOGLE_CLIENT_SECRET</c>.</param>
-    /// <param name="authEndpoint">Адрес входа; <see langword="null"/> — Google или <c>FREEHAND_GOOGLE_AUTH_ENDPOINT</c>.</param>
-    /// <param name="tokenEndpoint">Адрес обмена токена; <see langword="null"/> — Google или <c>FREEHAND_GOOGLE_TOKEN_ENDPOINT</c>.</param>
+    /// <param name="credentialsPath">ADC 的保存位置；<see langword="null"/> — 使用 gcloud 默认路径。</param>
+    /// <param name="openBrowser">接收登录地址；<see langword="null"/> — 仅等待 callback。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <param name="handler">用于测试的 HTTP 处理程序。</param>
+    /// <param name="env">用于路径的环境变量；<see langword="null"/> — 使用当前进程的。</param>
+    /// <param name="clientId">OAuth 客户端；<see langword="null"/> — 使用 <see cref="DefaultClientId"/> 或 <c>FREEHAND_GOOGLE_CLIENT_ID</c>。</param>
+    /// <param name="clientSecret">OAuth 客户端密钥；<see langword="null"/> — 使用 <see cref="DefaultClientSecret"/> 或 <c>FREEHAND_GOOGLE_CLIENT_SECRET</c>。</param>
+    /// <param name="authEndpoint">登录端点地址；<see langword="null"/> — 使用 Google 或 <c>FREEHAND_GOOGLE_AUTH_ENDPOINT</c>。</param>
+    /// <param name="tokenEndpoint">令牌兑换端点地址；<see langword="null"/> — 使用 Google 或 <c>FREEHAND_GOOGLE_TOKEN_ENDPOINT</c>。</param>
     public static async Task<GoogleSignInResult> LoginAsync(
         string? credentialsPath, Action<string>? openBrowser, CancellationToken cancellationToken,
         HttpMessageHandler? handler = null, Func<string, string?>? env = null,
@@ -172,7 +172,7 @@ public static class GoogleOAuth
                     }
                     catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or InvalidOperationException)
                     {
-                        // почта необязательна
+                        // 邮箱可选
                     }
                 }
 
@@ -244,7 +244,7 @@ public static class GoogleOAuth
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // временный файл уже переименован или недоступен
+                    // 临时文件已被重命名或不可访问
                 }
             }
         }

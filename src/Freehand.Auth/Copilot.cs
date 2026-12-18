@@ -4,57 +4,57 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Auth;
 
-/// <summary>Сохранённые для интерфейса признаки входа Copilot (без секретов).</summary>
-/// <param name="Authenticated">Была ли подтверждена авторизация в последний раз.</param>
-/// <param name="Login">Имя пользователя GitHub в последний раз.</param>
+/// <summary>为界面保存的 Copilot 登录状态（不含密钥）。</summary>
+/// <param name="Authenticated">上次是否确认授权成功。</param>
+/// <param name="Login">上次登录的 GitHub 用户名。</param>
 public sealed record CopilotStatus(bool Authenticated, string Login);
 
-/// <summary>Модель из списка официального Copilot runtime.</summary>
-/// <param name="Slug">Идентификатор модели (например, <c>auto</c>).</param>
-/// <param name="Name">Отображаемое имя.</param>
+/// <summary>来自官方 Copilot runtime 列表中的模型。</summary>
+/// <param name="Slug">模型标识符（例如 <c>auto</c>）。</param>
+/// <param name="Name">显示名称。</param>
 public sealed record CopilotModel(string Slug, string Name);
 
-/// <summary>Код устройства GitHub, который человек вводит на странице проверки.</summary>
-/// <param name="Url">Адрес страницы проверки (<c>https://github.com/login/device</c>).</param>
-/// <param name="Code">Одноразовый код.</param>
+/// <summary>用户在验证页面输入的 GitHub 设备代码。</summary>
+/// <param name="Url">验证页面地址（<c>https://github.com/login/device</c>）。</param>
+/// <param name="Code">一次性代码。</param>
 public sealed record CopilotDeviceCode(string Url, string Code);
 
 /// <summary>
-/// Состояние GitHub Copilot: расположение каталога официального runtime, кэш <c>copilot-status.json</c> и
-/// операции моста (порт <c>runtime/copilot.py</c>). Учётные данные не копируются в <c>auth.json</c>: их держит
-/// официальный Copilot CLI в <c>&lt;FREEHAND_HOME&gt;/copilot-sdk</c> при выключенной связке ключей системы.
+/// GitHub Copilot 的状态：官方 runtime 的目录位置、<c>copilot-status.json</c> 缓存以及
+/// 桥接操作（端口 <c>runtime/copilot.py</c>）。凭据不会复制到 <c>auth.json</c>：在系统钥匙串关闭的情况下，
+/// 由官方 Copilot CLI 保存在 <c>&lt;FREEHAND_HOME&gt;/copilot-sdk</c> 中。
 /// </summary>
 public static class Copilot
 {
-    /// <summary>Что сделать, если официальный runtime не найден и не скачан.</summary>
+    /// <summary>当未找到且未下载官方 runtime 时要做的事情。</summary>
     public const string InstallMessage =
         "Install Copilot support: Freehand needs the official GitHub Copilot CLI runtime. Install it with "
         + "`npm install -g @github/copilot`, set COPILOT_CLI_PATH to its executable, or let Freehand download it on "
         + "first use; see docs/copilot.md.";
 
-    /// <summary>Сообщение, когда вход Copilot не выполнен (оригинал <c>serve</c>).</summary>
+    /// <summary>当 Copilot 登录未完成时的消息（原样返回 <c>serve</c>）。</summary>
     public const string LoginRequiredMessage = "Not signed in with GitHub Copilot. Run `freehand login copilot`.";
 
-    /// <summary>Безопасное сообщение при неожиданной ошибке runtime (подробности сервиса не пересекают мост).</summary>
+    /// <summary>runtime 发生意外错误时的安全消息（服务详细内容不会跨桥传递）。</summary>
     public const string GenericFailureMessage =
         "The Copilot SDK could not complete this operation. Check its runtime installation, sign-in, model access "
         + "and network; see docs/copilot.md.";
 
-    /// <summary>Сообщение, когда процесс моста завершился.</summary>
+    /// <summary>当桥接进程已退出时的消息。</summary>
     public const string StoppedMessage = "The Copilot adapter stopped. Check its installation. " + InstallMessage;
 
-    /// <summary>Сообщение о неразборчивом ответе моста.</summary>
+    /// <summary>当桥接响应无法解析时的消息。</summary>
     public const string InvalidResponseMessage = "The Copilot adapter sent an invalid response.";
 
-    /// <summary>Подмена моста в тестах; <see langword="null"/> — настоящий процесс Copilot CLI.</summary>
+    /// <summary>测试中替换桥接；<see langword="null"/> — 真正的 Copilot CLI 进程。</summary>
     internal static Func<AuthStore, Func<string, string?>?, CopilotBridge>? BridgeFactory { get; set; }
 
-    /// <summary>Есть ли в этой сборке рабочий мост Copilot (платформа поддерживается).</summary>
+    /// <summary>此程序集中是否包含可用的 Copilot 桥接（平台受支持）。</summary>
     public static bool Available => CopilotRuntime.IsPlatformSupported;
 
-    /// <summary>Готов ли Copilot к вызову: есть подтверждённый вход или токен в окружении.</summary>
-    /// <param name="store">Хранилище Freehand (каталог состояния).</param>
-    /// <param name="env">Переменные окружения; <see langword="null"/> — процесса.</param>
+    /// <summary>Copilot 是否已就绪可供调用：存在已确认的登录或环境中的令牌。</summary>
+    /// <param name="store">Freehand 存储（状态目录）。</param>
+    /// <param name="env">环境变量；<see langword="null"/> — 当前进程。</param>
     public static bool Ready(AuthStore store, Func<string, string?>? env = null)
     {
         if (!Available)
@@ -69,15 +69,15 @@ public static class Copilot
                || !string.IsNullOrEmpty(env("GITHUB_TOKEN"));
     }
 
-    /// <summary>Каталог состояния официального runtime: <c>&lt;FREEHAND_HOME&gt;/copilot-sdk</c>.</summary>
+    /// <summary>官方 runtime 的状态目录：<c>&lt;FREEHAND_HOME&gt;/copilot-sdk</c>。</summary>
     public static string Storage(AuthStore store) => Path.Combine(store.Root, "copilot-sdk");
 
-    /// <summary>Пояснение, где хранится вход Copilot при выключенной связке ключей системы.</summary>
+    /// <summary>说明在系统钥匙串关闭时 Copilot 登录信息的存储位置。</summary>
     public static string StorageNotice(AuthStore store) =>
         "Freehand runs the official Copilot runtime with its system keychain turned off, so your GitHub sign-in "
         + $"is kept in a file under {Storage(store)} instead of the keychain.";
 
-    /// <summary>Последние замеченные признаки входа из <c>copilot-status.json</c>; при отсутствии или ошибке — пустые.</summary>
+    /// <summary>最近从 <c>copilot-status.json</c> 观察到的登录迹象；缺失或出错时为空。</summary>
     public static CopilotStatus CachedStatus(AuthStore store)
     {
         try
@@ -92,13 +92,13 @@ public static class Copilot
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
         {
-            // Нет файла или он испорчен — считается, что вход не подтверждён.
+            // 文件不存在或已损坏 — 视为登录未确认。
         }
 
         return new CopilotStatus(false, string.Empty);
     }
 
-    /// <summary>Запоминает только отображаемые признаки входа; учётные данные остаются у официального runtime.</summary>
+    /// <summary>仅记录用于展示的登录迹象；凭据仍由官方 runtime 保存。</summary>
     public static void Remember(AuthStore store, bool authenticated, string login)
     {
         var root = store.Root;
@@ -134,13 +134,13 @@ public static class Copilot
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // Временный файл уже переименован или недоступен.
+                    // 临时文件已被重命名或不可访问。
                 }
             }
         }
     }
 
-    /// <summary>Запоминает признаки входа из результата операции моста (объект с <c>authenticated</c> и <c>login</c>).</summary>
+    /// <summary>从桥接操作结果中记录登录迹象（包含 <c>authenticated</c> 和 <c>login</c> 的对象）。</summary>
     public static CopilotStatus Remember(AuthStore store, JsonObject status)
     {
         var remembered = new CopilotStatus(
@@ -151,15 +151,15 @@ public static class Copilot
     }
 
     /// <summary>
-    /// Выполняет одну операцию моста (<c>status</c>, <c>login</c>, <c>logout</c>, <c>models</c>, <c>call</c>) во
-    /// временном процессе и закрывает его. Для <c>login</c>/<c>status</c>/<c>logout</c> запоминает результат.
+    /// 在临时进程中执行一次桥接操作（<c>status</c>、<c>login</c>、<c>logout</c>、<c>models</c>、<c>call</c>）并关闭该进程。
+    /// 对于 <c>login</c>/<c>status</c>/<c>logout</c>，会记录结果。
     /// </summary>
     public static JsonObject Invoke(
         AuthStore store, string operation, Action<JsonObject>? notify = null, JsonObject? data = null,
         TimeSpan? timeout = null, Func<string, string?>? env = null, CancellationToken cancellationToken = default) =>
         InvokeAsync(store, operation, notify, data, timeout, env, cancellationToken).GetAwaiter().GetResult();
 
-    /// <summary>Асинхронная версия <see cref="Invoke"/>.</summary>
+    /// <summary><see cref="Invoke"/> 的异步版本。</summary>
     public static async Task<JsonObject> InvokeAsync(
         AuthStore store, string operation, Action<JsonObject>? notify = null, JsonObject? data = null,
         TimeSpan? timeout = null, Func<string, string?>? env = null, CancellationToken cancellationToken = default)

@@ -2,22 +2,22 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Core;
 
-/// <summary>Настройки подключения к модели.</summary>
-/// <param name="ApiKey">Ключ API провайдера.</param>
-/// <param name="Model">Идентификатор модели.</param>
-/// <param name="BaseUrl">Свой endpoint; <see langword="null"/> — стандартный адрес провайдера.</param>
+/// <summary>模型连接设置。</summary>
+/// <param name="ApiKey">提供商的 API 密钥。</param>
+/// <param name="Model">模型标识符。</param>
+/// <param name="BaseUrl">自定义 endpoint；<see langword="null"/> 表示使用提供商的标准地址。</param>
 public sealed record ChatProviderSettings(string ApiKey, string Model, Uri? BaseUrl = null)
 {
-    /// <summary>Без ключа: запись может попасть в журнал или сообщение об ошибке.</summary>
+    /// <summary>没有密钥：记录可能落入日志或错误消息中。</summary>
     public override string ToString() => $"модель {this.Model}, endpoint {this.BaseUrl?.ToString() ?? "по умолчанию"}";
 }
 
-/// <summary>Провайдер модели: по настройкам создаёт <see cref="IChatClient"/> с вызовом средств.</summary>
+/// <summary>模型提供商：根据设置创建支持工具调用的 <see cref="IChatClient"/>。</summary>
 public interface IChatClientProvider
 {
-    /// <summary>Имя, по которому провайдера выбирают в настройках.</summary>
+    /// <summary>在设置中选择该提供商所用的名称。</summary>
     string Name { get; }
 
-    /// <summary>Создаёт клиента модели. В сеть не обращается.</summary>
+    /// <summary>创建模型客户端。不访问网络。</summary>
     IChatClient CreateChatClient(ChatProviderSettings settings);
 }

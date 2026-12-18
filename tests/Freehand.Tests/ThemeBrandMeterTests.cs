@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Палитры style.py, брайлевский логотип brand.py и полоса/удар meter.py.</summary>
+/// <summary>style.py 的配色方案、brand.py 的盲文 logo 以及 meter.py 的进度条/刻度。</summary>
 public sealed class ThemeBrandMeterTests
 {
     [Fact]

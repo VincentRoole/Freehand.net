@@ -1,6 +1,6 @@
 namespace Freehand.Voice.Audio;
 
-/// <summary>Потокобезопасный буфер 16 кГц mono PCM-пакетов для live-чтения и финального декодирования.</summary>
+/// <summary>线程安全的 16 kHz mono PCM 数据包缓冲区，用于实时读取和最终解码。</summary>
 public sealed class RecordingBuffer
 {
     private readonly Lock gate = new();

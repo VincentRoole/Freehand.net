@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Реестр скиллов: поиск SKILL.md, приоритет локальных над глобальными, frontmatter и load_skill.</summary>
+/// <summary>技能注册表：查找 SKILL.md、本地优先于全局的优先级、frontmatter 和 load_skill。</summary>
 public sealed class SkillTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-skills-").FullName;
@@ -119,7 +119,7 @@ public sealed class SkillTests : IDisposable
 
         Assert.Contains("pdf-to-markdown-pipeline", saveResult?.ToString() ?? string.Empty);
 
-        // Проверяем немедленную доступность в индексе, поиске и загрузке.
+        // 验证在索引、搜索和加载中的即时可用性。
         var searchByTag = await searchTool.InvokeAsync(
             new AIFunctionArguments(new Dictionary<string, object?> { ["tag"] = "pdf", ["category"] = "pipeline" }),
             TestContext.Current.CancellationToken);
@@ -136,7 +136,7 @@ public sealed class SkillTests : IDisposable
         Assert.Contains("Entrypoint: python scripts/convert.py <input.pdf>", loadedText);
         Assert.Contains("convert.py", loadedText);
 
-        // Проверяем файл индекса index.json и повторную загрузку новым SkillRegistry.Discover.
+        // 验证索引文件 index.json 以及通过新的 SkillRegistry.Discover 进行重复加载。
         var indexPath = Path.Combine(workdir, ".freehand", "skills", "index.json");
         Assert.True(File.Exists(indexPath));
         var indexEntries = JsonSerializer.Deserialize<List<SkillIndexEntry>>(File.ReadAllText(indexPath));

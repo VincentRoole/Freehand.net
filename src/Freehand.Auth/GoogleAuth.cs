@@ -7,23 +7,23 @@ using System.Text.Json.Nodes;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Вход Google Cloud (Application Default Credentials): файл <c>GOOGLE_APPLICATION_CREDENTIALS</c>, файл gcloud
-/// <c>application_default_credentials.json</c> или сервер метаданных GCE. Порт раздела Google Cloud из
-/// <c>runtime/auth.py</c>, но без Python-библиотеки <c>google.auth</c>: авторизованный пользователь обновляется
-/// через refresh token, сервисный аккаунт — через подписанный JWT (RS256), метаданные — HTTP-запросом.
+/// 登录 Google Cloud（应用默认凭据）：文件 <c>GOOGLE_APPLICATION_CREDENTIALS</c>、gcloud 文件
+/// <c>application_default_credentials.json</c> 或 GCE 元数据服务器。移植自 <c>runtime/auth.py</c> 的 Google Cloud 部分，
+/// 但不使用 Python 库 <c>google.auth</c>：授权用户通过 refresh token 刷新，服务账号通过签名的 JWT（RS256），
+/// 元数据通过 HTTP 请求获取。
 /// </summary>
 public sealed class GoogleAuth
 {
-    /// <summary>Сообщение, когда входа Google Cloud нет (оригинал <c>auth.GOOGLE_LOGIN</c>).</summary>
+    /// <summary>没有 Google Cloud 登录时的消息（对应原 <c>auth.GOOGLE_LOGIN</c>）。</summary>
     public const string LoginMessage = "Not signed in to Google Cloud. Run `gcloud auth application-default login`.";
 
-    /// <summary>Область доступа Vertex AI (оригинал <c>auth.GOOGLE_SCOPES</c>).</summary>
+    /// <summary>Vertex AI 的访问范围（对应原 <c>auth.GOOGLE_SCOPES</c>）。</summary>
     public const string Scope = "https://www.googleapis.com/auth/cloud-platform";
 
-    /// <summary>Адрес обмена токена по умолчанию.</summary>
+    /// <summary>默认的令牌交换地址。</summary>
     public const string DefaultTokenUri = "https://oauth2.googleapis.com/token";
 
-    /// <summary>За сколько секунд до истечения токен обновляется заранее.</summary>
+    /// <summary>令牌提前多少秒进行刷新。</summary>
     private const double RefreshMarginSeconds = 60;
 
     private readonly HttpClient http;
@@ -34,10 +34,10 @@ public sealed class GoogleAuth
     private string? token;
     private double expiresAt;
 
-    /// <summary>Создаёт источник токенов Google Cloud.</summary>
-    /// <param name="handler">HTTP-обработчик для тестов; <see langword="null"/> — обычный сетевой клиент.</param>
-    /// <param name="env">Переменные окружения; <see langword="null"/> — окружение процесса.</param>
-    /// <param name="time">Часы; <see langword="null"/> — системные.</param>
+    /// <summary>创建 Google Cloud 令牌源。</summary>
+    /// <param name="handler">用于测试的 HTTP 处理程序；<see langword="null"/> 表示普通网络客户端。</param>
+    /// <param name="env">环境变量；<see langword="null"/> 表示使用进程的环境。</param>
+    /// <param name="time">时钟；<see langword="null"/> 表示系统时钟。</param>
     public GoogleAuth(HttpMessageHandler? handler = null, Func<string, string?>? env = null, TimeProvider? time = null)
     {
         this.http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
@@ -46,8 +46,8 @@ public sealed class GoogleAuth
         this.time = time ?? TimeProvider.System;
     }
 
-    /// <summary>Каталог, где gcloud хранит ADC: <c>%APPDATA%\gcloud</c> или <c>$CLOUDSDK_CONFIG</c> / <c>~/.config/gcloud</c>.</summary>
-    /// <param name="env">Переменные окружения; <see langword="null"/> — процесса.</param>
+    /// <summary>gcloud 存储 ADC 的目录：<c>%APPDATA%\gcloud</c> 或 <c>$CLOUDSDK_CONFIG</c> / <c>~/.config/gcloud</c>。</summary>
+    /// <param name="env">环境变量；<see langword="null"/> 表示使用进程的环境。</param>
     public static string ConfigDirectory(Func<string, string?>? env = null)
     {
         env ??= Environment.GetEnvironmentVariable;
@@ -66,12 +66,12 @@ public sealed class GoogleAuth
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "gcloud");
     }
 
-    /// <summary>Путь файла ADC, который пишет <c>gcloud auth application-default login</c>.</summary>
-    /// <param name="env">Переменные окружения; <see langword="null"/> — процесса.</param>
+    /// <summary><c>gcloud auth application-default login</c> 写入的 ADC 文件路径。</summary>
+    /// <param name="env">环境变量；<see langword="null"/> — 使用进程的。</param>
     public static string AdcPath(Func<string, string?>? env = null) =>
         Path.Combine(ConfigDirectory(env), "application_default_credentials.json");
 
-    /// <summary>Где лежат ADC на этой машине; <see langword="null"/> — только сервер метаданных GCE.</summary>
+    /// <summary>ADC 在本机上的位置；<see langword="null"/> — 仅使用 GCE 元数据服务器。</summary>
     public string? CredentialsFile()
     {
         var named = this.env("GOOGLE_APPLICATION_CREDENTIALS");
@@ -84,7 +84,7 @@ public sealed class GoogleAuth
         return File.Exists(found) ? found : null;
     }
 
-    /// <summary>Почему входа Google Cloud нет, словами для человека; <see langword="null"/> — вход похож на есть.</summary>
+    /// <summary>为什么没有 Google Cloud 登录，以面向人类的措辞说明；<see langword="null"/> — 登录看起来存在。</summary>
     public string? Problem()
     {
         var named = this.env("GOOGLE_APPLICATION_CREDENTIALS");
@@ -99,7 +99,7 @@ public sealed class GoogleAuth
         return this.CredentialsFile() is null ? LoginMessage : null;
     }
 
-    /// <summary>Сбрасывает кэш токена и разобранных учётных данных (например, после повторного входа).</summary>
+    /// <summary>重置令牌缓存和已解析的凭据（例如，在重新登录之后）。</summary>
     public void ClearCache()
     {
         this.gate.Wait();
@@ -115,13 +115,13 @@ public sealed class GoogleAuth
         }
     }
 
-    /// <summary>Действующий access token Google Cloud; обновляется заранее или принудительно.</summary>
-    /// <param name="forceRefresh">Обновить, даже если срок ещё не истёк (сервис ответил 401).</param>
+    /// <summary>Google Cloud 的有效 access token；会提前或在需要时强制刷新。</summary>
+    /// <param name="forceRefresh">即使尚未过期也进行刷新（服务返回了 401）。</param>
     public string GetToken(bool forceRefresh = false) => this.GetTokenAsync(forceRefresh).GetAwaiter().GetResult();
 
-    /// <summary>Асинхронно получает access token Google Cloud.</summary>
-    /// <param name="forceRefresh">Обновить, даже если срок ещё не истёк.</param>
-    /// <param name="cancellationToken">Отмена.</param>
+    /// <summary>异步获取 Google Cloud 的 access token。</summary>
+    /// <param name="forceRefresh">即使尚未过期也进行刷新。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
     public async Task<string> GetTokenAsync(bool forceRefresh = false, CancellationToken cancellationToken = default)
     {
         await this.gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -136,7 +136,7 @@ public sealed class GoogleAuth
             this.credential ??= await this.LoadCredentialAsync(cancellationToken).ConfigureAwait(false);
             if (this.credential is MetadataCredential metadata)
             {
-                // Метаданные выдают готовый токен; обновление — тот же запрос.
+                // 元数据服务器会直接返回现成的令牌；刷新也是同样的请求。
                 var fresh = await this.FetchMetadataTokenAsync(metadata.Host, cancellationToken).ConfigureAwait(false);
                 this.token = fresh.Token;
                 this.expiresAt = this.NowSeconds() + fresh.ExpiresIn;
@@ -232,7 +232,7 @@ public sealed class GoogleAuth
             throw new NeedLoginException(LoginMessage);
         }
 
-        // Нет файла: на машине Google остаётся сервер метаданных (GCE). Его недоступность — та же «нет входа».
+        // 没有文件：机器上的 Google 仍依赖元数据服务器（GCE）。其不可用等同于「没有登录」。
         var host = this.env("GCE_METADATA_HOST");
         if (string.IsNullOrEmpty(host))
         {
@@ -352,7 +352,7 @@ public sealed class GoogleAuth
             if (!response.IsSuccessStatusCode)
             {
                 var detail = GoogleError(body);
-                this.credential = null;     // отозванный или истёкший вход: перечитаем, когда человек его обновит
+                this.credential = null;     // 登录已撤销或过期：等用户刷新后重新读取
                 this.token = null;
                 this.expiresAt = 0;
                 throw new NeedLoginException(
@@ -393,7 +393,7 @@ public sealed class GoogleAuth
         {
             try
             {
-                // Некоторые файлы содержат экранированные переводы строк в PEM.
+                // 某些文件中 PEM 包含转义的换行符。
                 rsa.ImportFromPem(account.PrivateKey.Replace("\\n", "\n", StringComparison.Ordinal));
             }
             catch (Exception inner) when (inner is ArgumentException or CryptographicException)
@@ -443,7 +443,7 @@ public sealed class GoogleAuth
         }
         catch (JsonException)
         {
-            // тело не JSON — покажем только статус
+            // 响应体不是 JSON——只显示状态码
         }
 
         return "HTTP error";

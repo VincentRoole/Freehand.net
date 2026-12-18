@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Полный вывод команды в log/outputs и путь к нему в маркере обрезки.</summary>
+/// <summary>命令的完整输出存入 log/outputs，并在截断标记中给出其路径。</summary>
 public sealed class TruncationTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-trunc-" + Guid.NewGuid().ToString("N"));

@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Понятные ошибки по HTTP-статусу, признак повтора и Retry-After для ядра.</summary>
+/// <summary>按 HTTP 状态码提供易懂的错误、重试标志以及供内核使用的 Retry-After。</summary>
 public sealed class ProviderErrorTests
 {
     private const string ErrorBody =

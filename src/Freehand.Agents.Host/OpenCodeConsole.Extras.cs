@@ -8,8 +8,8 @@ using Serilog.Events;
 
 namespace Freehand.Agents.Host;
 
-// Новые возможности TUI (пользовательские команды, @file, !command, снимки и /undo, экспорт, статистика, Git,
-// подключения, подсказки) — отдельным файлом, чтобы OpenCodeConsole.cs оставался про сам экран и ввод.
+// TUI 的新功能（自定义命令、@file、!command、快照与 /undo、导出、统计、Git，
+// 连接、提示等——放在单独的文件中，以便 OpenCodeConsole.cs 只关注屏幕和输入。
 public sealed partial class OpenCodeConsole
 {
     private FileIndex? fileIndex;
@@ -21,12 +21,12 @@ public sealed partial class OpenCodeConsole
     private readonly string harnessStateDir =
         Path.Combine(FreehandPaths.Home(), "state", "harness-" + Guid.NewGuid().ToString("N")[..8]);
 
-    /// <summary>Имена встроенных команд TUI (без косой черты — с ней), занятые для пользовательских команд.</summary>
+    /// <summary>内置 TUI 命令的名称（不含斜杠——含斜杠的形式），已被用户命令占用。</summary>
     public static IReadOnlyList<string> BuiltInCommandNames => SlashCommands;
 
     private FileIndex Files => this.fileIndex ??= new FileIndex(this.workingDirectory);
 
-    // Команды меню «/»: встроенные TUI, затем пользовательские (файлы, /init, /review, навыки).
+    // 菜单 «/» 命令：先是内置 TUI 命令，然后是用户命令（文件、/init、/review、技能）。
     private Dictionary<string, string> MenuCommands()
     {
         var menu = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -72,7 +72,7 @@ public sealed partial class OpenCodeConsole
         return menu;
     }
 
-    // Строка подсказки над вводом: подходящие команды «/» или файлы «@».
+    // 输入框上方的提示行：匹配的 «/» 命令或 «@» 文件。
     private string? BuildCompletionHint(string inputText, int cursor)
     {
         var before = inputText.Length == 0 ? string.Empty : inputText[..Math.Clamp(cursor, 0, inputText.Length)];
@@ -99,7 +99,7 @@ public sealed partial class OpenCodeConsole
         return null;
     }
 
-    // Tab: дополнить команду «/» или путь «@» до первого совпадения.
+    // Tab：将 «/» 命令或 «@» 路径补全到第一个匹配项。
     private bool TryComplete(StringBuilder buffer, ref int cursor)
     {
         var text = buffer.ToString();
@@ -144,7 +144,7 @@ public sealed partial class OpenCodeConsole
         return true;
     }
 
-    // `!command` — своя команда в оболочке; её вывод уходит модели со следующим сообщением, `!!command` — без передачи.
+    // `!command`——在 shell 中执行自己的命令；其输出会随下一条消息发送给模型，`!!command`——不发送。
     private async Task RunUserShellAsync(string text)
     {
         var share = !text.StartsWith("!!", StringComparison.Ordinal);
@@ -210,7 +210,7 @@ public sealed partial class OpenCodeConsole
         var shared = $"I ran this command myself:\n$ {command}\n{output.TrimEnd()}\n[exit {exitCode}]";
         if (this.agent is FreehandAgent fa && this.session is FreehandSession fs)
         {
-            // Как в оригинале: во время хода — в очередь ядра (следующий шаг), между ходами — контекст без хода.
+            // 与原版一致：回合中——加入核心队列（下一步），回合间——作为无回合的上下文。
             if (this.busy)
             {
                 try
@@ -264,15 +264,15 @@ public sealed partial class OpenCodeConsole
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
-                // конфиг сессии не прочитан — бюджет по умолчанию
+                // 会话配置未读取——使用默认预算
             }
         }
 
         return ImageAttachments.Budget(configured);
     }
 
-    // Картинки сообщения: [Image #n] из вставленных (Ctrl+V), затем пути картинок в тексте. При consume=true
-    // использованные [Image #n] забираются из набора; иначе набор остаётся (сообщение вернулось в ввод).
+    // 消息中的图片：来自粘贴（Ctrl+V）的 [Image #n]，然后是文本中的图片路径。当 consume=true 时
+    // 已使用的 [Image #n] 会从集合中移除；否则集合保留（消息返回输入框）。
     private (List<(string Label, byte[] Data)> Images, List<string> Labels, List<string> Problems) ComposeImages(
         string text, bool consume)
     {
@@ -328,7 +328,7 @@ public sealed partial class OpenCodeConsole
         return (images, labels, problems);
     }
 
-    // Картинка из буфера (Ctrl+V): в строку встаёт [Image #n], байты уходят с сообщением в модель.
+    // 来自剪贴板的图片（Ctrl+V）：行中插入 [Image #n]，字节随消息发送给模型。
     private string? PasteClipboardImage()
     {
         var data = ClipboardImage.TryReadPng();
@@ -379,7 +379,7 @@ public sealed partial class OpenCodeConsole
             return this.snapshots;
         }
 
-        // У сессии HarnessAgent нет каталога на диске: список снимков живёт в личном каталоге состояния.
+        // 会话的 HarnessAgent 在磁盘上没有目录：快照列表保存在个人状态目录中。
         this.snapshots ??= new Snapshots(this.harnessStateDir, this.workingDirectory);
         return this.snapshots;
     }
@@ -1184,8 +1184,8 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    // Удар полосы контекста при правке контекста моделью (meter.py): короткая анимация в нижних четырёх
-    // строках подвала, затем итоговая строка в ленте. Выезд и ожидание пропущены, чтобы не задерживать поток.
+    // 模型编辑上下文时上下文进度条的冲击效果（meter.py）：底部四行的
+    // 短暂动画，然后是最终行显示在记录带中。省略滑入和等待，以免阻塞流程。
     private async Task ShowContextEditAsync(ContextEditedEvent edited, CancellationToken token)
     {
         var window = this.lastUsage?.ContextWindow ?? this.currentSelection.ContextLimit;
@@ -1231,7 +1231,7 @@ public sealed partial class OpenCodeConsole
         this.RenderFooter(string.Empty, 0);
     }
 
-    // Необязательное фоновое предсказание следующего сообщения после удачного хода (next_question).
+    // 成功回合后可选的后台预测下一条消息（next_question）。
     private void QueueAutoSuggestion()
     {
         if (!this.runtime.NextQuestion || this.session is not FreehandSession fs || this.agent is not FreehandAgent)
@@ -1276,7 +1276,7 @@ public sealed partial class OpenCodeConsole
         });
     }
 
-    // Сообщения из фоновых задач (подсказки), выводятся, когда терминал снова читает ввод.
+    // 来自后台任务的消息（提示），在终端重新读取输入时输出。
     private bool DrainNotices()
     {
         var any = false;

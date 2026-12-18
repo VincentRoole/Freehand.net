@@ -5,20 +5,20 @@ using System.Text;
 
 namespace Freehand.Core;
 
-/// <summary>Результат одной команды оболочки.</summary>
-/// <param name="Output">Объединённый вывод stdout и stderr.</param>
-/// <param name="ExitCode">Код выхода; при превышении таймаута — код убитого процесса.</param>
-/// <param name="TimedOut">Команда превысила таймаут, и дерево её процессов было убито.</param>
-/// <param name="Duration">Сколько шла команда.</param>
+/// <summary>单条 shell 命令的执行结果。</summary>
+/// <param name="Output">stdout 与 stderr 合并后的输出。</param>
+/// <param name="ExitCode">退出码；超时时为被终止进程的退出码。</param>
+/// <param name="TimedOut">命令超出超时时间，且其进程树已被终止。</param>
+/// <param name="Duration">命令运行时长。</param>
 public sealed record ShellResult(string Output, int ExitCode, bool TimedOut, TimeSpan Duration);
 
 /// <summary>
-/// Оболочка, в которой выполняются команды модели: <c>bash</c> (на Windows — Git Bash), а если его нет — <c>pwsh</c>.
-/// Команды выполняются с правами текущего пользователя, без песочницы.
+/// 模型执行命令所用的 shell：<c>bash</c>（Windows 上为 Git Bash），若不存在则使用 <c>pwsh</c>。
+/// 命令以当前用户权限执行，无沙箱。
 /// </summary>
 public sealed partial class Shell
 {
-    /// <summary>Создаёт оболочку по имени (<c>bash</c> или <c>pwsh</c>) и пути к исполняемому файлу.</summary>
+    /// <summary>按名称（<c>bash</c> 或 <c>pwsh</c>）和可执行文件路径创建 shell。</summary>
     public Shell(string name, string executablePath)
     {
         if (name is not ("bash" or "pwsh"))
@@ -30,15 +30,15 @@ public sealed partial class Shell
         this.ExecutablePath = executablePath;
     }
 
-    /// <summary>Имя оболочки и одновременно имя средства для модели: <c>bash</c> или <c>pwsh</c>.</summary>
+    /// <summary>shell 的名称，同时也是向模型展示的工具名称：<c>bash</c> 或 <c>pwsh</c>。</summary>
     public string Name { get; }
 
-    /// <summary>Полный путь к исполняемому файлу оболочки.</summary>
+    /// <summary>shell 可执行文件的完整路径。</summary>
     public string ExecutablePath { get; }
 
     /// <summary>
-    /// Находит оболочку: сначала bash (на Windows — Git Bash, но не <c>System32\bash.exe</c>, который запускает WSL),
-    /// затем pwsh. Бросает <see cref="InvalidOperationException"/>, если нет ни той, ни другой.
+    /// 查找 shell：先找 bash（Windows 上为 Git Bash，而不是会启动 WSL 的 <c>System32\bash.exe</c>），
+    /// 然后找 pwsh。如果两者都不存在，则抛出 <see cref="InvalidOperationException"/>。
     /// </summary>
     public static Shell Detect()
     {
@@ -49,8 +49,8 @@ public sealed partial class Shell
         var bashCandidates = new List<string>();
         if (windows)
         {
-            // Git\bin\bash.exe — обёртка, которая сама дописывает в PATH утилиты Git (usr\bin, mingw64\bin);
-            // поэтому она идёт раньше, чем Git\usr\bin\bash.exe из PATH.
+            // Git\bin\bash.exe 是一个包装器，它自己会把 Git 的工具（usr\bin、mingw64\bin）追加到 PATH 中；
+            // 因此它排在 PATH 中 Git\usr\bin\bash.exe 的前面。
             foreach (var root in new[] { "ProgramW6432", "ProgramFiles", "LocalAppData" })
             {
                 var dir = Environment.GetEnvironmentVariable(root);
@@ -84,17 +84,17 @@ public sealed partial class Shell
     }
 
     /// <summary>
-    /// Выполняет команду в каталоге <paramref name="workingDirectory"/>. Через <paramref name="timeoutSeconds"/> секунд
-    /// убивает дерево процессов команды и возвращает результат с <see cref="ShellResult.TimedOut"/> = true.
-    /// Отмена через <paramref name="cancellationToken"/> тоже убивает дерево и бросает <see cref="OperationCanceledException"/>.
+    /// 在目录 <paramref name="workingDirectory"/> 中执行命令。经过 <paramref name="timeoutSeconds"/> 秒后
+    /// 终止命令的进程树，并返回 <see cref="ShellResult.TimedOut"/> = true 的结果。
+    /// 通过 <paramref name="cancellationToken"/> 取消时同样会终止进程树，并抛出 <see cref="OperationCanceledException"/>。
     /// </summary>
     public Task<ShellResult> RunAsync(
         string command, int timeoutSeconds, string workingDirectory, CancellationToken cancellationToken = default) =>
         this.RunAsync(command, timeoutSeconds, workingDirectory, null, null, cancellationToken);
 
     /// <summary>
-    /// Выполняет команду с политикой окружения (<c>shell_environment_policy</c>) и дополнительными переменными
-    /// (например, <c>FREEHAND_SESSION</c>). Окружение фильтруется до запуска процесса; значения не журналируются.
+    /// 按环境策略（<c>shell_environment_policy</c>）和附加变量执行命令
+    /// （例如 <c>FREEHAND_SESSION</c>）。环境在进程启动前进行过滤；变量值不会被记录到日志。
     /// </summary>
     public async Task<ShellResult> RunAsync(
         string command, int timeoutSeconds, string workingDirectory,
@@ -104,8 +104,8 @@ public sealed partial class Shell
         ArgumentOutOfRangeException.ThrowIfLessThan(timeoutSeconds, 1);
         Directory.CreateDirectory(workingDirectory);
 
-        // Команда уходит через файл сценария в UTF-8: так кириллица и кавычки доходят до оболочки без
-        // перекодировки и разбора командной строки Windows.
+        // 命令通过 UTF-8 编码的脚本文件传递：这样西里尔字符和引号才能无损地送达 shell，
+        // 重编码与 Windows 命令行解析。
         var bash = this.Name == "bash";
         var script = Path.Combine(Path.GetTempPath(), $"freehand-{Guid.NewGuid():N}{(bash ? ".sh" : ".ps1")}");
         var body = bash
@@ -115,7 +115,7 @@ public sealed partial class Shell
         var create = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows())
         {
-            create.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;   // текст команды — только владельцу
+            create.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;   // 命令文本 — 仅所有者可见
         }
 
         await using (var writer = new StreamWriter(script, new UTF8Encoding(false), create))
@@ -178,10 +178,10 @@ public sealed partial class Shell
 
         var output = new StringBuilder();
         var watch = Stopwatch.StartNew();
-        // На Windows дерево по родительским PID ненадёжно: Git Bash (msys) эмулирует fork/exec, и потомки команды
-        // теряют связь с оболочкой — Kill(entireProcessTree) их не находит. Поэтому оболочка помещается в job
-        // object, и таймаут или отмена убивает job целиком. Без KILL_ON_JOB_CLOSE отсоединённые задачи
-        // (nohup … &) переживают обычное завершение команды.
+        // 在 Windows 上，基于父 PID 的进程树不可靠：Git Bash (msys) 模拟 fork/exec，命令的子进程
+        // 会失去与 shell 的关联 — Kill(entireProcessTree) 找不到它们。因此将 shell 放入 job
+        // object，超时或取消会杀死整个 job。没有 KILL_ON_JOB_CLOSE，脱离的任务
+        // (nohup … &) 会在命令正常结束后继续存活。
         using var job = OperatingSystem.IsWindows() ? NativeMethods.CreateJobObjectW(IntPtr.Zero, null) : null;
         Process? process = null;
         StreamReader? stdoutReader = null;
@@ -239,7 +239,7 @@ public sealed partial class Shell
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
-                // канал закрыт после возврата команды; оставшийся вывод уже не нужен
+                // 命令返回后管道已关闭；剩余输出不再需要
             }
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
@@ -247,9 +247,9 @@ public sealed partial class Shell
         {
             if (OperatingSystem.IsWindows())
             {
-                // На Windows процесс стартует приостановленным, сразу попадает в job object и только потом
-                // возобновляется: иначе Git Bash успевает породить дочерний процесс до AssignProcessToJobObject,
-                // и отмена команды оставляет этот процесс живым.
+                // 在 Windows 上，进程以挂起状态启动，立即加入 job object，然后才
+                // 恢复运行：否则 Git Bash 会在 AssignProcessToJobObject 之前生成子进程，
+                // 导致取消命令时该进程仍然存活。
                 IntPtr stdinRead = IntPtr.Zero, stdinWrite = IntPtr.Zero;
                 IntPtr stdoutRead = IntPtr.Zero, stdoutWrite = IntPtr.Zero;
                 IntPtr stderrRead = IntPtr.Zero, stderrWrite = IntPtr.Zero;
@@ -270,7 +270,7 @@ public sealed partial class Shell
                     }
 
                     NativeMethods.CloseHandle(stdinWrite);
-                    stdinWrite = IntPtr.Zero;   // stdin команды пуст, как /dev/null в оригинале
+                    stdinWrite = IntPtr.Zero;   // 命令的 stdin 为空，相当于原始版本中的 /dev/null
 
                     var variables = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var pair in info.Environment)
@@ -299,7 +299,7 @@ public sealed partial class Shell
                     var startup = new NativeMethods.StartupInfo
                     {
                         cb = Marshal.SizeOf<NativeMethods.StartupInfo>(),
-                        dwFlags = 0x00000100,   // STARTF_USESTDHANDLES — потоки задаются полями hStd*
+                        dwFlags = 0x00000100,   // STARTF_USESTDHANDLES — 流由 hStd* 字段指定
                         hStdInput = stdinRead,
                         hStdOutput = stdoutWrite,
                         hStdError = stderrWrite,
@@ -405,14 +405,14 @@ public sealed partial class Shell
                 }
                 catch (InvalidOperationException)
                 {
-                    // процесс успел завершиться сам
+                    // 进程已自行退出
                 }
 
                 await running.WaitForExitAsync(CancellationToken.None);
             }
 
-            // Фоновая команда (nohup … &) может унаследовать канал вывода и держать его открытым после выхода оболочки:
-            // ждём остаток вывода недолго, а не до её завершения.
+            // 后台命令 (nohup … &) 可能继承输出管道并在 shell 退出后保持其打开：
+            // 对剩余输出只短暂等待，而不是等到其完成。
             await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
             cancellationToken.ThrowIfCancellationRequested();
             string text;
@@ -432,7 +432,7 @@ public sealed partial class Shell
         }
     }
 
-    /// <summary>Job object Windows — убить все процессы команды разом.</summary>
+    /// <summary>Windows Job object — 一次性杀死命令的所有进程。</summary>
     private static partial class NativeMethods
     {
         [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]

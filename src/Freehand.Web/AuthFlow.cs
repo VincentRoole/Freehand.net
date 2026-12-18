@@ -8,7 +8,7 @@ using Freehand.Auth;
 
 namespace Freehand.Web;
 
-/// <summary>Вход ChatGPT по OAuth-loopback (порт auth.py: PKCE, локальный callback, токены в auth.json 0600).</summary>
+/// <summary>通过 OAuth-loopback 进行 ChatGPT 登录（auth.py 端口：PKCE、本地回调、令牌存于 auth.json 0600）。</summary>
 public static class AuthFlow
 {
     private const string ClientId = "dynamic_agent_client";
@@ -19,15 +19,15 @@ public static class AuthFlow
     private const int DefaultPort = 1455;
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
-    /// <summary>Адрес сервера входа (FREEHAND_AUTH_BASE для тестов).</summary>
+    /// <summary>登录服务器地址（测试时使用 FREEHAND_AUTH_BASE）。</summary>
     public static string AuthBase =>
         (Environment.GetEnvironmentVariable("FREEHAND_AUTH_BASE") ?? "https://auth.openai.com").TrimEnd('/');
 
-    /// <summary>Вход Google Cloud из веб-панели: loopback-приложение с PKCE, ADC-файл в формате gcloud.</summary>
+    /// <summary>从网页面板发起 Google Cloud 登录：使用 PKCE 的 loopback 应用，ADC 文件采用 gcloud 格式。</summary>
     public static Task<GoogleSignInResult> GoogleLoginAsync(Action<string> opened, CancellationToken cancellationToken) =>
         GoogleOAuth.LoginAsync(null, opened, cancellationToken);
 
-    /// <summary>Запускает вход; адрес для браузера передаётся в opened синхронно до ожидания callback.</summary>
+    /// <summary>启动登录；浏览器地址在等待 callback 之前通过 opened 同步传递。</summary>
     public static async Task LoginAsync(string home, Action<string> opened, CancellationToken cancellationToken)
     {
         SessionStore.SecureHome(home);
@@ -147,7 +147,7 @@ public static class AuthFlow
         SessionStore.PrivateWrite(path, data);
     }
 
-    /// <summary>Действующий токен входа ChatGPT; при истечении обновляет его refresh-токеном (auth.Store.access_token).</summary>
+    /// <summary>当前有效的 ChatGPT 登录令牌；过期时用 refresh 令牌更新（auth.Store.access_token）。</summary>
     public static async Task<string> AccessTokenAsync(string home, CancellationToken cancellationToken)
     {
         var path = Path.Combine(home, "auth.json");

@@ -1,4 +1,4 @@
-/* The rail is outside the transcript: folding work and streaming output must not move its hit targets. */
+/* 轨道位于会话记录之外：折叠工作项和流式输出不得移动其命中区域。 */
 function conversationTimeline(log, beforeJump) {
   const make = (tag, cls, text = "") => {
     const node = document.createElement(tag);
@@ -16,8 +16,8 @@ function conversationTimeline(log, beforeJump) {
   rail.hidden = preview.hidden = true;
   log.after(rail, preview);
   let turns = [], active = -1, shape = "", anchor = null, frame = 0, closeTimer = 0, dirty = true;
-  // Pixel pitch of a dot and of a bar (kept in step with app.css), and the most height the rail may take: a short
-  // column reads as one control, where marks spread over the whole window read as scattered noise.
+  // 圆点和横条的像素间距（与 app.css 保持同步），以及轨道可占用的最大高度：一列较窄
+  // 时读起来是一个控件，而标记若散布在整个窗口则读起来像杂乱噪点。
   const DOT = 10, BAR = 16, REACH = 168;
   const date = (turn, options) => turn.at ? new Date(turn.at).toLocaleString(undefined, options) : "";
   const time = (turn) => date(turn, { hour: "numeric", minute: "2-digit" });
@@ -103,8 +103,8 @@ function conversationTimeline(log, beforeJump) {
     button.addEventListener("click", () => jump(start));
     return button;
   }
-  // When every turn cannot have a dot, the earliest fold into bars of equal size, counted from the first turn so
-  // that a new turn rarely moves them. The latest turns keep their own dots: they are where a reader goes most.
+  // 当每轮对话无法都显示圆点时，较早的轮次折叠为等宽的横条，从第一轮开始计数，
+  // 这样新对话很少会使它们移动。最新的轮次保留各自的圆点：读者最常关注那里。
   function layout(count, room) {
     if (count * DOT <= room) return { size: 1, bars: 0 };
     for (let size = 2; size < count; size++) {
@@ -117,7 +117,7 @@ function conversationTimeline(log, beforeJump) {
   function draw(plan) {
     hide();
     marks.replaceChildren();
-    // There are no model-generated topics in Freehand. Consecutive runs of turns keep long chats navigable instead.
+    // Freehand 中没有模型生成的主题。相邻轮次的连续分组代替其保持长对话的可导航性。
     for (let b = 0; b < plan.bars; b++) marks.append(marker(b * plan.size, (b + 1) * plan.size - 1));
     for (let i = plan.bars * plan.size; i < turns.length; i++) marks.append(marker(i, i));
   }
@@ -134,13 +134,13 @@ function conversationTimeline(log, beforeJump) {
           at: Number(node.dataset.at) || 0 }));
       }
     }
-    // One turn is all in sight already: a lone mark beside it would be a stray dot, not navigation.
+    // 单轮对话本身已全部可见：旁边单独的标记只会是一个孤立的点，而非导航。
     rail.hidden = turns.length < 2;
     if (turns.length < 2) { active = -1; shape = ""; marks.replaceChildren(); hide(); return; }
     const bounds = log.getBoundingClientRect();
     rail.style.top = `${log.offsetTop + 8}px`;
     rail.style.height = `${Math.max(0, bounds.height - 16)}px`;
-    // Binary search avoids measuring every message on each scroll or streamed chunk.
+    // 二分查找可避免在每次滚动或流式数据块到来时测量所有消息。
     let low = 0, high = turns.length;
     while (low < high) {
       const mid = (low + high) >>> 1;
@@ -150,7 +150,7 @@ function conversationTimeline(log, beforeJump) {
     active = log.scrollHeight - log.clientHeight - log.scrollTop < 2 ? turns.length - 1 : Math.max(0, low - 1);
     const plan = layout(turns.length, Math.min(REACH, bounds.height - 24));
     const nextShape = `${turns.length}:${plan.size}:${plan.bars}`;
-    // A resize may refold the marks, but not under a pointer or focus that is using them.
+    // 调整窗口大小可能会重新折叠标记，但不应在指针或焦点正在使用它们时进行。
     if (changed || (nextShape !== shape && !engaged())) {
       shape = nextShape;
       draw(plan);
@@ -186,7 +186,7 @@ function conversationTimeline(log, beforeJump) {
     node.addEventListener("mouseleave", leave);
     node.addEventListener("focusout", leave);
   }
-  // Escape dismisses a preview rather than reaching the application's stop-working shortcut.
+  // Escape 键用于关闭预览，而不是触发应用的停止运行快捷键。
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || preview.hidden) return;
     event.preventDefault();

@@ -52,7 +52,7 @@ public sealed class SessionDetailsTests
         Assert.Contains("ls -la", text);
         Assert.DoesNotContain("bash_outside_window", text);
 
-        // Проверяем атрибуцию токенов и захват команд/вызовов.
+        // 检查令牌归属以及命令/调用的捕获。
         var cmd = Assert.Single(report.Commands);
         Assert.Equal("ls -la", cmd.Command);
         Assert.Equal(0, cmd.ExitCode);
@@ -136,13 +136,13 @@ public sealed class SessionDetailsTests
         Assert.Equal("tetris", skillRow.Skill);
         Assert.Equal(900, skillRow.ContextAddedTokens);
 
-        // Проверяем восстановление полного отчёта из JSON по префиксу имени.
+        // 检查通过文件名前缀从 JSON 恢复完整报告。
         var loaded = store.Get("20261215-105929");
         Assert.NotNull(loaded);
         Assert.Equal("ls -la", Assert.Single(loaded!.Commands).Command);
         Assert.Equal("Сделай тетрис", Assert.Single(loaded.Prompts));
 
-        // Проверяем прямой SQL SELECT по полям JSON в таблице session_details.
+        // 检查对 session_details 表中 JSON 字段的直接 SQL SELECT。
         using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString()))
         {
             conn.Open();

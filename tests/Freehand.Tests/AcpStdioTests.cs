@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Stdio-транспорт ACP и исполняемый файл Freehand.Acp: кадры, ограничение вывода, завершение по EOF.</summary>
+/// <summary>ACP 的 Stdio 传输和 Freehand.Acp 可执行文件：帧、输出限制、EOF 终止。</summary>
 public sealed class AcpStdioTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-acp-stdio-tests-" + Guid.NewGuid().ToString("N"));
@@ -243,7 +243,7 @@ public sealed class AcpStdioTests : IDisposable
         return JsonNode.Parse(line!)!.AsObject();
     }
 
-    /// <summary>Поток, который принимает данные, но никогда их не отдаёт: клиент перестал читать stdout.</summary>
+    /// <summary>接收数据但从不返回数据的流：客户端停止读取 stdout。</summary>
     private sealed class StallingStream : Stream
     {
         public bool WriteAttempted { get; private set; }

@@ -5,14 +5,14 @@ using Freehand.Voice.Terms;
 
 namespace Freehand.Voice;
 
-/// <summary>Параметры инициализации голосового ввода.</summary>
+/// <summary>语音输入的初始化参数。</summary>
 public sealed record VoiceInputOptions(
     string? ModelsDirectory = null,
     string? ModelId = null,
     string? MicDeviceId = null,
     bool TermsEnabled = true);
 
-/// <summary>Высокоуровневая сессия голосового ввода для консольного интерфейса Freehand.</summary>
+/// <summary>面向 Freehand 控制台界面的高层语音输入会话。</summary>
 public sealed class VoiceInputSession : IDisposable
 {
     private readonly HttpClient httpClient;
@@ -63,34 +63,34 @@ public sealed class VoiceInputSession : IDisposable
         this.currentMic = this.ResolveMicrophone(preferredMic);
     }
 
-    /// <summary>Каталог, из которого загружаются (и куда при необходимости скачиваются) модели.</summary>
+    /// <summary>模型加载（以及在需要时下载）的目录。</summary>
     public string ModelsRoot { get; }
 
-    /// <summary>Текущая выбранная ASR-модель.</summary>
+    /// <summary>当前选定的 ASR 模型。</summary>
     public ModelDescriptor CurrentModel => this.asr.CurrentModel;
 
-    /// <summary>Текущее выбранное устройство записи (микрофон).</summary>
+    /// <summary>当前选定的录音设备（麦克风）。</summary>
     public DeviceInfo? CurrentMic => this.currentMic;
 
-    /// <summary>Состояние распознавания.</summary>
+    /// <summary>识别状态。</summary>
     public AsrState State => this.asr.State;
 
-    /// <summary>Текущий уровень громкости микрофона в dBFS.</summary>
+    /// <summary>当前麦克风音量电平（dBFS）。</summary>
     public double CurrentRmsDb => this.mic.CurrentRmsDb;
 
-    /// <summary>Есть ли файлы текущей модели на диске.</summary>
+    /// <summary>当前模型的文件是否存在于磁盘上。</summary>
     public bool IsCurrentModelAvailable => this.modelProvider.AreModelsAvailable(new ModelPaths(this.ModelsRoot, this.CurrentModel));
 
-    /// <summary>Событие обновления черновика распознавания во время диктовки.</summary>
+    /// <summary>听写过程中识别草稿更新时触发的事件。</summary>
     public event Action<string>? PreviewChanged;
 
-    /// <summary>Возвращает список активных микрофонов системы.</summary>
+    /// <summary>返回系统中活动麦克风的列表。</summary>
     public IReadOnlyList<DeviceInfo> EnumerateMicrophones() => this.mic.EnumerateDevices();
 
-    /// <summary>Проверяет, установлена ли указанная модель в <see cref="ModelsRoot"/>.</summary>
+    /// <summary>检查指定模型是否已安装在 <see cref="ModelsRoot"/> 中。</summary>
     public bool IsModelInstalled(ModelDescriptor model) => new ModelPaths(this.ModelsRoot, model).IsComplete();
 
-    /// <summary>Выбирает микрофон по точному ID, индексу (1-based) или подстроке имени.</summary>
+    /// <summary>按精确 ID、索引（从 1 开始）或名称子串选择麦克风。</summary>
     public DeviceInfo? SelectMicrophone(string query)
     {
         var devices = this.mic.EnumerateDevices();
@@ -116,7 +116,7 @@ public sealed class VoiceInputSession : IDisposable
         return match;
     }
 
-    /// <summary>Скачивает текущую модель при отсутствии файлов на диске.</summary>
+    /// <summary>当磁盘上缺少文件时，下载当前模型。</summary>
     public async Task EnsureModelAvailableAsync(IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
     {
         var paths = new ModelPaths(this.ModelsRoot, this.CurrentModel);
@@ -126,7 +126,7 @@ public sealed class VoiceInputSession : IDisposable
         }
     }
 
-    /// <summary>Переключает активную ASR-модель (при необходимости скачивает её) и загружает в ONNX Runtime.</summary>
+    /// <summary>切换活动的 ASR 模型（必要时下载），并加载到 ONNX Runtime 中。</summary>
     public async Task SwitchModelAsync(
         ModelDescriptor model,
         IProgress<DownloadProgress>? progress,
@@ -141,7 +141,7 @@ public sealed class VoiceInputSession : IDisposable
         await this.asr.SwitchModelAsync(model, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Запускает запись речи с текущего микрофона.</summary>
+    /// <summary>开始从当前麦克风录制语音。</summary>
     public void StartDictation()
     {
         var micDevice = this.currentMic ?? this.ResolveMicrophone(null)
@@ -150,14 +150,14 @@ public sealed class VoiceInputSession : IDisposable
         this.asr.StartCapture(micDevice.Id);
     }
 
-    /// <summary>Останавливает запись и возвращает финальный распознанный текст.</summary>
+    /// <summary>停止录制并返回最终的识别文本。</summary>
     public async Task<string> StopDictationAsync()
     {
         var result = await this.asr.StopAndRecognizeAsync().ConfigureAwait(false);
         return result?.Text.Trim() ?? string.Empty;
     }
 
-    /// <summary>Отменяет активную запись без распознавания.</summary>
+    /// <summary>取消活动录制，不进行识别。</summary>
     public Task CancelDictationAsync() => this.asr.CancelCaptureAsync();
 
     public void Dispose()

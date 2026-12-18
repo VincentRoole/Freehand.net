@@ -7,12 +7,12 @@ using Freehand.Core;
 
 namespace Freehand.Web;
 
-/// <summary>Фоновый веб-сервер для оболочки: web.json, проверка сборки, переиспользование и запуск (порт daemon.py).</summary>
+/// <summary>Shell 的后台 Web 服务器：web.json、构建检查、复用与启动（端口沿用 daemon.py）。</summary>
 public static class WebDaemon
 {
     private const double StartTimeoutSeconds = 45.0;
 
-    /// <summary>Хеш сборки: меняется при пересборке Freehand (FREEHAND_WEB_BUILD для тестов).</summary>
+    /// <summary>构建哈希：重新构建 Freehand 时会变化（FREEHAND_WEB_BUILD 用于测试）。</summary>
     public static string BuildId()
     {
         var forced = Environment.GetEnvironmentVariable("FREEHAND_WEB_BUILD");
@@ -49,10 +49,10 @@ public static class WebDaemon
         return Convert.ToHexString(hash.Hash ?? []).ToLowerInvariant()[..16];
     }
 
-    /// <summary>Путь файла состояния фонового сервера (<c>~/.freehand/web.json</c>).</summary>
+    /// <summary>后台服务器状态文件的路径（<c>~/.freehand/web.json</c>）。</summary>
     public static string StatePath(string home) => Path.Combine(home, "web.json");
 
-    /// <summary>Читает состояние фонового сервера; null — файла нет или он неполон.</summary>
+    /// <summary>读取后台服务器状态；null 表示文件不存在或不完整。</summary>
     public static JsonObject? ReadState(string? home = null)
     {
         home = Path.GetFullPath(home ?? FreehandPaths.Home());
@@ -62,7 +62,7 @@ public static class WebDaemon
             : null;
     }
 
-    /// <summary>Ответ работающего сервера на /api/ping; null — никто не отвечает.</summary>
+    /// <summary>运行中的服务器对 /api/ping 的响应；null 表示无服务器响应。</summary>
     public static async Task<JsonObject?> PingAsync(JsonObject? state, double timeoutSeconds = 3.0)
     {
         if (state is null)
@@ -95,8 +95,8 @@ public static class WebDaemon
     }
 
     /// <summary>
-    /// Адрес фонового сервера этой сборки: переиспользует живой, заменяет простаивающий чужой сборки и запускает
-    /// новый (daemon.ensure). Возвращает url, version, reused, stale.
+    /// 获取本次构建的后台服务器地址：复用运行中的服务器，替换空闲的其他构建的服务器，或启动
+    /// 新服务器（daemon.ensure）。返回 url、version、reused、stale。
     /// </summary>
     public static async Task<JsonObject> EnsureAsync(
         string cwd, string? home = null, string version = "0.1.0", CancellationToken cancellationToken = default)
@@ -224,7 +224,7 @@ public static class WebDaemon
         throw new InvalidOperationException($"the background server did not start; see {logPath}{detail}");
     }
 
-    /// <summary>Период простоя фонового сервера в секундах (FREEHAND_WEB_IDLE_S; по умолчанию 600).</summary>
+    /// <summary>后台服务器的空闲期限（秒）（FREEHAND_WEB_IDLE_S；默认 600）。</summary>
     public static double IdleSeconds()
     {
         var raw = Environment.GetEnvironmentVariable("FREEHAND_WEB_IDLE_S");
@@ -233,7 +233,7 @@ public static class WebDaemon
             : 600;
     }
 
-    /// <summary>Записывает web.json (0600) с адресом, токеном, pid и сборкой.</summary>
+    /// <summary>写入 web.json（0600），包含地址、令牌、pid 和构建信息。</summary>
     public static void WriteState(string home, WebServer server, string build, string version)
     {
         SessionStore.SecureHome(home);
@@ -242,7 +242,7 @@ public static class WebDaemon
             ("build", build), ("version", version), ("started", WebJson.Now())));
     }
 
-    /// <summary>Удаляет web.json, если он всё ещё указывает на этот процесс.</summary>
+    /// <summary>如果 web.json 仍指向本进程，则删除它。</summary>
     public static void DeleteState(string home)
     {
         var path = StatePath(home);

@@ -4,19 +4,19 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Провайдер модели через вход с ChatGPT: OAuth access token в <c>Authorization: Bearer</c> к Responses API OpenAI
-/// (порт маршрута ChatGPT из <c>runtime/providers.py</c> и <c>runtime/auth.py</c>).
+/// 通过 ChatGPT 登录的模型提供程序：在 <c>Authorization: Bearer</c> 中使用 OAuth access token 访问 OpenAI 的 Responses API
+/// （从 <c>runtime/providers.py</c> 和 <c>runtime/auth.py</c> 移植的 ChatGPT 路由）。
 /// </summary>
 public sealed class ChatGptChatClientProvider : IChatClientProvider
 {
     private readonly AuthStore? store;
 
-    /// <summary>Провайдер с хранилищем по умолчанию (<c>$FREEHAND_HOME/auth.json</c>).</summary>
+    /// <summary>使用默认存储的提供程序（<c>$FREEHAND_HOME/auth.json</c>）。</summary>
     public ChatGptChatClientProvider()
     {
     }
 
-    /// <summary>Провайдер с заданным хранилищем (для Host, CLI, Web и тестов).</summary>
+    /// <summary>使用指定存储的提供程序（供 Host、CLI、Web 和测试使用）。</summary>
     public ChatGptChatClientProvider(AuthStore store) => this.store = store;
 
     /// <inheritdoc/>
@@ -26,7 +26,7 @@ public sealed class ChatGptChatClientProvider : IChatClientProvider
     public IChatClient CreateChatClient(ChatProviderSettings settings) =>
         this.CreateChatClient(settings, this.store ?? new AuthStore(), CreateInnerHandler(settings.BaseUrl));
 
-    /// <summary>Создаёт клиента поверх готового обработчика HTTP (для тестов с подставным обработчиком).</summary>
+    /// <summary>基于已有的 HTTP 处理程序创建客户端（用于使用模拟处理程序的测试）。</summary>
     internal IChatClient CreateChatClient(ChatProviderSettings settings, HttpMessageHandler handler) =>
         this.CreateChatClient(settings, this.store ?? new AuthStore(), handler);
 

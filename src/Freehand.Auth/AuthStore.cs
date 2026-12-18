@@ -5,42 +5,42 @@ using System.Text.Json.Nodes;
 namespace Freehand.Auth;
 
 /// <summary>
-/// Хранилище учётных данных <c>auth.json</c> (порт <c>runtime/auth.py</c>): активная запись ChatGPT, ключи API и
-/// постоянный идентификатор установки <c>host_id</c>. Файл пишется атомарно с правами 0600 на Unix.
+/// 凭据存储 <c>auth.json</c>（<c>runtime/auth.py</c> 的移植）：当前使用的 ChatGPT 账号、API 密钥以及
+/// 永久的安装标识符 <c>host_id</c>。文件在 Unix 上以 0600 权限原子写入。
 /// </summary>
 public sealed class AuthStore
 {
-    /// <summary>Адрес API OpenAI по умолчанию (ресурс токена и модели).</summary>
+    /// <summary>默认的 OpenAI API 地址（令牌资源与模型）。</summary>
     public const string Resource = "https://api.openai.com/v1";
 
-    /// <summary>Область доступа к тарифу ChatGPT.</summary>
+    /// <summary>ChatGPT 套餐的访问范围。</summary>
     public const string PlanScope = "chatgpt.tokens.use.direct";
 
-    /// <summary>Запрашиваемые области доступа при входе.</summary>
+    /// <summary>登录时请求的访问范围。</summary>
     public const string Scope = "openid profile email offline_access resource.invoke " + PlanScope;
 
-    /// <summary>Клиентский идентификатор первой регистрации приложения.</summary>
+    /// <summary>首次注册应用时的客户端标识符。</summary>
     public const string DynamicClientId = "dynamic_agent_client";
 
-    /// <summary>Имя приложения при первой регистрации.</summary>
+    /// <summary>首次注册时的应用名称。</summary>
     public const string AgentName = "Freehand";
 
-    /// <summary>Путь обратного вызова локального сервера.</summary>
+    /// <summary>本地服务器的回调路径。</summary>
     public const string CallbackPath = "/auth/callback";
 
-    /// <summary>Порт локального сервера обратного вызова по умолчанию.</summary>
+    /// <summary>默认的回调本地服务器端口。</summary>
     public const int DefaultPort = 1455;
 
-    /// <summary>Страница управления расходом тарифа.</summary>
+    /// <summary>套餐用量管理页面。</summary>
     public const string UsageUrl = "https://chatgpt.com/settings/usage";
 
-    /// <summary>Адрес входа OpenAI по умолчанию.</summary>
+    /// <summary>默认的 OpenAI 登录地址。</summary>
     public const string DefaultAuthBase = "https://auth.openai.com";
 
-    /// <summary>За сколько секунд до истечения токен обновляется заранее.</summary>
+    /// <summary>令牌在到期前多少秒提前刷新。</summary>
     public const double RefreshMarginSeconds = 300;
 
-    /// <summary>Коды ошибок обновления, после которых набор токенов непригоден.</summary>
+    /// <summary>出现这些刷新错误代码后，令牌集即不可用。</summary>
     public static readonly IReadOnlySet<string> TerminalRefreshErrors = new HashSet<string>(StringComparer.Ordinal)
     {
         "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
@@ -57,11 +57,11 @@ public sealed class AuthStore
     private readonly HttpClient http;
     private readonly TimeProvider time;
 
-    /// <summary>Создаёт хранилище в домашнем каталоге Freehand или в указанном каталоге.</summary>
-    /// <param name="root">Каталог для <c>auth.json</c>; <see langword="null"/> — <c>$FREEHAND_HOME</c> или <c>~/.freehand</c>.</param>
-    /// <param name="handler">Обработчик HTTP для тестов; <see langword="null"/> — обычный сетевой клиент.</param>
-    /// <param name="authBase">Адрес сервера входа; <see langword="null"/> — <c>$FREEHAND_AUTH_BASE</c> или <c>https://auth.openai.com</c>.</param>
-    /// <param name="time">Источник времени; <see langword="null"/> — системные часы.</param>
+    /// <summary>在 Freehand 主目录或指定目录中创建存储。</summary>
+    /// <param name="root"><c>auth.json</c> 所在目录；<see langword="null"/> 表示 <c>$FREEHAND_HOME</c> 或 <c>~/.freehand</c>。</param>
+    /// <param name="handler">测试用的 HTTP 处理程序；<see langword="null"/> 表示常规网络客户端。</param>
+    /// <param name="authBase">登录服务器地址；<see langword="null"/> 表示 <c>$FREEHAND_AUTH_BASE</c> 或 <c>https://auth.openai.com</c>。</param>
+    /// <param name="time">时间源；<see langword="null"/> 表示系统时钟。</param>
     public AuthStore(string? root = null, HttpMessageHandler? handler = null, string? authBase = null, TimeProvider? time = null)
     {
         this.Root = System.IO.Path.GetFullPath(root ?? HomeDirectory());
@@ -73,16 +73,16 @@ public sealed class AuthStore
         this.http.Timeout = Timeout.InfiniteTimeSpan;
     }
 
-    /// <summary>Корень хранилища (домашний каталог Freehand).</summary>
+    /// <summary>存储根目录（Freehand 主目录）。</summary>
     public string Root { get; }
 
-    /// <summary>Путь к <c>auth.json</c>.</summary>
+    /// <summary><c>auth.json</c> 的路径。</summary>
     public string Path { get; }
 
-    /// <summary>Базовый адрес сервера входа OpenAI.</summary>
+    /// <summary>OpenAI 登录服务器的基础地址。</summary>
     public string AuthBase { get; }
 
-    /// <summary>Домашний каталог Freehand: <c>$FREEHAND_HOME</c> или <c>~/.freehand</c>; на Unix создаётся с правами 0700.</summary>
+    /// <summary>Freehand 的主目录：<c>$FREEHAND_HOME</c> 或 <c>~/.freehand</c>；在 Unix 上以 0700 权限创建。</summary>
     public static string HomeDirectory()
     {
         var configured = Environment.GetEnvironmentVariable("FREEHAND_HOME");
@@ -109,16 +109,16 @@ public sealed class AuthStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Каталог недоступен для записи — сообщим при первом сохранении.
+            // 目录不可写——将在首次保存时提示。
         }
 
         return path;
     }
 
-    /// <summary>Текущее время в секундах эпохи Unix.</summary>
+    /// <summary>当前时间（Unix 纪元秒数）。</summary>
     internal double NowSeconds() => this.time.GetUtcNow().ToUnixTimeMilliseconds() / 1000.0;
 
-    /// <summary>Читает <c>auth.json</c>; отсутствующий файл даёт пустой объект с <c>active</c> и <c>accounts</c>.</summary>
+    /// <summary>读取 <c>auth.json</c>；文件缺失时返回包含 <c>active</c> 和 <c>accounts</c> 的空对象。</summary>
     public JsonObject Load()
     {
         JsonObject data;
@@ -144,10 +144,10 @@ public sealed class AuthStore
         return data;
     }
 
-    /// <summary>Атомарно сохраняет <c>auth.json</c> с правами 0600 на Unix.</summary>
+    /// <summary>以 0600 权限在 Unix 上原子性地保存 <c>auth.json</c>。</summary>
     public void Save(JsonObject data) => this.WritePrivate(this.Path, data.ToJsonString(SaveJsonOptions) + "\n");
 
-    /// <summary>Постоянный идентификатор установки <c>urn:uuid:…</c> из файла <c>host_id</c>.</summary>
+    /// <summary>来自 <c>host_id</c> 文件的持久安装标识符 <c>urn:uuid:…</c>。</summary>
     public string HostId()
     {
         var path = System.IO.Path.Combine(this.Root, "host_id");
@@ -161,7 +161,7 @@ public sealed class AuthStore
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // Идентификатор создаётся ниже.
+            // 标识符在下方创建。
         }
 
         var created = $"urn:uuid:{Guid.NewGuid()}";
@@ -169,7 +169,7 @@ public sealed class AuthStore
         return created;
     }
 
-    /// <summary>Активная учётная запись ChatGPT или <see langword="null"/>.</summary>
+    /// <summary>当前活跃的 ChatGPT 账户或 <see langword="null"/>。</summary>
     public AuthAccount? Active()
     {
         var data = this.Load();
@@ -182,14 +182,14 @@ public sealed class AuthStore
         return ToAccount(active, account);
     }
 
-    /// <summary>Есть ли вход с тарифом ChatGPT: refresh token и выданное право тарифа.</summary>
+    /// <summary>是否存在已登录的 ChatGPT 套餐：refresh token 和已授予的套餐权限。</summary>
     public bool HasLogin()
     {
         var account = this.Active();
         return account is { HasRefreshToken: true, PlanUsage: true };
     }
 
-    /// <summary>Сохранённые ключи API по имени переменной окружения.</summary>
+    /// <summary>按环境变量名保存的 API 密钥。</summary>
     public IReadOnlyDictionary<string, string> ApiKeys()
     {
         try
@@ -215,8 +215,8 @@ public sealed class AuthStore
         }
     }
 
-    /// <summary>Сохраняет ключ API под именем <paramref name="name"/> или удаляет его при <see langword="null"/>.</summary>
-    /// <returns>Изменилось ли что-нибудь.</returns>
+    /// <summary>以 <paramref name="name"/> 名称保存 API 密钥，或在为 <see langword="null"/> 时删除它。</summary>
+    /// <returns>是否有任何更改。</returns>
     public bool SetApiKey(string name, string? value)
     {
         using var guard = this.EnterLock();
@@ -241,11 +241,11 @@ public sealed class AuthStore
         return true;
     }
 
-    /// <summary>Действующий access token активной учётной записи; обновляется заранее или принудительно.</summary>
+    /// <summary>活跃账户的有效 access token；会提前或强制刷新。</summary>
     public string AccessToken(bool forceRefresh = false, TimeSpan? timeout = null) =>
         this.AccessTokenAsync(forceRefresh, timeout).GetAwaiter().GetResult();
 
-    /// <summary>Асинхронно получает действующий access token, при необходимости обновив его.</summary>
+    /// <summary>异步获取有效的 access token，必要时进行刷新。</summary>
     public async Task<string> AccessTokenAsync(
         bool forceRefresh = false, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
@@ -317,7 +317,7 @@ public sealed class AuthStore
         return AuthHelpers.StringField(account, "access_token") ?? string.Empty;
     }
 
-    /// <summary>Отправляет форму и возвращает JSON-объект ответа; статус ошибки — <see cref="AuthHttpException"/>.</summary>
+    /// <summary>发送表单并返回 JSON 响应对象；错误状态为 <see cref="AuthHttpException"/>。</summary>
     internal async Task<JsonObject> PostFormAsync(
         string url, IEnumerable<KeyValuePair<string, string>> fields,
         TimeSpan? timeout = null, CancellationToken cancellationToken = default)
@@ -357,7 +357,7 @@ public sealed class AuthStore
         }
     }
 
-    /// <summary>GET JSON-документа; статус ошибки — <see cref="AuthHttpException"/>.</summary>
+    /// <summary>GET JSON 文档；错误状态为 <see cref="AuthHttpException"/>。</summary>
     internal async Task<JsonNode?> GetJsonAsync(
         string url, string? token = null, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
@@ -393,7 +393,7 @@ public sealed class AuthStore
         }
     }
 
-    /// <summary>Очищает токены записи, сохраняя регистрацию (client_id) и остальные поля.</summary>
+    /// <summary>清除该账户的令牌，同时保留注册信息（client_id）和其他字段。</summary>
     internal static void ClearTokens(JsonObject account)
     {
         account.Remove("access_token");
@@ -402,11 +402,11 @@ public sealed class AuthStore
         account.Remove("expires_at");
     }
 
-    /// <summary>Заменяет токены записи по ответу token endpoint, используя часы хранилища.</summary>
+    /// <summary>根据 token endpoint 的响应替换该账户的令牌，使用存储的时钟。</summary>
     internal void ApplyTokenResponse(JsonObject account, JsonObject token) =>
         ApplyTokenResponse(account, token, this.time);
 
-    /// <summary>Заменяет access token, срок, области и refresh token по ответу token endpoint.</summary>
+    /// <summary>根据 token endpoint 的响应替换 access token、有效期、作用域和 refresh token。</summary>
     internal static void ApplyTokenResponse(JsonObject account, JsonObject token, TimeProvider time)
     {
         foreach (var field in new[] { "access_token", "refresh_token", "expires_in" })
@@ -454,7 +454,7 @@ public sealed class AuthStore
         }
     }
 
-    /// <summary>Преобразует JSON-запись в типизированную учётную запись.</summary>
+    /// <summary>将 JSON 记录转换为强类型账户。</summary>
     internal static AuthAccount ToAccount(string subject, JsonObject account)
     {
         var scopes = new List<string>();
@@ -569,7 +569,7 @@ public sealed class AuthStore
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // Временный файл уже переименован или недоступен.
+                    // 临时文件已被重命名或不可访问。
                 }
             }
         }

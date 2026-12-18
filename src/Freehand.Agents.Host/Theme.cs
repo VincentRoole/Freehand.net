@@ -3,9 +3,9 @@ using System.Globalization;
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Палитра терминала (порт <c>freehand/style.py</c>): две темы, тёмная и светлая, с ролями цветов и спектром
-/// логотипа <c>s1..s8</c>. Роли следуют логотипу: акцент (фиолетовый) — полоса контекста и рабочий индикатор,
-/// оболочка — розовая, зелёный/красный/янтарный значат только «ок / ошибка / предупреждение».
+/// 终端调色板（移植自 <c>freehand/style.py</c>）：深色和浅色两套主题，包含颜色角色与
+/// 标志色谱 <c>s1..s8</c>。角色遵循标志设计：强调色（紫色）用于上下文条与工作指示器，
+/// 外壳为粉色，绿/红/琥珀仅表示「正常 / 错误 / 警告」。
 /// </summary>
 public sealed record ThemePalette
 {
@@ -17,7 +17,7 @@ public sealed record ThemePalette
         this.colors = colors;
     }
 
-    /// <summary>Тёмная палитра (по умолчанию).</summary>
+    /// <summary>深色调色板（默认）。</summary>
     public static ThemePalette Dark { get; } = new("dark", new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["accent"] = "#A48BFF", ["text"] = "#F5F5F2", ["dim"] = "#9C9CA1", ["rule"] = "#55555C", ["ok"] = "#5CC98B",
@@ -27,7 +27,7 @@ public sealed record ThemePalette
         ["s5"] = "#D43DD0", ["s6"] = "#7A4DFF", ["s7"] = "#3A78FF", ["s8"] = "#22C3F3",
     });
 
-    /// <summary>Светлая палитра: на бумаге цвета чуть глубже, чтобы тонкий штрих не пропадал.</summary>
+    /// <summary>浅色调色板：在纸面上颜色略深，以免细线条消失。</summary>
     public static ThemePalette Light { get; } = new("light", new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["accent"] = "#6B3FF2", ["text"] = "#0B0B0C", ["dim"] = "#66666B", ["rule"] = "#B4B4AE", ["ok"] = "#1A7F37",
@@ -37,29 +37,29 @@ public sealed record ThemePalette
         ["s5"] = "#C232BE", ["s6"] = "#6B3FF2", ["s7"] = "#2F6BF0", ["s8"] = "#0FA3D6",
     });
 
-    /// <summary>Имя темы: <c>dark</c> или <c>light</c>.</summary>
+    /// <summary>主题名称：<c>dark</c> 或 <c>light</c>。</summary>
     public string Name { get; }
 
-    /// <summary>Тёмная ли тема (по светлоте текста).</summary>
+    /// <summary>是否为深色主题（按文本亮度判断）。</summary>
     public bool IsDark => Meter.IsDark(this);
 
-    /// <summary>Цвет роли в виде <c>#rrggbb</c>.</summary>
-    /// <param name="role">Имя роли из палитры.</param>
+    /// <summary>以 <c>#rrggbb</c> 形式表示的角色颜色。</summary>
+    /// <param name="role">调色板中的角色名称。</param>
     public string Hex(string role) => this.colors.TryGetValue(role, out var value) ? value : this.colors["text"];
 
-    /// <summary>Спектр логотипа от левого кончика ленты до правого (<c>s1..s8</c>).</summary>
+    /// <summary>标志色谱，从丝带左端到右端（<c>s1..s8</c>）。</summary>
     public IReadOnlyList<string> Spectrum => [.. Enumerable.Range(1, 8).Select(i => this.colors[$"s{i}"])];
 
-    /// <summary>Палитра по имени; неизвестное имя — тёмная.</summary>
-    /// <param name="name">Имя темы или настройка (<c>dark</c>, <c>light</c>, <c>auto</c>, <see langword="null"/>).</param>
+    /// <summary>按名称获取调色板；未知名称返回深色。</summary>
+    /// <param name="name">主题名称或设置（<c>dark</c>、<c>light</c>、<c>auto</c>、<see langword="null"/>）。</param>
     public static ThemePalette For(string? name) => name == "light" ? Light : Dark;
 
     /// <summary>
-    /// Тема по настройке <c>theme</c>: названная — она, <c>auto</c> или пусто — по фону терминала.
-    /// Опрос терминала (OSC 11) в консольном порте недоступен — остаётся <c>COLORFGBG</c>, как запасной путь оригинала.
+    /// 根据设置 <c>theme</c> 确定主题：具名即为该主题，<c>auto</c> 或留空则按终端背景判断。
+    /// 控制台端口下无法轮询终端（OSC 11）——只能退回到 <c>COLORFGBG</c>，与原实现的备用路径一致。
     /// </summary>
-    /// <param name="setting">Значение ключа <c>theme</c> из config.json.</param>
-    /// <param name="environment">Переменные окружения; <see langword="null"/> — процесса.</param>
+    /// <param name="setting">config.json 中 <c>theme</c> 键的值。</param>
+    /// <param name="environment">环境变量；<see langword="null"/> 表示当前进程的。</param>
     public static string Detect(string? setting, Func<string, string?>? environment = null)
     {
         if (setting is "dark" or "light")
@@ -75,15 +75,15 @@ public sealed record ThemePalette
             : "dark";
     }
 
-    /// <summary>Палитра по настройке <c>theme</c> (с определением фона для <c>auto</c>).</summary>
-    /// <param name="setting">Значение ключа <c>theme</c>.</param>
-    /// <param name="environment">Переменные окружения; <see langword="null"/> — процесса.</param>
+    /// <summary>按设置 <c>theme</c> 获取调色板（对 <c>auto</c> 会检测背景）。</summary>
+    /// <param name="setting"><c>theme</c> 键的值。</param>
+    /// <param name="environment">环境变量；<see langword="null"/> 表示当前进程的。</param>
     public static ThemePalette Resolve(string? setting, Func<string, string?>? environment = null) =>
         For(Detect(setting, environment));
 
-    /// <summary>ANSI-код цвета текста роли (24-битный truecolor).</summary>
-    /// <param name="role">Роль палитры.</param>
-    /// <param name="bold">Добавить жирный шрифт.</param>
+    /// <summary>角色文本颜色的 ANSI 颜色代码（24 位 truecolor）。</summary>
+    /// <param name="role">调色板角色。</param>
+    /// <param name="bold">添加粗体字体。</param>
     public string Ansi(string role, bool bold = false)
     {
         var hex = this.Hex(role);
@@ -91,17 +91,17 @@ public sealed record ThemePalette
         return bold ? code + "\x1b[1m" : code;
     }
 
-    /// <summary>ANSI-код цвета фона роли.</summary>
-    /// <param name="role">Роль палитры.</param>
+    /// <summary>角色背景颜色的 ANSI 颜色代码。</summary>
+    /// <param name="role">调色板角色。</param>
     public string Background(string role)
     {
         var hex = this.Hex(role);
         return $"\x1b[48;2;{Rgb(hex, 1)};{Rgb(hex, 3)};{Rgb(hex, 5)}m";
     }
 
-    /// <summary>ANSI-код цвета по <c>#rrggbb</c>.</summary>
-    /// <param name="hex">Цвет.</param>
-    /// <param name="background">Цвет фона, а не текста.</param>
+    /// <summary>按 <c>#rrggbb</c> 生成 ANSI 颜色代码。</summary>
+    /// <param name="hex">颜色。</param>
+    /// <param name="background">背景色而非文本色。</param>
     public static string HexAnsi(string hex, bool background = false) =>
         $"\x1b[{(background ? 48 : 38)};2;{Rgb(hex, 1)};{Rgb(hex, 3)};{Rgb(hex, 5)}m";
 

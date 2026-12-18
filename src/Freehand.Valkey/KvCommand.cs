@@ -5,17 +5,17 @@ using System.Text.RegularExpressions;
 namespace Freehand.Valkey;
 
 /// <summary>
-/// Подкоманда <c>kv</c>: собственное пространство ключей модели в Valkey. Это отдельный запуск программы из оболочки:
-/// ключи лежат под <see cref="ValkeyKeys.Kv"/> и не пересекаются с памятью и скиллами.
+/// <c>kv</c> 子命令：模型在 Valkey 中的自有键空间。这是从 shell 独立启动的程序：
+/// 键位于 <see cref="ValkeyKeys.Kv"/> 之下，与记忆和技能不重叠。
 /// </summary>
 public static class KvCommand
 {
-    /// <summary>Наибольшая длина имени ключа.</summary>
+    /// <summary>键名的最大长度。</summary>
     public const int MaxKeyLength = 200;
 
     private static readonly Regex KeyName = new(@"^[A-Za-z0-9][A-Za-z0-9._:/-]*\z", RegexOptions.CultureInvariant);
 
-    /// <summary>Справка подкоманды; <c>{0}</c> — команда запуска программы.</summary>
+    /// <summary>子命令的帮助；<c>{0}</c> 为程序启动命令。</summary>
     public const string HelpTemplate = """
         Хранилище ключей Valkey: заметки, промежуточные данные, всё, что стоит сохранить между сессиями и машинами.
         Запуск: {0} kv <команда> ...
@@ -33,17 +33,17 @@ public static class KvCommand
         Значение: текст до {1} байт UTF-8.
         """;
 
-    /// <summary>Ошибка в имени ключа или <see langword="null"/>, если имя подходит.</summary>
+    /// <summary>键名中的错误；如果名称合适则为 <see langword="null"/>。</summary>
     public static string? ValidateKey(string key) =>
         key.Length is 0 or > MaxKeyLength || !KeyName.IsMatch(key)
             ? $"Неподходящий ключ «{key}»: до {MaxKeyLength} символов, латинские буквы, цифры и . _ : / -, первый — буква или цифра."
             : null;
 
     /// <summary>
-    /// Выполняет подкоманду; <paramref name="args"/> — аргументы после <c>kv</c>. Аргументы, ключ и размер значения
-    /// проверяются до подключения: <paramref name="connect"/> вызывается только для верной команды
-    /// (<see langword="null"/> — сервер недоступен, сообщение уже выведено). Коды выхода: 0 — успех, 1 — ключа нет
-    /// или значение велико, 2 — ошибка в аргументах, 3 — сервер недоступен.
+    /// 执行子命令；<paramref name="args"/> 为 <c>kv</c> 之后的参数。参数、键和值的大小
+    /// 在连接之前校验：<paramref name="connect"/> 仅在命令正确时才被调用
+    /// （<see langword="null"/> 表示服务器不可用，消息已输出）。退出码：0 — 成功，1 — 键不存在
+    /// 或值过大，2 — 参数错误，3 — 服务器不可用。
     /// </summary>
     public static async Task<int> RunAsync(
         IReadOnlyList<string> args,

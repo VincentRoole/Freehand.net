@@ -8,8 +8,8 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Anthropic;
 
 /// <summary>
-/// Anthropic Messages поверх адаптера официального SDK: адаптивное мышление и усилие, кэш промпта точками на концах
-/// последних запросов, блоки thinking с подписью между ходами и понятные ошибки.
+/// 基于官方 SDK 适配器的 Anthropic Messages：自适应思考与力度、以端点为单位的提示缓存、
+/// 回合间带签名的 thinking 块，以及清晰的错误信息。
 /// </summary>
 internal sealed class AnthropicProviderChatClient : IChatClient
 {
@@ -149,7 +149,7 @@ internal sealed class AnthropicProviderChatClient : IChatClient
         var points = AnthropicCache.Points(wireMessages, this.requestEnds);
         var preparedMessages = AnthropicCache.Apply(wireMessages, points);
 
-        // Адаптер SDK применяет стандартный режим thinking сам; нам нужно точно поведение оригинала.
+        // SDK 适配器会自行应用标准 thinking 模式；我们需要与原实现完全一致的行为。
         callOptions.Reasoning = null;
         if (callOptions.AllowMultipleToolCalls is null)
         {
@@ -199,10 +199,10 @@ internal sealed class AnthropicProviderChatClient : IChatClient
     }
 
     /// <summary>
-    /// Промежуточные системные сообщения и заметки harness (порт <c>takes_system</c> и <c>add_note</c>):
-    /// модель, принимающая системные сообщения в диалоге, получает их системными после сообщения пользователя или
-    /// результата инструмента; недопустимая позиция (перед сообщением пользователя) и старые модели получают текст
-    /// пользователя. Исходный список сообщений не меняется.
+    /// 中间系统消息和 harness 备注（移植 <c>takes_system</c> 与 <c>add_note</c>）：
+    /// 支持在对话中接收系统消息的模型会在用户消息或工具结果之后以系统消息形式收到它们；
+    /// 不允许的位置（在用户消息之前）以及旧模型则收到用户文本。
+    /// 原始消息列表不会被修改。
     /// </summary>
     private static List<ChatMessage> ApplySystemAndNotes(List<ChatMessage> messages, bool takesSystem)
     {

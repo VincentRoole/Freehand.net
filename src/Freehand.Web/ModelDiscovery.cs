@@ -6,15 +6,15 @@ using Freehand.Auth;
 
 namespace Freehand.Web;
 
-/// <summary>Сетевое обнаружение моделей подключения и безопасные ошибки (аналог ui._fetch_models и connections.discovery_error).</summary>
+/// <summary>连接模型的网络发现与安全的错误处理（类似 ui._fetch_models 和 connections.discovery_error）。</summary>
 public static class ModelDiscovery
 {
     private static readonly HttpClient Http = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
-    /// <summary>Пять секунд, как в оригинале: ожидание в интерфейсе ограничено.</summary>
+    /// <summary>与原版相同的五秒：界面中的等待是有限的。</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>Модели, доступные конфигу: запрос к службе; ошибка — 502 с кодом discovery_* без чужих текстов.</summary>
+    /// <summary>配置可用的模型：向服务发起请求；出错时返回 502 及 discovery_* 代码，不包含外部文本。</summary>
     public static async Task<List<string>> FetchAsync(JsonObject cfg, string home, CancellationToken cancellationToken = default)
     {
         var provider = Connections.NormalizeProvider(WebJson.GetString(cfg, "provider"));

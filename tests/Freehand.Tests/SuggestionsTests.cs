@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Предсказание следующего сообщения (порт suggestions.py): очистка, контекст, одна попытка на ход.</summary>
+/// <summary>预测下一条消息（suggestions.py 的移植）：清理、上下文、每回合一次尝试。</summary>
 public sealed class SuggestionsTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-suggestions-").FullName;

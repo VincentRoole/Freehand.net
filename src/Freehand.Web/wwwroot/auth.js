@@ -1,7 +1,7 @@
-// The one-time address token, kept for this origin only. Cookies are host-scoped, not port-scoped, so another
-// service on this machine would receive one; the token must never become ambient. The page strips it from the
-// address and sends it in an Authorization header. URLs a browser loads itself (images, PDFs, EventSource, the UI
-// bootstrap) get a short-lived path-scoped ticket, never the session token.
+// 一次性地址令牌，仅为当前源保留。Cookie 的作用域是主机级别，而非端口级别，因此
+// 本机上的其他服务会收到该令牌；令牌绝不能成为环境默认凭据。页面会将其从地址中移除，
+// 并通过 Authorization 头部发送。浏览器自行加载的 URL（图片、PDF、EventSource、UI
+// 引导程序）获得的是短时效的路径级票据，绝不会是会话令牌。
 (() => {
   "use strict";
   const KEY = "freehandAuthToken";
@@ -11,16 +11,16 @@
     try { return localStorage.getItem(KEY) || sessionStorage.getItem(KEY) || ""; } catch { return ""; }
   };
   if (given) {
-    try { localStorage.setItem(KEY, given); } catch { /* storage refused: keep it in memory */ }
-    try { sessionStorage.setItem(KEY, given); } catch { /* storage refused: keep it in memory */ }
+    try { localStorage.setItem(KEY, given); } catch { /* 存储被拒绝：保留在内存中 */ }
+    try { sessionStorage.setItem(KEY, given); } catch { /* 存储被拒绝：保留在内存中 */ }
     params.delete("token");
     const query = params.toString();
     history.replaceState(null, "", location.pathname + (query ? `?${query}` : "") + location.hash);
   }
   const token = given || stored();
   window.freehandAuthHeaders = () => ({ Authorization: `Bearer ${token}` });
-  // state.js needs the saved UI state before app.js reads it. One blocking local ticket request keeps that order
-  // and avoids putting the session token in the script URL.
+  // state.js 需要在 app.js 读取之前获取已保存的 UI 状态。一次阻塞的本地 ticket 请求保持了这一顺序
+  // 并且避免把会话令牌放到脚本 URL 中。
   if (token) {
     try {
       const request = new XMLHttpRequest();
@@ -31,6 +31,6 @@
       if (ticket) {
         document.write(`<script src="/api/workbench/bootstrap.js?ticket=${encodeURIComponent(ticket)}"><\/script>`);
       }
-    } catch { /* the page still works without recovered UI state */ }
+    } catch { /* 即使没有恢复的 UI 状态，页面也能正常工作 */ }
   }
 })();

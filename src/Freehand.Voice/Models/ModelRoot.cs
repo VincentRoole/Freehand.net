@@ -2,18 +2,18 @@ using System.Text.Json;
 
 namespace Freehand.Voice.Models;
 
-/// <summary>Определяет корневой каталог моделей (общий с MyASR: <c>%LOCALAPPDATA%\MyASR\models</c>).</summary>
+/// <summary>确定模型根目录（与 MyASR 共享：<c>%LOCALAPPDATA%\MyASR\models</c>）。</summary>
 public static class ModelRoot
 {
     public const string EnvVarName = "MYASR_MODELS_DIR";
 
-    /// <summary>Возвращает каталог данных MyASR в профиле пользователя.</summary>
+    /// <summary>返回用户配置文件中 MyASR 的数据目录。</summary>
     public static string DefaultMyAsrDataDirectory() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyASR");
 
     /// <summary>
-    /// Выбирает корневой каталог моделей по приоритету:
-    /// явный путь из настроек → переменная <c>MYASR_MODELS_DIR</c> → <c>%LOCALAPPDATA%\MyASR\models</c>.
+    /// 按优先级选择模型根目录：
+    /// 设置中的显式路径 → 环境变量 <c>MYASR_MODELS_DIR</c> → <c>%LOCALAPPDATA%\MyASR\models</c>。
     /// </summary>
     public static string Resolve(string? explicitDirectory = null, Func<string, string?>? environment = null)
     {
@@ -32,7 +32,7 @@ public static class ModelRoot
     }
 }
 
-/// <summary>Пути к файлам одной модели внутри корневого каталога моделей.</summary>
+/// <summary>模型根目录内单个模型各文件的路径。</summary>
 public sealed class ModelPaths
 {
     public ModelPaths(string modelsRoot, ModelDescriptor model)
@@ -43,17 +43,17 @@ public sealed class ModelPaths
 
     public ModelDescriptor Model { get; }
 
-    /// <summary>Полный путь к папке конкретной модели.</summary>
+    /// <summary>特定模型文件夹的完整路径。</summary>
     public string Root { get; }
 
-    /// <summary>Полный путь к файлу модели по его локальному имени.</summary>
+    /// <summary>根据本地文件名返回模型文件的完整路径。</summary>
     public string File(string localName) => Path.Combine(this.Root, localName);
 
-    /// <summary>Проверяет, что все файлы модели уже присутствуют на диске.</summary>
+    /// <summary>检查模型的全部文件是否已存在于磁盘上。</summary>
     public bool IsComplete() => this.Model.Files.All(f => System.IO.File.Exists(this.File(f.LocalName)));
 }
 
-/// <summary>Настройки, прочитанные из <c>%LOCALAPPDATA%\MyASR\settings.json</c> (если установлен MyASR).</summary>
+/// <summary>从 <c>%LOCALAPPDATA%\MyASR\settings.json</c> 读取的设置（如果安装了 MyASR）。</summary>
 public sealed record MyAsrUserConfig(
     string? ModelId,
     string? MicDeviceId,
@@ -62,7 +62,7 @@ public sealed record MyAsrUserConfig(
 {
     public static readonly MyAsrUserConfig Empty = new(null, null, null, null);
 
-    /// <summary>Читает настройки MyASR с диска; при отсутствии или повреждении файла возвращает пустую конфигурацию.</summary>
+    /// <summary>从磁盘读取 MyASR 设置；文件缺失或损坏时返回空配置。</summary>
     public static MyAsrUserConfig Load(string? settingsPath = null)
     {
         var path = settingsPath ?? Path.Combine(ModelRoot.DefaultMyAsrDataDirectory(), "settings.json");
@@ -99,7 +99,7 @@ public sealed record MyAsrUserConfig(
         }
     }
 
-    /// <summary>Выбирает модель: явная настройка → модель из MyASR (если скачана) → первая скачанная → модель по умолчанию.</summary>
+    /// <summary>选择模型：显式设置 → MyASR 的模型（如果已下载）→ 第一个已下载的 → 默认模型。</summary>
     public static ModelDescriptor SelectModel(string modelsRoot, string? explicitModelId, MyAsrUserConfig? myAsrConfig)
     {
         if (ModelCatalog.TryFind(explicitModelId) is { } explicitModel)

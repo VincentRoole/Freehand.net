@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Сжатие контекста: границы пар, порог, переполнение, архив и статус context_full.</summary>
+/// <summary>上下文压缩：消息对的边界、阈值、溢出、归档和 context_full 状态。</summary>
 public sealed class CompactionTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-compact-" + Guid.NewGuid().ToString("N"));

@@ -5,14 +5,14 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Core;
 
-/// <summary>Данные рабочей копии (git worktree) в <c>session.json</c>.</summary>
-/// <param name="Branch">Ветка рабочей копии.</param>
-/// <param name="Base">Базовая ветка или коммит.</param>
+/// <summary><c>session.json</c> 中工作副本（git worktree）的数据。</summary>
+/// <param name="Branch">工作副本的分支。</param>
+/// <param name="Base">基准分支或提交。</param>
 public sealed record WorktreeMetadata(string? Branch, string? Base);
 
 /// <summary>
-/// Метаданные сессии <c>session.json</c>: идентификатор, каталоги, создание, интерактивность, название, флаги и worktree.
-/// Общий формат для Host, Web и CLI; неизвестные ключи сохраняются.
+/// 会话 <c>session.json</c> 的元数据：标识符、目录、创建时间、交互性、名称、标志和 worktree。
+/// Host、Web 和 CLI 通用的格式；未知键会被保留。
 /// </summary>
 public sealed class SessionMetadata
 {
@@ -24,7 +24,7 @@ public sealed class SessionMetadata
 
     private readonly JsonObject root;
 
-    /// <summary>Пустые метаданные.</summary>
+    /// <summary>空元数据。</summary>
     public SessionMetadata()
     {
         this.root = new JsonObject();
@@ -35,56 +35,56 @@ public sealed class SessionMetadata
         this.root = root;
     }
 
-    /// <summary>Идентификатор сессии.</summary>
+    /// <summary>会话标识符。</summary>
     public string? Id
     {
         get => this.GetString("id");
         set => this.Set("id", value);
     }
 
-    /// <summary>Рабочий каталог сессии.</summary>
+    /// <summary>会话的工作目录。</summary>
     public string? Cwd
     {
         get => this.GetString("cwd");
         set => this.Set("cwd", value);
     }
 
-    /// <summary>Папка проекта (выбранная пользователем), если сессия проектная.</summary>
+    /// <summary>项目文件夹（由用户选择），如果会话属于某个项目。</summary>
     public string? Project
     {
         get => this.GetString("project");
         set => this.Set("project", value);
     }
 
-    /// <summary>Момент создания в формате ISO 8601 со смещением.</summary>
+    /// <summary>以带偏移量的 ISO 8601 格式表示的创建时间。</summary>
     public string? Created
     {
         get => this.GetString("created");
         set => this.Set("created", value);
     }
 
-    /// <summary>Интерактивная ли сессия.</summary>
+    /// <summary>会话是否为交互式。</summary>
     public bool Interactive
     {
         get => this.GetBool("interactive");
         set => this.Set("interactive", value);
     }
 
-    /// <summary>Название сессии, если задано.</summary>
+    /// <summary>会话名称（如果已设置）。</summary>
     public string? Title
     {
         get => this.GetString("title");
         set => this.Set("title", value);
     }
 
-    /// <summary>Закреплена ли сессия.</summary>
+    /// <summary>会话是否已固定。</summary>
     public bool Pinned
     {
         get => this.GetBool("pinned");
         set => this.Set("pinned", value);
     }
 
-    /// <summary>В архиве ли сессия (архив снимает закрепление, как в оригинале).</summary>
+    /// <summary>会话是否已归档（归档会解除固定，与原版一致）。</summary>
     public bool Archived
     {
         get => this.GetBool("archived");
@@ -98,7 +98,7 @@ public sealed class SessionMetadata
         }
     }
 
-    /// <summary>Рабочая копия проекта, если сессия открыта в worktree.</summary>
+    /// <summary>项目的工作副本（当会话在 worktree 中打开时）。</summary>
     public WorktreeMetadata? Worktree
     {
         get
@@ -126,7 +126,7 @@ public sealed class SessionMetadata
         }
     }
 
-    /// <summary>Читает <c>&lt;каталог сессии&gt;/session.json</c>; нет файла — пустые метаданные.</summary>
+    /// <summary>读取 <c>&lt;会话目录&gt;/session.json</c>；文件不存在时返回空元数据。</summary>
     public static SessionMetadata Load(string sessionDirectory)
     {
         var path = Path.Combine(sessionDirectory, "session.json");
@@ -161,10 +161,10 @@ public sealed class SessionMetadata
         }
     }
 
-    /// <summary>Копия JSON метаданных (с сохранением неизвестных ключей).</summary>
+    /// <summary>JSON 元数据的副本（保留未知键）。</summary>
     public JsonObject ToJson() => (JsonObject)this.root.DeepClone();
 
-    /// <summary>Записывает <c>&lt;каталог сессии&gt;/session.json</c> атомарно (через временный файл).</summary>
+    /// <summary>以原子方式写入 <c>&lt;会话目录&gt;/session.json</c>（通过临时文件）。</summary>
     public void Save(string sessionDirectory)
     {
         Directory.CreateDirectory(sessionDirectory);

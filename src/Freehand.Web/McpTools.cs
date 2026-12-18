@@ -5,12 +5,12 @@ using ModelContextProtocol.Protocol;
 
 namespace Freehand.Web;
 
-/// <summary>Список инструментов MCP-сервера через настоящий клиент ModelContextProtocol (аналог mcp.open_client).</summary>
+/// <summary>通过真正的 ModelContextProtocol 客户端列出 MCP 服务器的工具（类似 mcp.open_client）。</summary>
 public static class McpTools
 {
     private static readonly Regex EnvRef = new(@"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", RegexOptions.Compiled);
 
-    /// <summary>Подключается к серверу на 30 секунд и возвращает имена и описания его инструментов.</summary>
+    /// <summary>连接到服务器 30 秒，并返回其工具的名称和描述。</summary>
     public static async Task<JsonObject> ListAsync(WebHub hub, string name, JsonObject spec, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

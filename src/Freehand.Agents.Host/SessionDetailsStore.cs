@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Строка истории: итоги одной сессии, извлечённые из JSON-таблицы.</summary>
+/// <summary>历史记录行：从 JSON 表中提取的单个会话汇总。</summary>
 public sealed record HistoryRow(
     string Name,
     string Started,
@@ -20,9 +20,9 @@ public sealed record HistoryRow(
     long McpCalls);
 
 /// <summary>
-/// Локальная история детализаций сессий в SQLite (по умолчанию <c>~/.freehand/details.db</c>).
-/// Все данные каждой сессии сохраняются единым JSON-документом в отдельной таблице <c>session_details</c>,
-/// что позволяет делать SQL-выборки по любым полям JSON (<c>-&gt;&gt;</c>, <c>json_extract</c>, <c>json_each</c>).
+/// 会话详细信息的本地 SQLite 历史（默认为 <c>~/.freehand/details.db</c>）。
+/// 每个会话的所有数据以单个 JSON 文档的形式保存在独立的表 <c>session_details</c> 中，
+/// 从而可以对 JSON 的任意字段进行 SQL 查询（<c>-&gt;&gt;</c>、<c>json_extract</c>、<c>json_each</c>）。
 /// </summary>
 public sealed class SessionDetailsStore
 {
@@ -51,7 +51,7 @@ public sealed class SessionDetailsStore
 
     private readonly string connectionString;
 
-    /// <summary>Открывает (и при необходимости создаёт) базу по пути <paramref name="databasePath"/>.</summary>
+    /// <summary>按路径 <paramref name="databasePath"/> 打开（并在必要时创建）数据库。</summary>
     public SessionDetailsStore(string databasePath)
     {
         this.DatabasePath = databasePath;
@@ -63,10 +63,10 @@ public sealed class SessionDetailsStore
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Путь к файлу базы данных.</summary>
+    /// <summary>数据库文件路径。</summary>
     public string DatabasePath { get; }
 
-    /// <summary>Сохраняет полную детализацию сессии как JSON; прежняя запись этой сессии обновляется.</summary>
+    /// <summary>将完整的会话详细信息保存为 JSON；该会话的原有记录会被更新。</summary>
     public void Save(SessionReport report, DateTime capturedAt)
     {
         var json = JsonSerializer.Serialize(report, JsonOptions);
@@ -87,7 +87,7 @@ public sealed class SessionDetailsStore
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Читает сохранённую сессию из JSON по точному имени или префиксу.</summary>
+    /// <summary>按精确名称或前缀从 JSON 中读取已保存的会话。</summary>
     public SessionReport? Get(string sessionNameOrPrefix)
     {
         using var connection = this.Open();
@@ -105,7 +105,7 @@ public sealed class SessionDetailsStore
         return json is null ? null : JsonSerializer.Deserialize<SessionReport>(json, JsonOptions);
     }
 
-    /// <summary>Сессии, начавшиеся в периоде [<paramref name="from"/>; <paramref name="to"/>); границы необязательны.</summary>
+    /// <summary>在时间段 [<paramref name="from"/>; <paramref name="to"/>) 内开始的会话；边界可选。</summary>
     public List<HistoryRow> History(DateTime? from, DateTime? to) => this.Query(
         """
         SELECT
@@ -139,7 +139,7 @@ public sealed class SessionDetailsStore
             r.GetInt64(9),
             r.GetInt64(10)));
 
-    /// <summary>Суммарные вызовы и токены инструментов и MCP за период (через <c>json_each</c>).</summary>
+    /// <summary>时间段内工具和 MCP 的调用总数与令牌数（通过 <c>json_each</c>）。</summary>
     public List<ToolRow> ToolTotals(DateTime? from, DateTime? to) => this.Query(
         """
         SELECT
@@ -160,7 +160,7 @@ public sealed class SessionDetailsStore
         to,
         r => new ToolRow(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetInt64(6)));
 
-    /// <summary>Суммарное использование и токены скиллов за период (через <c>json_each</c>).</summary>
+    /// <summary>时间段内技能的使用总数与令牌数（通过 <c>json_each</c>）。</summary>
     public List<SkillRow> SkillTotals(DateTime? from, DateTime? to) => this.Query(
         """
         SELECT

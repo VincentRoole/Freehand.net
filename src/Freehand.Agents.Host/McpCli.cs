@@ -7,29 +7,29 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Ошибка MCP-сервера в словах для человека (порт <c>mcp.McpError</c>).</summary>
+/// <summary>以人类可读的措辞描述 MCP 服务器错误（移植自 <c>mcp.McpError</c>）。</summary>
 public sealed class McpCliException(string message) : Exception(message);
 
-/// <summary>Описание инструмента MCP для вывода <c>mcp tools</c>.</summary>
-/// <param name="Name">Имя инструмента.</param>
-/// <param name="Description">Описание.</param>
-/// <param name="InputSchema">Схема входных параметров (JSON).</param>
+/// <summary>用于 <c>mcp tools</c> 输出的 MCP 工具描述。</summary>
+/// <param name="Name">工具名称。</param>
+/// <param name="Description">描述。</param>
+/// <param name="InputSchema">输入参数的模式（JSON）。</param>
 public sealed record McpToolInfo(string Name, string? Description, JsonNode? InputSchema);
 
-/// <summary>Итог вызова инструмента MCP: текст, который печатает <c>mcp call</c>, и признак ошибки.</summary>
-/// <param name="Text">Текст результата.</param>
-/// <param name="IsError">Инструмент сообщил об ошибке.</param>
+/// <summary>MCP 工具调用的结果：<c>mcp call</c> 打印的文本以及错误标志。</summary>
+/// <param name="Text">结果文本。</param>
+/// <param name="IsError">工具报告了错误。</param>
 public sealed record McpCallResult(string Text, bool IsError);
 
 /// <summary>
-/// Команды <c>mcp list|add|remove|tools|call</c> (порт <c>cli.py: cmd_mcp</c> и <c>freehand/mcp.py</c>): серверы в
-/// <c>mcp_servers</c> файла <c>~/.freehand/config.json</c>, инструменты и вызов через <c>ModelContextProtocol</c>
-/// (stdio или Streamable HTTP). Сервер с <c>"persistent": true</c> держится живым в фоновом демоне за приватным
-/// Unix-сокетом (<see cref="McpDaemon"/>), когда платформа его поддерживает; иначе запускается на каждый вызов.
+/// <c>mcp list|add|remove|tools|call</c> 命令（移植自 <c>cli.py: cmd_mcp</c> 和 <c>freehand/mcp.py</c>）：服务器保存在
+/// <c>~/.freehand/config.json</c> 文件的 <c>mcp_servers</c> 中，工具与调用通过 <c>ModelContextProtocol</c>
+///（stdio 或 Streamable HTTP）。当平台支持时，带有 <c>"persistent": true</c> 的服务器会在后台守护进程中保持活跃，
+/// 通过私有 Unix 套接字连接（<see cref="McpDaemon"/>）；否则每次调用时都会启动。
 /// </summary>
 public static class McpCli
 {
-    /// <summary>Предел ожидания ответа сервера по умолчанию, секунд.</summary>
+    /// <summary>等待服务器响应的默认超时上限，单位为秒。</summary>
     public const double DefaultTimeout = 120.0;
 
     private static readonly Regex ServerNamePattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]*$", RegexOptions.Compiled);
@@ -40,12 +40,12 @@ public static class McpCli
         WriteIndented = true,
     };
 
-    /// <summary>Выполняет <c>mcp ...</c>.</summary>
-    /// <param name="args">Аргументы после <c>mcp</c>.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>执行 <c>mcp ...</c>。</summary>
+    /// <param name="args"><c>mcp</c> 之后的参数。</param>
+    /// <param name="context">运行上下文。</param>
     public static async Task<int> RunAsync(IReadOnlyList<string> args, CommandContext context)
     {
-        // `mcp add NAME -- COMMAND ...`: всё после `--` — команда сервера, даже если до него были параметры.
+        // `mcp add NAME -- COMMAND ...`：`--` 之后的所有内容都是服务器命令，即使之前有参数。
         var cut = args.ToList().IndexOf("--");
         var before = cut >= 0 && args.Count > 0 && args[0] == "add" ? args.Take(cut).ToList() : args.ToList();
         var commandArgs = cut >= 0 && args.Count > 0 && args[0] == "add" ? args.Skip(cut + 1).ToList() : [];
@@ -437,8 +437,8 @@ public static class McpCli
         return 0;
     }
 
-    /// <summary>Серверы <c>mcp_servers</c>, у которых есть command или url (как <c>mcp.servers</c>).</summary>
-    /// <param name="settings">Настройки config.json.</param>
+    /// <summary>具有 command 或 url 的 <c>mcp_servers</c> 服务器（类似 <c>mcp.servers</c>）。</summary>
+    /// <param name="settings">config.json 的设置。</param>
     public static Dictionary<string, JsonObject> KnownServers(JsonObject settings)
     {
         var result = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
@@ -459,8 +459,8 @@ public static class McpCli
         return result;
     }
 
-    /// <summary>Строка для списка: адрес URL или команда с аргументами (как <c>mcp.describe</c>).</summary>
-    /// <param name="spec">Спецификация сервера.</param>
+    /// <summary>用于列表显示的字符串：URL 地址或带参数的命令（类似 <c>mcp.describe</c>）。</summary>
+    /// <param name="spec">服务器规格。</param>
     public static string Describe(JsonObject spec)
     {
         var url = WebValue.String(spec, "url");
@@ -476,16 +476,16 @@ public static class McpCli
         return string.Join(" ", new[] { command }.Concat(args));
     }
 
-    /// <summary>Булево поле спецификации с учётом строкового «true».</summary>
-    /// <param name="obj">Объект.</param>
-    /// <param name="key">Поле.</param>
+    /// <summary>规格中的布尔字段，考虑字符串形式的「true」。</summary>
+    /// <param name="obj">对象。</param>
+    /// <param name="key">字段。</param>
     public static bool IsTrue(JsonObject? obj, string key) =>
         obj?[key] is JsonValue value && (value.TryGetValue<bool>(out var flag) ? flag
             : value.TryGetValue<string>(out var text) && text.Equals("true", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Подставляет <c>${NAME}</c> из окружения контекста (незаданное имя — пусто).</summary>
-    /// <param name="value">Строка из env или headers.</param>
-    /// <param name="environment">Переменные окружения.</param>
+    /// <summary>从上下文环境中替换 <c>${NAME}</c>（未定义的名称替换为空）。</summary>
+    /// <param name="value">来自 env 或 headers 的字符串。</param>
+    /// <param name="environment">环境变量。</param>
     public static string Expand(string value, Func<string, string?> environment) =>
         Regex.Replace(value, @"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", m => environment(m.Groups[1].Value) ?? string.Empty);
 }

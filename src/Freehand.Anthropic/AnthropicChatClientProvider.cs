@@ -5,7 +5,7 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Anthropic;
 
-/// <summary>Anthropic (Messages API) через официальный SDK.</summary>
+/// <summary>通过官方 SDK 使用 Anthropic（Messages API）。</summary>
 public sealed class AnthropicChatClientProvider : IChatClientProvider
 {
     /// <inheritdoc/>
@@ -15,10 +15,10 @@ public sealed class AnthropicChatClientProvider : IChatClientProvider
     public IChatClient CreateChatClient(ChatProviderSettings settings) =>
         this.CreateChatClient(settings, ProviderTransport.CreateInnerHandler(settings.BaseUrl));
 
-    /// <summary>Создаёт клиента поверх готового обработчика HTTP (для тестов с подставным обработчиком).</summary>
+    /// <summary>基于现成的 HTTP 处理器创建客户端（用于带伪造处理器的测试）。</summary>
     internal IChatClient CreateChatClient(ChatProviderSettings settings, HttpMessageHandler handler)
     {
-        // Ключ и адрес заданы явно: SDK не подставит ключ из окружения и не отправит наш ключ на ANTHROPIC_BASE_URL.
+        // 显式指定密钥和地址：SDK 不会从环境中读取密钥，也不会把我们的密钥发送到 ANTHROPIC_BASE_URL。
         var client = new AnthropicClient(new ClientOptions
         {
             ApiKey = settings.ApiKey,

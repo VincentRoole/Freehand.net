@@ -5,22 +5,22 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
-/// <summary>Файлы из ответа модели и предпросмотр: допустимые корни, виды файлов, действия (аналог server.py).</summary>
+/// <summary>模型响应中的文件与预览：允许的根目录、文件类型、操作（对应 server.py）。</summary>
 public sealed partial class WebServer
 {
-    /// <summary>Типы, которые можно показать встроенно.</summary>
+    /// <summary>可以内嵌显示的文件类型。</summary>
     public static readonly HashSet<string> PreviewFiles = new(StringComparer.OrdinalIgnoreCase)
     {
         ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".tif", ".tiff", ".bmp", ".heic",
     };
 
-    /// <summary>Типы, которые открываются системным приложением.</summary>
+    /// <summary>由系统应用打开的文件类型。</summary>
     public static readonly HashSet<string> OpenFiles = new(PreviewFiles, StringComparer.OrdinalIgnoreCase)
     {
         ".txt", ".md", ".csv", ".tsv", ".json", ".log", ".rtf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".svg",
     };
 
-    /// <summary>Типы, которые можно открыть в редакторе кода.</summary>
+    /// <summary>可以在代码编辑器中打开的文件类型。</summary>
     public static readonly HashSet<string> EditorFiles = new(StringComparer.OrdinalIgnoreCase)
     {
         ".txt", ".md", ".markdown", ".json", ".jsonl", ".log", ".csv", ".tsv", ".yaml", ".yml", ".toml", ".ini", ".cfg",
@@ -29,7 +29,7 @@ public sealed partial class WebServer
         ".svelte", ".html", ".htm",
     };
 
-    /// <summary>Типы HTML-страниц.</summary>
+    /// <summary>HTML 页面类型。</summary>
     public static readonly HashSet<string> HtmlFiles = new(StringComparer.OrdinalIgnoreCase) { ".html", ".htm" };
 
     private static readonly Regex SchemePattern = new("^[a-zA-Z][a-zA-Z0-9+.-]*:", RegexOptions.Compiled);
@@ -38,7 +38,7 @@ public sealed partial class WebServer
 
     private static readonly Regex WindowsFileUrl = new("^/[a-zA-Z]:/", RegexOptions.Compiled);
 
-    /// <summary>Путь из ссылки в ответе модели: только рабочий каталог, его рабочие деревья, сессия и temp.</summary>
+    /// <summary>模型响应中链接指向的路径：仅限工作目录、其工作树、会话和 temp。</summary>
     public string LinkedFile(SessionController controller, string? raw)
     {
         if (string.IsNullOrEmpty(raw) || raw.Any(ch => ch < 32))
@@ -122,7 +122,7 @@ public sealed partial class WebServer
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), raw.TrimStart('~', '/', '\\'))
             : raw;
 
-    /// <summary>Сведения о файле для интерфейса (аналог linked_file_info).</summary>
+    /// <summary>用于界面的文件信息（对应 linked_file_info）。</summary>
     public static JsonObject LinkedFileInfo(string path)
     {
         var ext = Path.GetExtension(path).ToLowerInvariant();
@@ -135,7 +135,7 @@ public sealed partial class WebServer
             ("reveal_label", OperatingSystem.IsMacOS() ? "Show in Finder" : "Show in folder"));
     }
 
-    /// <summary>Предпросмотр файла: pdf, картинка, csv, html или текст (аналог file_preview).</summary>
+    /// <summary>文件预览：pdf、图片、csv、html 或文本（类似 file_preview）。</summary>
     public static JsonObject FilePreview(string path)
     {
         var info = LinkedFileInfo(path);
@@ -246,7 +246,7 @@ public sealed partial class WebServer
         }
     }
 
-    /// <summary>Разбор CSV/TSV: до 1001 строки, по 100 столбцов (аналог file_preview).</summary>
+    /// <summary>解析 CSV/TSV：最多 1001 行，每行 100 列（类似 file_preview）。</summary>
     public static (List<string[]> Rows, bool Cut) ParseDelimited(string text, char delimiter)
     {
         var rows = new List<string[]>();
@@ -329,7 +329,7 @@ public sealed partial class WebServer
         return (rows, cut);
     }
 
-    /// <summary>Открывает, показывает или запускает файл системной программой (аналог linked_file_action).</summary>
+    /// <summary>用系统程序打开、显示或运行文件（类似 linked_file_action）。</summary>
     public static void LinkedFileAction(string path, string action, string browserUrl, string editor)
     {
         var info = LinkedFileInfo(path);

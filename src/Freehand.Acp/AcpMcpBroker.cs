@@ -9,9 +9,9 @@ using ModelContextProtocol.Client;
 namespace Freehand.Acp;
 
 /// <summary>
-/// Брокер сессионных MCP-серверов клиента ACP (порт <c>acp_mcp.Broker</c>): держит эксклюзивную аренду сессии,
-/// частный локальный сокет, переиспользует подключения stdio/Streamable HTTP, сериализует вызовы одного сервера
-/// (занятый отвечает «busy», а не ставит в очередь) и глушит активные вызовы при отмене.
+/// ACP 客户端会话 MCP 服务器的代理（对应 <c>acp_mcp.Broker</c> 端口）：持有会话的独占租约，
+/// 私有本地套接字，复用 stdio/Streamable HTTP 连接，序列化单个服务器的调用
+/// （繁忙时返回「busy」而非排队），并在取消时终止活跃调用。
 /// </summary>
 public sealed class AcpMcpBroker : IDisposable
 {
@@ -31,8 +31,8 @@ public sealed class AcpMcpBroker : IDisposable
     private bool closed;
     private int epoch;
 
-    /// <summary>Создаёт брокер для сессии и описаний серверов; занимает аренду и пишет привязку в сессию.</summary>
-    /// <exception cref="AcpMcpValidationException">Сессия уже подключена к другому ACP-клиенту.</exception>
+    /// <summary>为会话和服务器描述创建代理；占用租约并将绑定写入会话。</summary>
+    /// <exception cref="AcpMcpValidationException">会话已连接到另一个 ACP 客户端。</exception>
     public AcpMcpBroker(string directory, IReadOnlyDictionary<string, AcpMcpServerSpec> specs)
     {
         this.directory = Path.GetFullPath(directory);
@@ -80,7 +80,7 @@ public sealed class AcpMcpBroker : IDisposable
             removed.ExceptWith(specs.Keys);
             var removedList = removed.Order(StringComparer.Ordinal).ToList();
 
-            // Имена вне временного маркера: потеря сокета не должна включать откат к глобальным серверам.
+            // 名称在临时标记之外：套接字丢失不应触发回退到全局服务器。
             var info = AcpMcp.Metadata(this.directory);
             var historic = removedList.Concat(specs.Keys).Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal).ToList();
@@ -104,17 +104,17 @@ public sealed class AcpMcpBroker : IDisposable
         }
     }
 
-    /// <summary>Путь частного сокета брокера.</summary>
+    /// <summary>代理私有套接字的路径。</summary>
     public string SocketPath => this.socketPath;
 
-    /// <summary>Временный каталог частного сокета (удаляется при закрытии).</summary>
+    /// <summary>私有套接字的临时目录（关闭时删除）。</summary>
     public string PrivateDirectory => this.privateDirectory;
 
-    /// <summary>Имена серверов, которыми владеет брокер.</summary>
+    /// <summary>代理所拥有的服务器名称。</summary>
     public IReadOnlyCollection<string> ServerNames => this.slots.Keys;
 
     /// <summary>
-    /// Останавливает активные вызовы (отмена хода), не закрывая простаивающие подключения и привязку сессии.
+    /// 停止活跃调用（取消回合），但不关闭空闲连接和会话绑定。
     /// </summary>
     public void Cancel()
     {
@@ -128,7 +128,7 @@ public sealed class AcpMcpBroker : IDisposable
         }
     }
 
-    /// <summary>Закрывает сокет, останавливает процессы серверов и освобождает аренду; маркер сессии остаётся.</summary>
+    /// <summary>关闭套接字、停止服务器进程并释放租约；会话标记保留。</summary>
     public void Dispose()
     {
         lock (this.gate)
@@ -168,7 +168,7 @@ public sealed class AcpMcpBroker : IDisposable
         this.lease?.Close();
     }
 
-    /// <summary>Обрабатывает один запрос брокера для слота сервера (используется сокетом и тестами через сокет).</summary>
+    /// <summary>处理服务器插槽的一个代理请求（由套接字及测试通过套接字使用）。</summary>
     internal async Task<JsonNode> RequestSlotAsync(
         JsonObject message, Func<bool> allowed, CancellationToken cancellationToken)
     {
@@ -237,7 +237,7 @@ public sealed class AcpMcpBroker : IDisposable
                 }
                 catch (Exception)
                 {
-                    // Серверы кладут авторизацию и адреса в свои ошибки: модели они не пересказываются.
+                    // 服务器将授权信息和地址放在自身的错误中：这些内容不会转述给模型。
                     answer = new JsonObject { ["error"] = "Session MCP request failed." };
                 }
 
@@ -367,7 +367,7 @@ public sealed class AcpMcpBroker : IDisposable
                     }
                     catch (Exception)
                     {
-                        // закрытие процесса или соединения не должно ронять отмену
+                        // 进程或连接的关闭不应导致取消操作失败
                     }
                 }
             }

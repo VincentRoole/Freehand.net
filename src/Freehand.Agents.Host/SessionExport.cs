@@ -7,30 +7,30 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Запись разговора для экспорта: сообщение человека, ответ модели или вызов инструмента с результатом.</summary>
-/// <param name="Kind">Вид: <c>user</c>, <c>shared</c>, <c>assistant</c> или <c>tool</c>.</param>
-/// <param name="Text">Текст сообщения или ответа; у инструмента — вывод.</param>
-/// <param name="ToolName">Имя инструмента оболочки (для <c>tool</c>).</param>
-/// <param name="Command">Команда (для <c>tool</c>).</param>
-/// <param name="Side">Строка статуса «exit N · Xs» (для <c>tool</c>).</param>
-/// <param name="Ok">Успешен ли инструмент.</param>
+/// <summary>用于导出的对话记录：人类消息、模型回复或带结果的工具调用。</summary>
+/// <param name="Kind">类型：<c>user</c>、<c>shared</c>、<c>assistant</c> 或 <c>tool</c>。</param>
+/// <param name="Text">消息或回复的文本；对于工具则为输出。</param>
+/// <param name="ToolName">Shell 工具的名称（对于 <c>tool</c>）。</param>
+/// <param name="Command">命令（对于 <c>tool</c>）。</param>
+/// <param name="Side">状态行「exit N · Xs」（对于 <c>tool</c>）。</param>
+/// <param name="Ok">工具是否执行成功。</param>
 public sealed record ExportEntry(string Kind, string Text, string ToolName = "", string Command = "", string Side = "", bool Ok = true);
 
 /// <summary>
-/// Экспорт сессии в Markdown и HTML (порт <c>freehand/export.py</c> и <c>session.export_markdown</c>).
-/// Читает <c>context.json</c> сессии (текущий контекст разговора) и <c>.state/meta.json</c> (статистика, если есть);
-/// отдельного журнала всех событий, как <c>log/journal.jsonl</c> оригинала, ядро Freehand.NET пока не пишет.
+/// 将会话导出为 Markdown 和 HTML（移植自 <c>freehand/export.py</c> 和 <c>session.export_markdown</c>）。
+/// 读取会话的 <c>context.json</c>（当前对话上下文）和 <c>.state/meta.json</c>（统计信息，如果存在）；
+/// Freehand.NET 核心目前尚未像原版的 <c>log/journal.jsonl</c> 那样写入包含所有事件的单独日志。
 /// </summary>
 public static partial class SessionExport
 {
-    /// <summary>Сколько строк вывода инструмента показывать в HTML.</summary>
+    /// <summary>在 HTML 中显示多少行工具输出。</summary>
     public const int MaxOutputLines = 400;
 
     [GeneratedRegex(@"\[(?:exit (-?\d+), ([\d.]+)s|killed after (\d+)s timeout)\]\s*$")]
     private static partial Regex StatusTail();
 
-    /// <summary>Разговор сессии по её <c>context.json</c>: служебные заметки <c>[harness]</c> пропускаются.</summary>
-    /// <param name="sessionDirectory">Каталог сессии.</param>
+    /// <summary>根据会话的 <c>context.json</c> 获取对话：跳过 <c>[harness]</c> 的内部备注。</summary>
+    /// <param name="sessionDirectory">会话目录。</param>
     public static List<ExportEntry> Timeline(string sessionDirectory)
     {
         var entries = new List<ExportEntry>();
@@ -152,9 +152,9 @@ public static partial class SessionExport
         return entries;
     }
 
-    /// <summary>Сессия как Markdown: сообщения, команды и их вывод (вывод обрезается до <paramref name="maxOutputLines"/>).</summary>
-    /// <param name="sessionDirectory">Каталог сессии.</param>
-    /// <param name="maxOutputLines">Сколько строк вывода инструмента оставить (середина вырезается).</param>
+    /// <summary>以 Markdown 形式导出会话：消息、命令及其输出（输出截断至 <paramref name="maxOutputLines"/>）。</summary>
+    /// <param name="sessionDirectory">会话目录。</param>
+    /// <param name="maxOutputLines">保留多少行工具输出（中间部分被剪除）。</param>
     public static string ExportMarkdown(string sessionDirectory, int maxOutputLines = 60)
     {
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(sessionDirectory)));
@@ -242,8 +242,8 @@ public static partial class SessionExport
         return string.Join("\n", outLines);
     }
 
-    /// <summary>Сессия как самостоятельная HTML-страница (стили и разметка — как в <c>export.py: export_html</c>).</summary>
-    /// <param name="sessionDirectory">Каталог сессии.</param>
+    /// <summary>以独立 HTML 页面形式导出会话（样式和标记与 <c>export.py: export_html</c> 一致）。</summary>
+    /// <param name="sessionDirectory">会话目录。</param>
     public static string ExportHtml(string sessionDirectory)
     {
         var full = Path.GetFullPath(sessionDirectory);
@@ -339,7 +339,7 @@ public static partial class SessionExport
         }
     }
 
-    /// <summary>Экранирует текст для HTML (атрибуты и содержимое).</summary>
+    /// <summary>为 HTML 转义文本（属性和内容）。</summary>
     public static string Escape(string? text) => (text ?? string.Empty)
         .Replace("&", "&amp;", StringComparison.Ordinal)
         .Replace("<", "&lt;", StringComparison.Ordinal)
@@ -347,8 +347,8 @@ public static partial class SessionExport
         .Replace("\"", "&quot;", StringComparison.Ordinal)
         .Replace("'", "&#x27;", StringComparison.Ordinal);
 
-    // Минимальный Markdown → HTML: заголовки, ограждённый код, списки, строки кода и жирный/курсив. HTML в тексте
-    // экранируется: чужой вывод не становится разметкой страницы.
+    // 极简 Markdown → HTML：标题、围栏代码块、列表、行内代码以及粗体/斜体。文本中的 HTML
+    // 会被转义：外部输出不会变成页面标记。
     private static string MarkdownToHtml(string markdown)
     {
         var html = new StringBuilder();

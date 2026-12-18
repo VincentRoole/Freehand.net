@@ -7,9 +7,9 @@ using System.Text.Json.Nodes;
 namespace Freehand.Core;
 
 /// <summary>
-/// Неразрушающая запись того, что получила модель и что вернулось (порт <c>runtime/calltrace.py</c>): отдельные
-/// JSON-значения хранятся один раз в <c>blobs.jsonl</c>, а <c>requests.jsonl</c> хранит запросы, ответы, правки
-/// контекста и заметки. Каталог трассы лежит вне каталога сессии, чтобы модель не могла прочитать удалённый контекст.
+/// 非破坏性地记录模型收到了什么以及返回了什么（移植自 <c>runtime/calltrace.py</c>）：单独的
+/// JSON 值只存储一次在 <c>blobs.jsonl</c> 中，而 <c>requests.jsonl</c> 存储请求、响应、上下文
+/// 修改和备注。追踪目录位于会话目录之外，使模型无法读取已删除的上下文。
 /// </summary>
 internal sealed class CallTrace
 {
@@ -29,7 +29,7 @@ internal sealed class CallTrace
     private int number;
     private List<string> last = [];
 
-    /// <summary>Создаёт трассу в каталоге и продолжает уже существующую.</summary>
+    /// <summary>在目录中创建追踪并继续已存在的追踪。</summary>
     public CallTrace(string directory, TimeProvider time)
     {
         this.time = time;
@@ -51,7 +51,7 @@ internal sealed class CallTrace
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // повреждённая или недоступная трасса не мешает работе агента
+                // 损坏或不可访问的追踪不妨碍代理工作
             }
         }
 
@@ -82,23 +82,23 @@ internal sealed class CallTrace
                     }
                     catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
                     {
-                        // строка, обрезанная при падении, пропускается
+                        // 崩溃时被截断的行将被跳过
                     }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // трасса недоступна — начинаем заново
+                // 追踪不可访问 — 重新开始
             }
         }
     }
 
-    /// <summary>Каталог трассы.</summary>
+    /// <summary>追踪目录。</summary>
     public string Folder { get; }
 
     /// <summary>
-    /// Где хранить трассу сессии: заданный путь, иначе по расположению сессии — <c>&lt;home&gt;/trace/&lt;id&gt;</c>
-    /// для сессий в <c>sessions</c> и скрытый сосед <c>.&lt;имя&gt;.trace</c> для остальных.
+    /// 会话轨迹存储位置：给定路径，否则按会话位置决定——<c>sessions</c> 中的会话使用 <c>&lt;home&gt;/trace/&lt;id&gt;</c>，
+    /// 其余会话使用隐藏的相邻文件 <c>.&lt;名称&gt;.trace</c>。
     /// </summary>
     public static string TraceDirectory(string sessionDirectory, string? configured = null)
     {
@@ -123,7 +123,7 @@ internal sealed class CallTrace
         return Path.Combine(parent.FullName, "." + name + ".trace");
     }
 
-    /// <summary>Записывает значение один раз и возвращает sha256 его компактного JSON.</summary>
+    /// <summary>只写入一次值，并返回其紧凑 JSON 的 sha256。</summary>
     public string Put(JsonNode? value)
     {
         lock (this.gate)
@@ -132,7 +132,7 @@ internal sealed class CallTrace
         }
     }
 
-    /// <summary>Записывает запрос перед отправкой и возвращает его номер для <see cref="Response"/>.</summary>
+    /// <summary>在发送前写入请求，并返回其编号供 <see cref="Response"/> 使用。</summary>
     public int Request(JsonObject body, string key, int turn, IReadOnlyList<int>? cachePoints = null)
     {
         lock (this.gate)
@@ -189,7 +189,7 @@ internal sealed class CallTrace
         }
     }
 
-    /// <summary>Записывает исход попытки запроса; <paramref name="fields"/> может содержать <c>output</c> (список элементов).</summary>
+    /// <summary>写入请求尝试的结果；<paramref name="fields"/> 可以包含 <c>output</c>（条目列表）。</summary>
     public void Response(int n, bool ok, JsonObject? fields = null)
     {
         lock (this.gate)
@@ -221,7 +221,7 @@ internal sealed class CallTrace
         }
     }
 
-    /// <summary>Заметка о запросе (например, сводка рассуждений).</summary>
+    /// <summary>关于请求的备注（例如推理摘要）。</summary>
     public void Note(int? n, string kind, JsonObject? fields = null)
     {
         lock (this.gate)
@@ -244,7 +244,7 @@ internal sealed class CallTrace
         }
     }
 
-    /// <summary>Записывает правку контекста: что убрано, что добавлено и итоговый список.</summary>
+    /// <summary>写入上下文修改：移除了什么、添加了什么以及最终列表。</summary>
     public void Edit(int turn, string when, IReadOnlyList<JsonNode?> old, IReadOnlyList<JsonNode?> replacement)
     {
         lock (this.gate)
@@ -319,7 +319,7 @@ internal sealed class CallTrace
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // сбой записи трассы не должен прерывать ход
+            // 轨迹写入失败不应中断执行流程
         }
     }
 }

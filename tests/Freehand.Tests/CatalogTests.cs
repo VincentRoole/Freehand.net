@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Каталог моделей и иконки: разбор, консервативное объединение, уровни рассуждений, встроенные данные.</summary>
+/// <summary>模型目录和图标：解析、保守合并、推理层级、内置数据。</summary>
 public sealed class CatalogTests
 {
     private static JsonNode Parse(string json) => JsonNode.Parse(json)!;

@@ -3,7 +3,7 @@ using Freehand.Auth;
 
 namespace Freehand.Tests;
 
-/// <summary>Подставной JSON-RPC официального Copilot runtime для офлайн-тестов моста и провайдера.</summary>
+/// <summary>用于桥接和提供程序离线测试的官方 Copilot runtime 假 JSON-RPC。</summary>
 internal sealed class FakeCopilotRpc : ICopilotRpc
 {
     private readonly Lock gate = new();
@@ -137,7 +137,7 @@ internal static class CopilotScripts
         },
     };
 
-    /// <summary>Минимальный скрипт runtime: вход octocat, модели test-model/auto, пустые успешные RPC сессии.</summary>
+    /// <summary>最小化 runtime 脚本：octocat 登录、test-model/auto 模型、空的成功 RPC 会话。</summary>
     public static Func<string, JsonObject, JsonNode?> Basic(FakeCopilotRpc rpc, bool authenticated = true) =>
         (method, @params) =>
         {

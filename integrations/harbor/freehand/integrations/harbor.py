@@ -26,7 +26,7 @@ try:
     from harbor.agents.base import BaseAgent
     from harbor.environments.base import BaseEnvironment
     from harbor.models.agent.context import AgentContext
-except ImportError as exc:      # не зависимость Freehand.NET: нужен только для benchmark-прогонов (Python 3.12+)
+except ImportError as exc:      # 并非 Freehand.NET 的依赖：仅用于 benchmark 运行（Python 3.12+）
     raise ImportError("the Harbor adapter needs the harbor package, which Freehand does not install: "
                       "`pip install harbor` (Python 3.12 or later) in the environment that runs `harbor run`") from exc
 
@@ -36,7 +36,7 @@ RUNTIME = Path(os.environ.get("FREEHAND_HARBOR_RUNTIME") or ADAPTER / "runtime" 
 VERSION = "0.1.0"
 ENV_NOTE = "<environment>\ncwd: {cwd} (the task's container; you are {user})\n</environment>\n\n"
 
-# Поля config.json, которые понимает freehand-harbor; типы нужны для --ak key=value.
+# freehand-harbor 能识别的 config.json 字段；类型定义是 --ak key=value 所必需的。
 DEFAULT_CONFIG: dict[str, Any] = {
     "model": "gpt-6-astra",
     "api_base": "https://api.openai.com/v1",
@@ -89,7 +89,7 @@ def _coerce(raw: str, like: Any) -> Any:
             return int(raw) if "." not in raw else float(raw)
         except ValueError:
             return None if raw.lower() in ("null", "none") else raw
-    if isinstance(like, (dict, list)):          # например, --ak 'pricing_per_token={"input": 5e-6, ...}'
+    if isinstance(like, (dict, list)):          # 例如 --ak 'pricing_per_token={"input": 5e-6, ...}'
         return raw if isinstance(raw, (dict, list)) else json.loads(raw)
     return raw
 
@@ -118,9 +118,9 @@ class FreehandAgent(BaseAgent):
     # ------------------------------------------------------------------ #
     def _config(self) -> dict[str, Any]:
         cfg = json.loads(json.dumps(DEFAULT_CONFIG))
-        # Benchmark-прогоны держат фиксированный транспорт и цены: один JSON-ответ без prompt_cache_key
-        # (оговорка: ядро порта всё равно шлёт ключ кэша сессии), ключ только из окружения, плоские цены —
-        # чтобы стоимость в строке счётчика совпадала с записями benchmark.
+        # Benchmark 运行使用固定的传输方式和价格：仅一个不含 prompt_cache_key 的 JSON 响应
+        #（注：端口核心仍会发送会话缓存键），密钥仅来自环境变量，扁平价格——
+        # 以便计数器行中的成本与 benchmark 记录一致。
         cfg.update(stream=False, prompt_cache_key=False, auth="api_key")
         cfg.update(pricing_per_token={"input": 1e-5, "cached_input": 1e-6, "output": 5e-5})
         if self.model_name:
@@ -132,7 +132,7 @@ class FreehandAgent(BaseAgent):
                 self.logger.warning("freehand: ignoring unknown agent kwarg %s", key)
         return cfg
 
-    # Пользователь агента — тот, что объявлен в образе задачи (USER в Dockerfile); это не всегда root.
+    # 代理的用户是任务镜像中声明的用户（Dockerfile 中的 USER）；并不总是 root。
     _ROOT_CANDIDATES = ("$HOME/.freehand/session", "/tmp/.freehand/session", "/var/tmp/.freehand/session")
 
     async def _pick_root(self, environment: BaseEnvironment) -> None:
@@ -176,12 +176,12 @@ class FreehandAgent(BaseAgent):
             (tmp / "task.md").write_text(ENV_NOTE.format(cwd=workdir, user=self._user) + instruction.strip() + "\n",
                                          encoding="utf-8")
             (tmp / "run.sh").write_text(RUN_SH, encoding="utf-8")
-            # `docker cp` сохраняет режим хоста; 0600 временного файла был бы нечитаем агенту не из root.
+            # `docker cp` 会保留主机的权限模式；临时文件的 0600 权限对非 root 的代理不可读。
             for f in ("config.json", "task.md", "run.sh"):
                 (tmp / f).chmod(0o644)
-            # Harbor загружает файлы через `docker cp`, который сохраняет uid/gid и режим хоста. При задаче,
-            # работающей не от root (USER в Dockerfile), файлы нужно положить от имени пользователя агента.
-            # Соседний с корнем каталог: `docker cp` создаёт его от root, и скачиваемое дерево его не включает.
+            # Harbor 通过 `docker cp` 加载文件，该方式会保留 uid/gid 和宿主机权限。当任务
+            # 不以 root 运行时（Dockerfile 中的 USER），文件需要以代理用户身份放置。
+            # 根目录的同级目录：`docker cp` 会以 root 创建它，下载的目录树不会包含它。
             stage = f"{self.root}.stage"
             await environment.exec(f"rm -rf {shlex.quote(stage)} && mkdir -p {shlex.quote(stage)}/src")
             await environment.upload_dir(RUNTIME, f"{stage}/src")

@@ -1,7 +1,7 @@
-// A terminal screen for the integrated shell: enough of xterm (colours, cursor movement, scroll regions, the
-// alternate screen, wide characters) for shells, git, test runners and full-screen programs like less, vim or htop.
-// Plain JavaScript with no dependency, like the rest of the page. The screen model has no DOM in it, so it is
-// tested on its own; render() draws it.
+// 集成 shell 的终端屏幕：具备 xterm 的足够功能（颜色、光标移动、滚动区域、
+// 备用屏幕、宽字符），足以支持 shell、git、测试运行器以及 less、vim、htop 等全屏程序。
+// 纯 JavaScript，无任何依赖，与页面其余部分一致。屏幕模型中不含 DOM，因此可以
+// 单独测试；由 render() 将其绘制出来。
 (() => {
   const BASE16 = ["#1e1e1e", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
     "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"];
@@ -14,7 +14,7 @@
     const g = 8 + (n - 232) * 10;
     return `rgb(${g},${g},${g})`;
   };
-  // the characters that take two columns: CJK, Hangul, fullwidth forms and most emoji
+  // 占两列的字符：CJK、谚文、全角形式以及大多数 emoji
   const wide = (code) => code >= 0x1100 && (code <= 0x115f || code === 0x2329 || code === 0x232a
     || (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f) || (code >= 0xac00 && code <= 0xd7a3)
     || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) || (code >= 0xff00 && code <= 0xff60)
@@ -27,7 +27,7 @@
 
   class Screen {
     constructor(rows = 24, cols = 80, respond = () => {}) {
-      this.respond = respond;                 // what the terminal answers (cursor position, device attributes)
+      this.respond = respond;                 // 终端的应答（光标位置、设备属性）
       this.scrollbackMax = 3000;
       this.rows = rows; this.cols = cols;
       this.reset();
@@ -61,7 +61,7 @@
       fit(this.main); fit(this.scrollback); if (this.alt) fit(this.alt);
       const adjust = (lines, isMain) => {
         while (lines.length > rows) {
-          // keep the cursor's line in sight: the lines above it go to the scrollback first
+          // 保持光标所在行可见：其上方的行先进入回滚缓冲区
           if (this.lines === lines && this.y > 0) {
             const gone = lines.shift();
             if (isMain) this.scrollback.push(gone);
@@ -277,12 +277,12 @@
       }
       this.attr = Object.freeze(a);
     }
-    // the visible text, for tests and for copying the screen
+    // 可见文本，供测试和复制屏幕内容使用
     text(withScrollback = false) {
       const rows = withScrollback && this.lines === this.main ? [...this.scrollback, ...this.lines] : this.lines;
       return rows.map((l) => l.map((c) => c.ch).join("").replace(/\s+$/, "")).join("\n").replace(/\n+$/, "");
     }
-    // the screen as HTML-free rows of runs: [{text, style}] per line, the cursor marked
+    // 屏幕以无 HTML 的 run 序列行表示：每行为 [{text, style}]，并标记光标位置
     runs(withScrollback = true) {
       const lines = withScrollback && this.lines === this.main ? [...this.scrollback, ...this.lines] : this.lines;
       const offset = lines.length - this.rows;
@@ -314,7 +314,7 @@
     return parts.join(";");
   }
 
-  // Keys as a terminal sends them.
+  // 终端发送按键时的键码。
   function keyInput(event, screen) {
     if (event.metaKey || event.isComposing) return "";
     const app = screen && screen.appCursor;

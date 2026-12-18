@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Бесконечные повторы потерянной сети и межпроцессная блокировка сессии.</summary>
+/// <summary>网络丢失时的无限重试以及跨进程的会话锁定。</summary>
 public sealed class Round2AgentDetailsTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-core-details-" + Guid.NewGuid().ToString("N"));

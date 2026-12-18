@@ -5,31 +5,31 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Действие с Git не удалось; сообщение — для человека (<c>gitflow.py: WorkbenchError</c>).</summary>
+/// <summary>Git 操作失败；消息面向用户（<c>gitflow.py: WorkbenchError</c>）。</summary>
 public sealed class GitFlowException(string message) : Exception(message);
 
-/// <summary>Одно действие, которое шапка предлагает дальше (кнопка быстрого действия).</summary>
-/// <param name="Label">Надпись на кнопке.</param>
-/// <param name="Action">Действие: <c>commit</c>, <c>commit-push</c>, <c>commit-push-pr</c>, <c>pull</c>, <c>push</c>, <c>push-pr</c>, <c>pr</c>; <see langword="null"/> — подсказка.</param>
-/// <param name="Hint">Почему действие не предлагается.</param>
+/// <summary>页眉建议的下一个单个操作（快速操作按钮）。</summary>
+/// <param name="Label">按钮上的文字。</param>
+/// <param name="Action">操作：<c>commit</c>、<c>commit-push</c>、<c>commit-push-pr</c>、<c>pull</c>、<c>push</c>、<c>push-pr</c>、<c>pr</c>；<see langword="null"/> — 提示。</param>
+/// <param name="Hint">为何不推荐该操作。</param>
 public sealed record GitQuick(string Label, string? Action, string? Hint = null);
 
-/// <summary>Состояние репозитория для шапки и подсказки действия (порт <c>gitflow.summary</c>).</summary>
-/// <param name="Root">Корень репозитория.</param>
-/// <param name="Branch">Текущая ветка (пусто — detached HEAD).</param>
-/// <param name="Changed">Изменённые и новые файлы (до 20 в <see cref="Changed"/>).</param>
-/// <param name="Upstream">Upstream текущей ветки, если есть.</param>
-/// <param name="Ahead">На сколько коммитов впереди upstream.</param>
-/// <param name="Behind">На сколько коммитов позади upstream.</param>
-/// <param name="Remote">Удалённый репозиторий по умолчанию.</param>
-/// <param name="DefaultBranch">Основная ветка репозитория.</param>
-/// <param name="Web">Веб-адрес удалённого репозитория.</param>
-/// <param name="LinkedWorktree">Работа идёт в отдельном worktree.</param>
-/// <param name="MainWorktree">Основной рабочий каталог репозитория.</param>
-/// <param name="HasGh">Установлен ли GitHub CLI.</param>
-/// <param name="Branches">Ветки репозитория по свежести коммитов.</param>
-/// <param name="PushTo">Куда уйдёт push («remote/branch»); пусто — некуда.</param>
-/// <param name="Quick">Предлагаемое действие.</param>
+/// <summary>供页眉和操作提示使用的仓库状态（<c>gitflow.summary</c> 的移植）。</summary>
+/// <param name="Root">仓库根目录。</param>
+/// <param name="Branch">当前分支（为空表示 detached HEAD）。</param>
+/// <param name="Changed">已修改和新增的文件（<see cref="Changed"/> 中最多 20 个）。</param>
+/// <param name="Upstream">当前分支的 upstream（如有）。</param>
+/// <param name="Ahead">领先 upstream 多少个提交。</param>
+/// <param name="Behind">落后 upstream 多少个提交。</param>
+/// <param name="Remote">默认的远程仓库。</param>
+/// <param name="DefaultBranch">仓库的主分支。</param>
+/// <param name="Web">远程仓库的网页地址。</param>
+/// <param name="LinkedWorktree">工作在独立的 worktree 中进行。</param>
+/// <param name="MainWorktree">仓库的主工作目录。</param>
+/// <param name="HasGh">是否安装了 GitHub CLI。</param>
+/// <param name="Branches">按提交新旧程度排列的仓库分支。</param>
+/// <param name="PushTo">push 将推送到的目标（«remote/branch»）；为空表示无目标。</param>
+/// <param name="Quick">建议的操作。</param>
 public sealed record GitSummary(
     string Root,
     string Branch,
@@ -47,21 +47,21 @@ public sealed record GitSummary(
     string PushTo,
     GitQuick Quick)
 {
-    /// <summary>Сколько файлов изменено (в <see cref="Changed"/> — до 20).</summary>
+    /// <summary>已修改的文件数量（<see cref="Changed"/> 中最多 20 个）。</summary>
     public int Changes { get; init; }
 }
 
-/// <summary>План push: ветка, удалённый репозиторий, ветка на нём и нужно ли ставить upstream.</summary>
-/// <param name="Branch">Локальная ветка.</param>
-/// <param name="Remote">Удалённый репозиторий.</param>
-/// <param name="Into">Ветка на удалённом репозитории.</param>
-/// <param name="Track">Ставить ли upstream (<c>--set-upstream</c>).</param>
+/// <summary>push 计划：分支、远程仓库、其上的目标分支，以及是否需要设置 upstream。</summary>
+/// <param name="Branch">本地分支。</param>
+/// <param name="Remote">远程仓库。</param>
+/// <param name="Into">远程仓库上的分支。</param>
+/// <param name="Track">是否设置 upstream（<c>--set-upstream</c>）。</param>
 public sealed record GitPushPlan(string Branch, string Remote, string Into, bool Track);
 
 /// <summary>
-/// Действия Git, которые человек запускает сам (порт <c>freehand/gitflow.py</c> и частей <c>workbench.py</c>):
-/// сводка для шапки, быстрый коммит, push одним явным refspec после подтверждения, новая ветка, отдельный worktree
-/// для новой беседы и слияние его ветки обратно. Для модели здесь ничего не выполняется.
+/// 由人自己发起的 Git 操作（移植自 <c>freehand/gitflow.py</c> 和 <c>workbench.py</c> 的部分功能）：
+/// 用于页眉的摘要、快速提交、确认后按单个显式 refspec 推送、新建分支、为新的对话创建独立的 worktree，
+/// 以及将其分支合并回来。模型在此不会执行任何操作。
 /// </summary>
 public static class GitFlow
 {
@@ -69,11 +69,11 @@ public static class GitFlow
     private static readonly Regex ScpRemote = new(@"^[\w.-]+@([\w.-]+):([\w./-]+?)(?:\.git)?/?\z", RegexOptions.Compiled);
     private static readonly Regex UrlRemote = new(@"^(?:https|ssh)://(?:[^@/]+@)?([\w.-]+)(?::\d+)?/([\w./-]+?)(?:\.git)?/?\z", RegexOptions.Compiled);
 
-    /// <summary>Время ожидания обычной команды git, секунд.</summary>
+    /// <summary>普通 git 命令的超时时间，单位为秒。</summary>
     public const int DefaultTimeoutSeconds = 20;
 
-    /// <summary>Веб-страница удалённого репозитория (GitHub и похожих) или <see langword="null"/>.</summary>
-    /// <param name="remote">URL удалённого репозитория.</param>
+    /// <summary>远程仓库（GitHub 等）的网页地址，或 <see langword="null"/>。</summary>
+    /// <param name="remote">远程仓库的 URL。</param>
     public static string? WebUrl(string remote)
     {
         var trimmed = remote.Trim();
@@ -86,8 +86,8 @@ public static class GitFlow
         return found.Success ? $"https://{found.Groups[1].Value}/{found.Groups[2].Value}" : null;
     }
 
-    /// <summary>Состояние репозитория <paramref name="cwd"/> или <see langword="null"/>, если это не git-репозиторий.</summary>
-    /// <param name="cwd">Рабочий каталог.</param>
+    /// <summary><paramref name="cwd"/> 处仓库的状态；如果不是 git 仓库则返回 <see langword="null"/>。</summary>
+    /// <param name="cwd">工作目录。</param>
     public static GitSummary? Summary(string cwd)
     {
         string root;
@@ -155,8 +155,8 @@ public static class GitFlow
         return summary with { Quick = QuickAction(summary) };
     }
 
-    /// <summary>Одно действие, которое большинство делает дальше; человек всё равно подтверждает, что именно.</summary>
-    /// <param name="summary">Сводка репозитория.</param>
+    /// <summary>大多数人接下来会做的一个操作；但由人确认具体执行哪一项。</summary>
+    /// <param name="summary">仓库摘要。</param>
     public static GitQuick QuickAction(GitSummary summary)
     {
         static GitQuick Hint(string label, string why) => new(label, null, why);
@@ -207,9 +207,9 @@ public static class GitFlow
         return Hint("Up to date", "Nothing to commit or push.");
     }
 
-    /// <summary>Основная ветка репозитория: из <c>refs/remotes/&lt;remote&gt;/HEAD</c>, иначе main/master/trunk.</summary>
-    /// <param name="root">Корень репозитория.</param>
-    /// <param name="remote">Имя удалённого репозитория.</param>
+    /// <summary>仓库的主分支：取自 <c>refs/remotes/&lt;remote&gt;/HEAD</c>，否则为 main/master/trunk。</summary>
+    /// <param name="root">仓库根目录。</param>
+    /// <param name="remote">远程仓库名称。</param>
     public static string DefaultBranch(string root, string remote)
     {
         var head = remote.Length > 0 ? Try(root, "symbolic-ref", "--quiet", "--short", $"refs/remotes/{remote}/HEAD") : string.Empty;
@@ -222,8 +222,8 @@ public static class GitFlow
         return new[] { "main", "master", "trunk" }.FirstOrDefault(branches.Contains) ?? string.Empty;
     }
 
-    /// <summary>Основной рабочий каталог репозитория из <c>git worktree list --porcelain</c>.</summary>
-    /// <param name="root">Корень текущего worktree.</param>
+    /// <summary>通过 <c>git worktree list --porcelain</c> 获取的仓库主工作目录。</summary>
+    /// <param name="root">当前 worktree 的根目录。</param>
     public static string MainWorktree(string root)
     {
         var output = Try(root, "worktree", "list", "--porcelain");
@@ -233,9 +233,9 @@ public static class GitFlow
             : root;
     }
 
-    /// <summary>Куда идёт push ветки с upstream (по настройкам git); <see langword="null"/> — upstream нет.</summary>
-    /// <param name="root">Корень репозитория.</param>
-    /// <param name="branch">Локальная ветка.</param>
+    /// <summary>设置了 upstream 的分支 push 的目标（根据 git 配置）；<see langword="null"/> 表示没有 upstream。</summary>
+    /// <param name="root">仓库根目录。</param>
+    /// <param name="branch">本地分支。</param>
     public static (string Remote, string Ref)? PushTarget(string root, string branch)
     {
         if (branch.Length == 0 || branch.StartsWith('-'))
@@ -267,9 +267,9 @@ public static class GitFlow
         return (remote, targetRef);
     }
 
-    /// <summary>Коммит всех изменений с сообщением (<c>git add --all</c> и <c>git commit -m</c>).</summary>
-    /// <param name="root">Корень репозитория.</param>
-    /// <param name="message">Сообщение коммита.</param>
+    /// <summary>提交所有更改并附带消息（<c>git add --all</c> 和 <c>git commit -m</c>）。</summary>
+    /// <param name="root">仓库根目录。</param>
+    /// <param name="message">提交消息。</param>
     public static string CommitAll(string root, string message)
     {
         if (string.IsNullOrWhiteSpace(message))
@@ -281,9 +281,9 @@ public static class GitFlow
         return RunGit(root, ["commit", "-m", message.Length > 10_000 ? message[..10_000] : message], 120);
     }
 
-    /// <summary>Проверка имени удалённого репозитория: настроенное имя, не опция и не пустое.</summary>
-    /// <param name="raw">Имя, как его ввели.</param>
-    /// <param name="remotes">Настроенные удалённые репозитории.</param>
+    /// <summary>校验远程仓库名称：必须是已配置的名称，不是选项且不为空。</summary>
+    /// <param name="raw">输入的名称。</param>
+    /// <param name="remotes">已配置的远程仓库。</param>
     public static string RemoteName(string? raw, IReadOnlyList<string> remotes)
     {
         if (raw is null || !RemoteNamePattern.IsMatch(raw) || raw.Contains("..", StringComparison.Ordinal))
@@ -300,11 +300,11 @@ public static class GitFlow
     }
 
     /// <summary>
-    /// Куда уйдёт push текущей ветки: (ветка, удалённый репозиторий, ветка на нём, ставить ли upstream). Читается из
-    /// состояния репозитория отдельно, чтобы цель можно было показать до подтверждения и перепроверить перед push.
+    /// 当前分支的 push 将去向哪里:(分支、远程仓库、其上的分支、是否设置 upstream)。单独从
+    /// 仓库状态读取,以便在确认前即可显示目标,并在 push 前重新校验。
     /// </summary>
-    /// <param name="root">Корень репозитория.</param>
-    /// <param name="upstream">Явно выбранный удалённый репозиторий (тогда ветка идёт в одноимённую).</param>
+    /// <param name="root">仓库根目录。</param>
+    /// <param name="upstream">显式选择的远程仓库(此时分支将推送到同名分支)。</param>
     public static GitPushPlan PushPlan(string root, string? upstream = null)
     {
         var branch = Try(root, "branch", "--show-current");
@@ -340,14 +340,14 @@ public static class GitFlow
     }
 
     /// <summary>
-    /// Отправляет текущую ветку в одну названную <see cref="PushPlan"/> ветку удалённого репозитория одним явным
-    /// refspec после <c>--</c>: ни имя удалённого репозитория, ни ветка не станут опцией, а <c>push.default</c> и
-    /// refspec'и удалённого не расширят push. <paramref name="expect"/> («remote/branch», как показано человеку) должен
-    /// всё ещё быть целью, иначе ничего не отправляется.
+    /// 在 <c>--</c> 之后用一个显式 refspec 将当前分支推送到 <see cref="PushPlan"/> 中命名的单个远程仓库分支：
+    /// 远程仓库名和分支都不会变成选项，且 <c>push.default</c> 与远程的
+    /// refspec 也不会扩展推送范围。<paramref name="expect"/>（“remote/branch”，即人类可读的显示形式）必须
+    /// 仍然是目标，否则不进行任何推送。
     /// </summary>
-    /// <param name="root">Корень репозитория.</param>
-    /// <param name="upstream">Явно выбранный удалённый репозиторий.</param>
-    /// <param name="expect">Ожидаемая цель подтверждения.</param>
+    /// <param name="root">仓库根目录。</param>
+    /// <param name="upstream">显式选择的远程仓库。</param>
+    /// <param name="expect">预期确认的目标。</param>
     public static string Push(string root, string? upstream = null, string? expect = null)
     {
         var plan = PushPlan(root, upstream);
@@ -362,8 +362,8 @@ public static class GitFlow
             throw new GitFlowException("Invalid remote branch name.");
         }
 
-        // Конфигурация репозитория не выбирает программу на той стороне локального или SSH-удалённого репозитория
-        // (--receive-pack сильнее remote.<name>.receivepack) и не разрешает транспорт ext::.
+        // 仓库配置不会选择本地或 SSH 远程仓库另一端的程序
+        //（--receive-pack 的优先级高于 remote.<name>.receivepack），也不允许 ext:: 传输方式。
         List<string> args = ["-c", "protocol.ext.allow=never", "push", "--receive-pack=git-receive-pack"];
         if (plan.Track)
         {
@@ -374,8 +374,8 @@ public static class GitFlow
         return RunGit(root, args, 120);
     }
 
-    /// <summary>Имя ветки из ввода: не пустое, не опция и не длиннее 200 символов.</summary>
-    /// <param name="raw">Имя, как его ввели.</param>
+    /// <summary>来自输入的分支名称：非空、非选项且长度不超过 200 个字符。</summary>
+    /// <param name="raw">输入时使用的名称。</param>
     public static string BranchName(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -392,10 +392,10 @@ public static class GitFlow
         return name;
     }
 
-    /// <summary>Создаёт ветку и переключается на неё (<c>git switch -c</c>).</summary>
-    /// <param name="root">Корень репозитория.</param>
-    /// <param name="name">Имя новой ветки.</param>
-    /// <param name="baseBranch">От какой ветки/коммита; пусто — от текущего.</param>
+    /// <summary>创建分支并切换到该分支（<c>git switch -c</c>）。</summary>
+    /// <param name="root">仓库根目录。</param>
+    /// <param name="name">新分支的名称。</param>
+    /// <param name="baseBranch">从哪个分支/提交开始；为空则从当前分支。</param>
     public static string CreateBranch(string root, string name, string? baseBranch = null)
     {
         var branch = BranchName(name);
@@ -422,28 +422,28 @@ public static class GitFlow
         return RunGit(root, args, 120);
     }
 
-    /// <summary>Переключается на существующую ветку.</summary>
-    /// <param name="root">Корень репозитория.</param>
-    /// <param name="name">Имя ветки.</param>
+    /// <summary>切换到已存在的分支。</summary>
+    /// <param name="root">仓库根目录。</param>
+    /// <param name="name">分支名称。</param>
     public static string SwitchBranch(string root, string name)
     {
         var branch = BranchName(name);
         return RunGit(root, ["switch", branch], 120);
     }
 
-    /// <summary>Список локальных веток по свежести коммитов.</summary>
-    /// <param name="root">Корень репозитория.</param>
+    /// <summary>按提交的新旧程度列出本地分支。</summary>
+    /// <param name="root">仓库根目录。</param>
     public static IReadOnlyList<string> ListBranches(string root) =>
         Lines(Try(root, "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"));
 
     /// <summary>
-    /// Worktree репозитория проекта на новой ветке (от <paramref name="baseBranch"/>, иначе от текущей) в
-    /// <c>~/.freehand/worktrees/&lt;репозиторий&gt;/</c>: свои файлы и индекс, общая история.
+    /// 在新分支上（基于 <paramref name="baseBranch"/>，否则基于当前分支）为项目仓库创建 worktree，位于
+    /// <c>~/.freehand/worktrees/&lt;仓库&gt;/</c>：拥有自己的文件和索引，共享历史记录。
     /// </summary>
-    /// <param name="project">Рабочий каталог проекта.</param>
-    /// <param name="branch">Имя новой ветки.</param>
-    /// <param name="baseBranch">Базовая ветка или коммит; пусто — текущая.</param>
-    /// <param name="home">Домашний каталог Freehand; <see langword="null"/> — <see cref="Core.FreehandPaths.Home"/>.</param>
+    /// <param name="project">项目工作目录。</param>
+    /// <param name="branch">新分支的名称。</param>
+    /// <param name="baseBranch">基础分支或提交；为空则为当前分支。</param>
+    /// <param name="home">Freehand 主目录；<see langword="null"/> 则为 <see cref="Core.FreehandPaths.Home"/>。</param>
     public static string NewWorktree(string project, string branch, string baseBranch = "", string? home = null)
     {
         var root = GitRoot(project);
@@ -493,10 +493,10 @@ public static class GitFlow
     }
 
     /// <summary>
-    /// Сливает ветку связанного worktree в ветку основного каталога репозитория. Отказывает целиком, если в основном
-    /// каталоге есть свои незакоммиченные правки; конфликтующий merge откатывается.
+    /// 将关联 worktree 的分支合并到仓库主目录的分支。如果主目录中存在未提交的本地修改，则整体拒绝执行；
+    /// 发生冲突的合并会被回滚。
     /// </summary>
-    /// <param name="worktree">Каталог связанного worktree.</param>
+    /// <param name="worktree">关联 worktree 的目录。</param>
     public static (string Output, string Into, string Main, string Branch) MergeBack(string worktree)
     {
         var root = GitRoot(worktree);
@@ -551,12 +551,12 @@ public static class GitFlow
         }
     }
 
-    /// <summary>Быстрое обновление ветки только перемоткой (<c>git pull --ff-only</c>).</summary>
-    /// <param name="root">Корень репозитория.</param>
+    /// <summary>仅通过快进（fast-forward）快速更新分支（<c>git pull --ff-only</c>）。</summary>
+    /// <param name="root">仓库根目录。</param>
     public static string Pull(string root) => RunGit(root, ["pull", "--ff-only"], 120);
 
-    /// <summary>Корень git-репозитория для каталога (<c>git rev-parse --show-toplevel</c>).</summary>
-    /// <param name="cwd">Каталог внутри репозитория.</param>
+    /// <summary>目录所在的 git 仓库根目录（<c>git rev-parse --show-toplevel</c>）。</summary>
+    /// <param name="cwd">仓库内的目录。</param>
     public static string GitRoot(string cwd)
     {
         var output = RunGit(cwd, ["rev-parse", "--show-toplevel"]).Trim();
@@ -610,7 +610,7 @@ public static class GitFlow
 
             if (row[0] is 'R' or 'C' || row[1] is 'R' or 'C')
             {
-                i++;   // у переименования следом идёт прежний путь
+                i++;   // 重命名之后紧跟的是原路径
             }
 
             paths.Add(row[3..]);
@@ -622,7 +622,7 @@ public static class GitFlow
     private static List<string> Lines(string text) =>
         [.. text.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l.Length > 0)];
 
-    // Чтение для того, что показывается само: без необязательных блокировок, хуков и проверки подписей.
+    // 读取自身显示的内容：不加可选的锁、钩子和签名检查。
     private static string Try(string root, params string[] args)
     {
         try
@@ -697,7 +697,7 @@ public static class GitFlow
                 }
                 catch (InvalidOperationException)
                 {
-                    // процесс уже завершился
+                    // 进程已经结束
                 }
 
                 throw new GitFlowException("The operation timed out. Check the terminal before trying it again.");

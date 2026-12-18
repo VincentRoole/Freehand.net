@@ -6,17 +6,17 @@ using Serilog.Events;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Задачи одной сессии агента: по одной (<c>-p</c>) или диалогом.</summary>
-/// <param name="agent">Агент.</param>
-/// <param name="session">Сессия, общая для всех задач разговора.</param>
-/// <param name="journal">Журнал: в него идёт активность агента, в том числе текст модели.</param>
-/// <param name="sessionFile">Файл для сериализованной сессии; пишется после каждой задачи.</param>
-/// <param name="approvalHandler">Обработчик подтверждений <see cref="ToolApprovalRequestContent"/> для <c>HarnessAgent</c>; если <see langword="null"/> — применяется <paramref name="autoApproveTools"/>.</param>
-/// <param name="autoApproveTools">Автоматически одобрять запросы инструментов, если <paramref name="approvalHandler"/> не задан.</param>
-/// <param name="afterTask">Действие после каждой задачи, в том числе прерванной (синхронизация с Valkey).</param>
-/// <param name="workingDirectory">Рабочий каталог: снимки файлов и свои команды; <see langword="null"/> — без них (тесты).</param>
-/// <param name="home">Домашний каталог Freehand для снимков и команд; <see langword="null"/> — <see cref="FreehandPaths.Home"/>.</param>
-/// <param name="model">Модель для записи статистики сессии в <c>.state/meta.json</c>.</param>
+/// <summary>单个代理会话的任务：单次（<c>-p</c>）或对话式。</summary>
+/// <param name="agent">代理。</param>
+/// <param name="session">会话，为对话中的所有任务共享。</param>
+/// <param name="journal">日志：代理的活动（包括模型文本）都会写入其中。</param>
+/// <param name="sessionFile">序列化会话的文件；每次任务后写入。</param>
+/// <param name="approvalHandler"><c>HarnessAgent</c> 的 <see cref="ToolApprovalRequestContent"/> 确认处理器；若为 <see langword="null"/>，则应用 <paramref name="autoApproveTools"/>。</param>
+/// <param name="autoApproveTools">若未设置 <paramref name="approvalHandler"/>，则自动批准工具请求。</param>
+/// <param name="afterTask">每次任务之后（包括被中断的任务）执行的操作（与 Valkey 同步）。</param>
+/// <param name="workingDirectory">工作目录：用于文件快照和自有命令；为 <see langword="null"/> 则不使用（测试场景）。</param>
+/// <param name="home">Freehand 的主目录，用于快照和命令；为 <see langword="null"/> 则使用 <see cref="FreehandPaths.Home"/>。</param>
+/// <param name="model">用于将会话统计信息写入 <c>.state/meta.json</c> 的模型。</param>
 public sealed class Conversation(
     AIAgent agent,
     AgentSession session,
@@ -35,7 +35,7 @@ public sealed class Conversation(
     private string pendingContext = string.Empty;
     private bool snapshotWarned;
 
-    /// <summary>Прерывает идущую задачу (Ctrl+C). <see langword="false"/> — задачи нет.</summary>
+    /// <summary>中断正在运行的任务（Ctrl+C）。<see langword="false"/> 表示没有任务。</summary>
     public bool CancelCurrent()
     {
         lock (this.gate)
@@ -46,12 +46,12 @@ public sealed class Conversation(
     }
 
     /// <summary>
-    /// Диалог: каждая строка — задача в той же сессии. <c>exit</c> и конец ввода завершают, пустая строка пропускается,
-    /// сбой или отмена задачи возвращают к приглашению.
+    /// 对话：每一行是同一会话中的一个任务。<c>exit</c> 和输入结束表示终止，空行跳过，
+    /// 任务失败或取消时返回提示符。
     /// </summary>
-    /// <param name="input">Откуда читать задачи.</param>
-    /// <param name="output">Куда писать приглашение.</param>
-    /// <returns>Код выхода программы.</returns>
+    /// <param name="input">从哪里读取任务。</param>
+    /// <param name="output">在哪里输出提示。</param>
+    /// <returns>程序的退出码。</returns>
     public async Task<int> RunDialogAsync(TextReader input, TextWriter output)
     {
         while (true)
@@ -69,7 +69,7 @@ public sealed class Conversation(
                 continue;
             }
 
-            // `!command` — своя команда оболочки: вывод в ленту и, если не `!!`, контекстом следующему сообщению.
+            // `!command` — 自定义 shell 命令：输出写入对话流，若非 `!!`，还作为下一条消息的上下文。
             if (trimmed.StartsWith('!'))
             {
                 await this.RunShellLineAsync(trimmed, output);
@@ -81,16 +81,16 @@ public sealed class Conversation(
                 continue;
             }
 
-            // Свои команды-сообщения (/init, /review, ~/.freehand/commands/*.md) раскрываются до отправки модели.
+            // 自定义命令消息（/init、/review、~/.freehand/commands/*.md）在发送给模型之前进行展开。
             var expanded = workingDirectory is not null
                 ? UserCommands.Expand(workingDirectory, trimmed, project: true, taken: OpenCodeConsole.BuiltInCommandNames, home: home)
                 : null;
-            // Ответ модели человек уже видит в журнале; повторить его нужно, только если журнал такое не пишет.
+            // 模型的回复用户已经在日志中看到；只有当日志未记录该内容时才需要重复输出。
             await this.RunTaskAsync(expanded ?? trimmed, journal.ShowsInformation ? null : output);
         }
     }
 
-    // Команды диалога без TUI: /undo, /export, /stats. Остальные косые черты — свои команды-сообщения (см. RunDialogAsync).
+    // 无 TUI 的对话命令：/undo、/export、/stats。其余斜杠命令为自定义命令消息（参见 RunDialogAsync）。
     private async Task<bool> HandleCommandAsync(string text, TextReader input, TextWriter output)
     {
         var space = text.IndexOf(' ');
@@ -307,14 +307,14 @@ public sealed class Conversation(
         }
     }
 
-    /// <summary>Выполняет одну задачу и сохраняет сессию.</summary>
-    /// <param name="task">Текст задачи.</param>
-    /// <param name="result">Куда вывести итог; <see langword="null"/> — не выводить отдельно.</param>
-    /// <returns>0 — выполнена, 130 — прервана, 1 — сбой.</returns>
+    /// <summary>执行一个任务并保存会话。</summary>
+    /// <param name="task">任务文本。</param>
+    /// <param name="result">输出结果的位置；<see langword="null"/> 表示不单独输出。</param>
+    /// <returns>0 — 已执行，130 — 已中断，1 — 失败。</returns>
     public async Task<int> RunTaskAsync(string task, TextWriter? result)
     {
         var exitCode = 0;
-        // Контекст из `!command` и заметки /undo идут модели перед сообщением человека; снимок файлов — до первого запроса.
+        // 来自 `!command` 的上下文和 /undo 备注会在人类消息之前发送给模型；文件快照则在第一次请求之前。
         var outgoing = this.pendingContext.Length > 0 ? this.pendingContext + "\n\n" + task : task;
         this.pendingContext = string.Empty;
         var snaps = this.EnsureSnapshots();
@@ -354,7 +354,7 @@ public sealed class Conversation(
                             continue;
                     }
 
-                    // Стандартный поток Microsoft Agent Framework (HarnessAgent / ChatClientAgent).
+                    // Microsoft Agent Framework（HarnessAgent / ChatClientAgent）的标准流程。
                     foreach (var content in update.Contents)
                     {
                         switch (content)
@@ -429,7 +429,7 @@ public sealed class Conversation(
             await afterTask();
         }
 
-        // Конец хода в снимках: /undo берёт только правки этого хода, не приписывая чужие изменения после него.
+        // 快照中的回合结束：/undo 只会提取该回合的编辑内容，不会将之后他人的更改归入其中。
         if (checkpoint is not null && snaps is not null)
         {
             try
@@ -443,7 +443,7 @@ public sealed class Conversation(
             }
         }
 
-        // Статистика сессии переживает перезапуск: /stats и экспорт читают её из .state/meta.json.
+        // 会话统计在重启后仍然保留：/stats 和导出功能从 .state/meta.json 中读取它。
         if (model is not null && session is FreehandSession fsUsage && agent is FreehandAgent fa && fa.GetUsage(fsUsage) is { } usage)
         {
             SessionUsage.Save(fsUsage.Directory, model, usage);

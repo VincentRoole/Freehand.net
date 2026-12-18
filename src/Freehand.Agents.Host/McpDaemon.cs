@@ -11,11 +11,11 @@ using ModelContextProtocol.Client;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Живой MCP-сеанс демона: список инструментов, вызов, признак жизни и закрытие.</summary>
-/// <param name="Tools">Список инструментов.</param>
-/// <param name="Call">Вызов инструмента.</param>
-/// <param name="Alive">Жив ли сервер.</param>
-/// <param name="Dispose">Закрыть сервер.</param>
+/// <summary>守护进程的活跃 MCP 会话：工具列表、调用、存活标志和关闭。</summary>
+/// <param name="Tools">工具列表。</param>
+/// <param name="Call">工具调用。</param>
+/// <param name="Alive">服务器是否存活。</param>
+/// <param name="Dispose">关闭服务器。</param>
 public sealed record DaemonSession(
     Func<CancellationToken, Task<List<McpToolInfo>>> Tools,
     Func<string, JsonObject, double, CancellationToken, Task<McpCallResult>> Call,
@@ -23,14 +23,14 @@ public sealed record DaemonSession(
     Func<ValueTask> Dispose);
 
 /// <summary>
-/// Фоновый демон постоянного stdio-сервера MCP (порт <c>mcp.serve_daemon</c>): держит один процесс сервера за
-/// приватным Unix-сокетом 0600, пока к нему обращаются, и до <c>DAEMON_IDLE_S</c> секунд простоя. Протокол —
-/// строки JSON: <c>{"op":"ping"}</c>, <c>{"op":"tools"}</c>, <c>{"op":"call","tool":…,"arguments":…,"timeout":…}</c>,
-/// <c>{"op":"stop"}</c>; ответ — <c>{"ok":true}</c>, <c>{"tools":[…]}</c>, <c>{"text":…,"isError":…}</c> или <c>{"error":…}</c>.
+/// 常驻 stdio MCP 服务器（端口 <c>mcp.serve_daemon</c>）的后台守护进程：在有访问期间，
+/// 通过私有 Unix 套接字 0600 保持一个服务器进程，直到 <c>DAEMON_IDLE_S</c> 秒空闲为止。协议为
+/// JSON 行：<c>{"op":"ping"}</c>、<c>{"op":"tools"}</c>、<c>{"op":"call","tool":…,"arguments":…,"timeout":…}</c>、
+/// <c>{"op":"stop"}</c>；响应为 <c>{"ok":true}</c>、<c>{"tools":[…]}</c>、<c>{"text":…,"isError":…}</c> 或 <c>{"error":…}</c>。
 /// </summary>
 public static class McpDaemon
 {
-    /// <summary>Сколько живёт демон без обращений, секунд.</summary>
+    /// <summary>守护进程在无访问情况下存活的时间，单位为秒。</summary>
     public const double IdleSeconds = 300.0;
 
     private static readonly JsonSerializerOptions Readable = new()
@@ -38,14 +38,14 @@ public static class McpDaemon
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    /// <summary>Поддерживает ли платформа Unix-сокеты.</summary>
+    /// <summary>平台是否支持 Unix 套接字。</summary>
     public static bool Supported => Socket.OSSupportsUnixDomainSockets;
 
-    /// <summary>Путь сокета демона сервера (меняется вместе с командой, аргументами, cwd и env).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="name">Имя сервера.</param>
-    /// <param name="spec">Спецификация сервера.</param>
-    /// <param name="environment">Окружение для раскрытия <c>${NAME}</c>.</param>
+    /// <summary>服务器守护进程的套接字路径（随命令、参数、cwd 和 env 变化）。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
+    /// <param name="name">服务器名称。</param>
+    /// <param name="spec">服务器规格。</param>
+    /// <param name="environment">用于展开 <c>${NAME}</c> 的环境。</param>
     public static string SocketPath(string home, string name, JsonObject spec, Func<string, string?> environment)
     {
         var env = new JsonObject();
@@ -76,10 +76,10 @@ public static class McpDaemon
         return Encoding.UTF8.GetByteCount(path) > 96 ? Path.Combine(Path.GetTempPath(), $"fh-mcp-{sig}.sock") : path;
     }
 
-    /// <summary>Команда <c>mcp _daemon NAME</c>: держит сервер, пока он нужен, и уходит по простою.</summary>
-    /// <param name="name">Имя сервера.</param>
-    /// <param name="spec">Спецификация сервера.</param>
-    /// <param name="context">Контекст запуска.</param>
+    /// <summary>命令 <c>mcp _daemon NAME</c>：按需保持服务器运行，空闲时退出。</summary>
+    /// <param name="name">服务器名称。</param>
+    /// <param name="spec">服务器规格。</param>
+    /// <param name="context">启动上下文。</param>
     public static async Task<int> ServeAsync(string name, JsonObject spec, CommandContext context)
     {
         if (!Supported || spec["url"] is not null)
@@ -107,14 +107,14 @@ public static class McpDaemon
         }
     }
 
-    /// <summary>Цикл демона с готовым сеансом (для тестов — с подставным сервером).</summary>
-    /// <param name="name">Имя сервера.</param>
-    /// <param name="spec">Спецификация сервера.</param>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="environment">Окружение для пути сокета.</param>
-    /// <param name="session">Сеанс MCP.</param>
-    /// <param name="idleSeconds">Сколько ждать без обращений.</param>
-    /// <param name="cancellationToken">Отмена.</param>
+    /// <summary>使用已就绪会话的守护进程循环（用于测试——使用替身服务器）。</summary>
+    /// <param name="name">服务器名称。</param>
+    /// <param name="spec">服务器规范。</param>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="environment">套接字路径的环境。</param>
+    /// <param name="session">MCP 会话。</param>
+    /// <param name="idleSeconds">无请求时的等待时间。</param>
+    /// <param name="cancellationToken">取消。</param>
     public static async Task<int> ServeWithSessionAsync(
         string name, JsonObject spec, string home, Func<string, string?> environment,
         DaemonSession session, double idleSeconds, CancellationToken cancellationToken)
@@ -158,7 +158,7 @@ public static class McpDaemon
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // права сокета мог выставить только владелец — продолжаем
+                // 套接字权限只能由所有者设置——继续
             }
         }
 
@@ -250,7 +250,7 @@ public static class McpDaemon
                     }
                     catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException or OperationCanceledException)
                     {
-                        // клиент ушёл, не дождавшись ответа
+                        // 客户端未等待响应就离开了
                     }
                 }
 
@@ -265,7 +265,7 @@ public static class McpDaemon
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // сокет мог уже исчезнуть
+                // 套接字可能已经消失
             }
         }
 
@@ -305,12 +305,12 @@ public static class McpDaemon
             async () => await client.DisposeAsync());
     }
 
-    /// <summary>Убеждается, что демон сервера жив: пингует существующий сокет или запускает <c>mcp _daemon</c>.</summary>
-    /// <param name="name">Имя сервера.</param>
-    /// <param name="spec">Спецификация сервера.</param>
-    /// <param name="context">Контекст запуска.</param>
-    /// <param name="timeout">Сколько ждать запуска, секунд (не больше 15).</param>
-    /// <exception cref="McpCliException">Демон не запустился вовремя.</exception>
+    /// <summary>确保服务器守护进程存活：ping 现有套接字或启动 <c>mcp _daemon</c>。</summary>
+    /// <param name="name">服务器名称。</param>
+    /// <param name="spec">服务器规范。</param>
+    /// <param name="context">启动上下文。</param>
+    /// <param name="timeout">等待启动的时间，秒（不超过 15）。</param>
+    /// <exception cref="McpCliException">守护进程未及时启动。</exception>
     public static async Task EnsureAsync(string name, JsonObject spec, CommandContext context, double timeout)
     {
         var path = SocketPath(context.Home, name, spec, context.Env);
@@ -329,7 +329,7 @@ public static class McpDaemon
                 }
                 catch (Exception deleteError) when (deleteError is IOException or UnauthorizedAccessException)
                 {
-                    // старый сокет перезапишет новый демон
+                    // 旧套接字会被新守护进程覆盖
                 }
             }
         }
@@ -388,7 +388,7 @@ public static class McpDaemon
                 }
                 catch (Exception ex) when (ex is McpCliException or IOException or SocketException or OperationCanceledException)
                 {
-                    // демон ещё поднимается
+                    // 守护进程仍在启动中
                 }
             }
 
@@ -398,25 +398,25 @@ public static class McpDaemon
         throw new McpCliException("the persistent server did not start in time");
     }
 
-    /// <summary>Запрос к демону сервера и его ответ; поле <c>error</c> — <see cref="McpCliException"/>.</summary>
-    /// <param name="name">Имя сервера.</param>
-    /// <param name="spec">Спецификация сервера.</param>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="payload">Запрос.</param>
-    /// <param name="timeout">Таймаут ответа, секунд.</param>
-    /// <param name="cancellationToken">Отмена.</param>
+    /// <summary>对服务器守护进程的请求及其响应；字段 <c>error</c> 为 <see cref="McpCliException"/>。</summary>
+    /// <param name="name">服务器名称。</param>
+    /// <param name="spec">服务器规范。</param>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="payload">请求。</param>
+    /// <param name="timeout">响应超时，秒。</param>
+    /// <param name="cancellationToken">取消。</param>
     public static Task<JsonObject> RequestAsync(
         string name, JsonObject spec, string home, JsonObject payload, double timeout, CancellationToken cancellationToken) =>
         RequestRawAsync(SocketPath(home, name, spec, Environment.GetEnvironmentVariable), payload, timeout, cancellationToken);
 
-    /// <summary>Запрос по конкретному пути сокета с окружением для раскрытия <c>${NAME}</c> при поиске пути.</summary>
-    /// <param name="name">Имя сервера.</param>
-    /// <param name="spec">Спецификация сервера.</param>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="environment">Переменные окружения для пути сокета.</param>
-    /// <param name="payload">Запрос.</param>
-    /// <param name="timeout">Таймаут ответа, секунд.</param>
-    /// <param name="cancellationToken">Отмена.</param>
+    /// <summary>通过指定套接字路径发送请求，并使用环境变量在查找路径时展开 <c>${NAME}</c>。</summary>
+    /// <param name="name">服务器名称。</param>
+    /// <param name="spec">服务器规范。</param>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="environment">套接字路径的环境变量。</param>
+    /// <param name="payload">请求。</param>
+    /// <param name="timeout">响应超时，秒。</param>
+    /// <param name="cancellationToken">取消。</param>
     public static Task<JsonObject> RequestAsync(
         string name, JsonObject spec, string home, Func<string, string?> environment, JsonObject payload, double timeout, CancellationToken cancellationToken) =>
         RequestRawAsync(SocketPath(home, name, spec, environment), payload, timeout, cancellationToken);

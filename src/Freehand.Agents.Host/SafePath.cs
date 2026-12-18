@@ -3,18 +3,18 @@ using System.Globalization;
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Работа с путями внутри домашнего каталога без перехода по ссылкам (порт <c>freehand/safepath.py</c>): ссылка
-/// на пути наружу или внутрь чужого места — ошибка, а сама ссылка удаляется, не трогая её цель.
+/// 在主目录内处理路径，不跟随链接（移植自 <c>freehand/safepath.py</c>）：指向外部或他人目录的链接
+/// 属于错误，该链接本身会被删除，而不触碰其目标。
 /// </summary>
 public static class SafePath
 {
     private static StringComparison Comparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    /// <summary>Проверяет, что путь лежит под корнем и достижим только через настоящие каталоги (без ссылок).</summary>
-    /// <param name="root">Корень, обычно домашний каталог Freehand.</param>
-    /// <param name="path">Проверяемый путь.</param>
-    /// <returns>Полный путь.</returns>
-    /// <exception cref="IOException">Путь вне корня или на пути есть символическая ссылка (точка повторного разбора).</exception>
+    /// <summary>验证路径位于根目录之下，且只能通过真实目录到达（不含链接）。</summary>
+    /// <param name="root">根目录，通常是 Freehand 的主目录。</param>
+    /// <param name="path">待验证的路径。</param>
+    /// <returns>完整路径。</returns>
+    /// <exception cref="IOException">路径在根目录之外，或路径中存在符号链接（重分析点）。</exception>
     public static string CheckWithin(string root, string path)
     {
         var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
@@ -31,7 +31,7 @@ public static class SafePath
             throw new IOException($"path is the root itself: {target}");
         }
 
-        // Последнее имя может быть чем угодно (ссылка удаляется сама); промежуточные каталоги — только настоящие.
+        // 最后一个名称可以是任何内容（链接本身会被删除）；中间目录必须是真实目录。
         var current = rootFull;
         foreach (var part in parts[..^1])
         {
@@ -52,11 +52,11 @@ public static class SafePath
     }
 
     /// <summary>
-    /// Удаляет файл или каталог внутри <paramref name="root"/>, не следуя по ссылкам: ссылка удаляется сама,
-    /// её цель остаётся. Отсутствие пути — не ошибка.
+    /// 删除 <paramref name="root"/> 内的文件或目录，不跟随链接：链接本身被删除，
+    /// 其目标保留。路径不存在不算错误。
     /// </summary>
-    /// <param name="root">Корень, за пределы которого выходить нельзя.</param>
-    /// <param name="path">Что удалить.</param>
+    /// <param name="root">根目录，不允许超出其范围。</param>
+    /// <param name="path">要删除的内容。</param>
     public static void Remove(string root, string path)
     {
         var target = CheckWithin(root, path);
@@ -69,7 +69,7 @@ public static class SafePath
 
         if ((attributes.Value & FileAttributes.ReparsePoint) != 0)
         {
-            // Ссылка: удаляется сам путь, а не то, на что он указывает.
+            // 链接：被删除的是路径本身，而不是它所指向的目标。
             if ((attributes.Value & FileAttributes.Directory) != 0)
             {
                 Directory.Delete(target);
@@ -106,8 +106,8 @@ public static class SafePath
         Directory.Delete(target);
     }
 
-    /// <summary>Размер файла или каталога в байтах (как <c>cli._dir_bytes</c>): ссылки внутри не обходятся.</summary>
-    /// <param name="path">Файл или каталог.</param>
+    /// <summary>文件或目录的大小（字节），与 <c>cli._dir_bytes</c> 一致：不遍历其中的链接。</summary>
+    /// <param name="path">文件或目录。</param>
     public static long DirBytes(string path)
     {
         long total = 0;
@@ -160,7 +160,7 @@ public static class SafePath
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        // файл исчез или недоступен — пропускаем
+                        // 文件已消失或不可访问——跳过
                     }
                 }
             }
@@ -173,8 +173,8 @@ public static class SafePath
         return total;
     }
 
-    /// <summary>Размер для человека: <c>512 B</c>, <c>1.5 KB</c>, <c>2.0 MB</c>, <c>1.2 GB</c> (как <c>cli._fmt_bytes</c>).</summary>
-    /// <param name="bytes">Число байт.</param>
+    /// <summary>面向人类的文件大小：<c>512 B</c>、<c>1.5 KB</c>、<c>2.0 MB</c>、<c>1.2 GB</c>（与 <c>cli._fmt_bytes</c> 一致）。</summary>
+    /// <param name="bytes">字节数。</param>
     public static string FormatBytes(long bytes)
     {
         double value = bytes;

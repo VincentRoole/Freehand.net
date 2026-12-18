@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Снимки рабочего каталога и /undo (порт snapshots.py): git в личном хранилище, слияние чужих правок.</summary>
+/// <summary>工作目录快照与 /undo（移植自 snapshots.py）：在私有存储中使用 git，合并他人修改。</summary>
 public sealed class SnapshotsTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-snapshots-").FullName;
@@ -23,7 +23,7 @@ public sealed class SnapshotsTests : IDisposable
 
     public void Dispose()
     {
-        // Git на Windows помечает объекты в .git/objects только для чтения: снимаем атрибут перед удалением.
+        // Windows 上的 Git 会将 .git/objects 中的对象标记为只读：删除前先移除该属性。
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -89,7 +89,7 @@ public sealed class SnapshotsTests : IDisposable
         File.WriteAllText(path, text);
     }
 
-    // Git на Windows восстанавливает файлы с переводами строк CRLF (core.autocrlf): сравниваем текст построчно.
+    // Windows 上的 Git 会以 CRLF 换行符恢复文件（core.autocrlf）：逐行比较文本。
     private string Read(string relative) => File.ReadAllText(Path.Combine(this.work, relative.Replace('/', Path.DirectorySeparatorChar))).Replace("\r\n", "\n");
 
     private static bool DetectGit()
@@ -176,7 +176,7 @@ public sealed class SnapshotsTests : IDisposable
         this.Write("f.txt", "a\nb\nc\nd\ne\n");
         var snaps = this.NewSnapshots();
         var commit = snaps.Checkpoint("turn")!;
-        // Ход правит последнюю строку, человек — первую.
+        // AI 修改最后一行，人修改第一行。
         this.Write("f.txt", "a\nb\nc\nd\nE\n");
         this.CommitNow(snaps, commit);
         this.Write("f.txt", "A\nb\nc\nd\nE\n");
@@ -240,7 +240,7 @@ public sealed class SnapshotsTests : IDisposable
         Assert.Equal("1\n", this.Read("f.txt"));
         Assert.Empty(snaps.Entries());
 
-        // Rewind: два хода, затем возврат к состоянию до первого снимка.
+        // Rewind：进行两步修改，然后回退到第一个快照之前的状态。
         var c1 = snaps.Checkpoint("a")!;
         this.Write("f.txt", "a\n");
         this.CommitNow(snaps, c1);

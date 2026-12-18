@@ -1,6 +1,6 @@
 #!/bin/sh
-# Собрать самодостаточный freehand-harbor для контейнеров Harbor (linux-x64) рядом с адаптером.
-# Нужны .NET 11 SDK и пакеты runtime для linux-x64 (при отсутствии — доступ в NuGet).
+# 在适配器旁构建自包含的 freehand-harbor，供 Harbor 容器（linux-x64）使用。
+# 需要 .NET 11 SDK 和 linux-x64 的运行时包（若缺失则需访问 NuGet）。
 set -eu
 cd "$(dirname "$0")/../.."
 dotnet publish src/Freehand.Harbor -c Release -r linux-x64 --self-contained true \

@@ -7,8 +7,8 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Core;
 
 /// <summary>
-/// Сжатие контекста: скользящая сводка старых сообщений с сохранением последних токенов как есть. Часть порта
-/// <c>runtime/compaction.py</c>; границы не разрывают пары «вызов средства — результат».
+/// 上下文压缩：对旧消息进行滚动摘要，并原样保留最近的令牌。<c>runtime/compaction.py</c> 移植的一部分；
+/// 边界不会拆散「工具调用——结果」对。
 /// </summary>
 internal static class ContextCompaction
 {
@@ -54,10 +54,10 @@ internal static class ContextCompaction
         + @"exceeded the model's context size",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-    /// <summary>План сжатия: что уходит в сводку, что остается как есть.</summary>
+    /// <summary>压缩计划：哪些进入摘要，哪些原样保留。</summary>
     internal sealed record Plan(int Cut, string Previous, List<ChatMessage> History, List<ChatMessage> Prefix, List<ChatMessage> Kept);
 
-    /// <summary>Текст сообщения без рассуждений и вызовов.</summary>
+    /// <summary>不含推理和工具调用的消息文本。</summary>
     internal static string Text(ChatMessage item)
     {
         var builder = new StringBuilder();
@@ -72,7 +72,7 @@ internal static class ContextCompaction
         return builder.ToString();
     }
 
-    /// <summary>Результат <see cref="FunctionResultContent"/> как текст.</summary>
+    /// <summary><see cref="FunctionResultContent"/> 的结果文本。</summary>
     internal static string ResultText(object? result) => result switch
     {
         null => string.Empty,
@@ -99,7 +99,7 @@ internal static class ContextCompaction
         }
     }
 
-    /// <summary>Оценка размера сообщения в токенах (символы / 4; картинка считается как 4800 символов).</summary>
+    /// <summary>估算消息的令牌数（字符数 / 4；图片按 4800 字符计算）。</summary>
     internal static int EstimateMessage(ChatMessage item)
     {
         var chars = 0;
@@ -131,7 +131,7 @@ internal static class ContextCompaction
         return (chars + 3) / 4;
     }
 
-    /// <summary>Оценка списка сообщений в токенах.</summary>
+    /// <summary>估算消息列表的令牌数。</summary>
     internal static int EstimateItems(IReadOnlyList<ChatMessage> items)
     {
         var total = 0;
@@ -166,10 +166,10 @@ internal static class ContextCompaction
         return (total + 3) / 4;
     }
 
-    /// <summary>Оценка текста в токенах.</summary>
+    /// <summary>估算文本的令牌数。</summary>
     internal static int EstimateText(string text) => (text.Length + 3) / 4;
 
-    /// <summary>Порог сжатия по настройкам и окну контекста.</summary>
+    /// <summary>基于设置和上下文窗口的压缩阈值。</summary>
     internal static int? Threshold(CompactionOptions settings, int? contextWindow)
     {
         int? fixedThreshold = settings.Enabled ? settings.ThresholdTokens : null;
@@ -182,7 +182,7 @@ internal static class ContextCompaction
         return fixedThreshold;
     }
 
-    /// <summary>Признак переполнения окна контекста в ошибке API (часть порта <c>compaction.overflow</c>).</summary>
+    /// <summary>API 错误中上下文窗口溢出的标志（<c>compaction.overflow</c> 移植的一部分）。</summary>
     internal static bool IsOverflow(int status, string? code, string body)
     {
         if (RateLimitRegex.IsMatch(body))
@@ -193,7 +193,7 @@ internal static class ContextCompaction
         return status == 413 || code == "context_length_exceeded" || OverflowRegex.IsMatch(body);
     }
 
-    /// <summary>Признак того, что ошибка говорит о нехватке окна контекста.</summary>
+    /// <summary>错误提示上下文窗口不足的标志。</summary>
     internal static bool IsContextLength(string? code, string body) =>
         code == "context_length_exceeded" || ContextLengthRegex.IsMatch(body);
 
@@ -232,8 +232,8 @@ internal static class ContextCompaction
     }
 
     /// <summary>
-    /// Делит историю на сводку, сохраняемую часть и последние сообщения. <see langword="null"/> — делить негде
-    /// или история содержит незакрытый вызов средства.
+    /// 将历史记录切分为摘要、保留部分和最近的消息。<see langword="null"/> 表示无处切分
+    /// 或历史记录包含未闭合的工具调用。
     /// </summary>
     internal static Plan? Prepare(IReadOnlyList<ChatMessage> items, int keepTokens)
     {
@@ -308,7 +308,7 @@ internal static class ContextCompaction
             items.Skip(cut).ToList());
     }
 
-    /// <summary>Переписка для промпта сводки: только для чтения, не меняет сохраняемые сообщения.</summary>
+    /// <summary>用于摘要提示词的对话：只读，不会修改保留的消息。</summary>
     internal static string Serialize(IReadOnlyList<ChatMessage> items)
     {
         var lines = new List<string>();
@@ -348,7 +348,7 @@ internal static class ContextCompaction
         return value.Length == 0 ? "User" : char.ToUpperInvariant(value[0]) + value[1..];
     }
 
-    /// <summary>Промпт запроса сводки: история, предыдущая сводка и требуемый формат.</summary>
+    /// <summary>摘要请求提示词：历史记录、上一次摘要和要求的格式。</summary>
     internal static string Prompt(IReadOnlyList<ChatMessage> items, string previous = "", bool split = false)
     {
         var builder = new StringBuilder("<conversation>\n");
@@ -363,7 +363,7 @@ internal static class ContextCompaction
         return builder.ToString();
     }
 
-    /// <summary>Отпечаток списка сообщений для проверки, что история не изменилась во время сводки.</summary>
+    /// <summary>消息列表的指纹，用于验证摘要生成期间历史记录未被更改。</summary>
     internal static string Fingerprint(IReadOnlyList<ChatMessage> items)
     {
         var options = new JsonSerializerOptions(AIJsonUtilities.DefaultOptions) { WriteIndented = false };
@@ -371,7 +371,7 @@ internal static class ContextCompaction
         return Convert.ToHexString(SHA256.HashData(raw));
     }
 
-    /// <summary>Отпечаток строки (запроса или системного промпта) для проверки неизменности базовой линии сжатия.</summary>
+    /// <summary>字符串（请求或系统提示词）的指纹，用于验证压缩基线未被更改。</summary>
     internal static string FingerprintText(string text) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 }

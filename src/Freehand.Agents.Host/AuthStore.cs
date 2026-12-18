@@ -7,10 +7,10 @@ using System.Text.Json.Nodes;
 namespace Freehand.Agents.Host;
 
 /// <summary>
-/// Файл учётных данных <c>~/.freehand/auth.json</c>: ключи API, сохранённые <c>login</c>, и вход ChatGPT
-/// (<c>active</c>/<c>accounts</c>) — формат <c>runtime/auth.py: Store</c>. Файл пишется атомарно с правами 0600 на Unix.
-/// Вход через ChatGPT (браузерный поток OAuth и обновление токенов) ждёт проект Freehand.Auth — здесь только
-/// чтение и локальная очистка; методы входа помечены TODO.
+/// 凭据文件 <c>~/.freehand/auth.json</c>：API 密钥、由 <c>login</c> 保存的内容，以及 ChatGPT 登录
+/// （<c>active</c>/<c>accounts</c>）——格式同 <c>runtime/auth.py: Store</c>。文件以原子方式写入，在 Unix 上权限为 0600。
+/// 通过 ChatGPT 登录（浏览器 OAuth 流程和令牌刷新）由 Freehand.Auth 项目负责——这里只有
+/// 读取和本地清理；登录方法标记为 TODO。
 /// </summary>
 public static class AuthFile
 {
@@ -20,12 +20,12 @@ public static class AuthFile
         WriteIndented = true,
     };
 
-    /// <summary>Путь файла учётных данных.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>凭据文件的路径。</summary>
+    /// <param name="home">Freehand 主目录。</param>
     public static string FilePath(string home) => Path.Combine(home, "auth.json");
 
-    /// <summary>Читает auth.json; файла нет или битый — пустой объект (ключи не трогаются).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>读取 auth.json；文件不存在或已损坏——返回空对象（不改动密钥）。</summary>
+    /// <param name="home">Freehand 主目录。</param>
     public static JsonObject Load(string home)
     {
         try
@@ -44,9 +44,9 @@ public static class AuthFile
         }
     }
 
-    /// <summary>Пишет auth.json атомарно; на Unix файл доступен только владельцу (0600).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="data">Содержимое файла.</param>
+    /// <summary>原子性地写入 auth.json；在 Unix 上文件仅所有者可访问（0600）。</summary>
+    /// <param name="home">Freehand 主目录。</param>
+    /// <param name="data">文件内容。</param>
     public static void Save(string home, JsonObject data)
     {
         Directory.CreateDirectory(home);
@@ -58,7 +58,7 @@ public static class AuthFile
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // каталог мог быть создан другим владельцем — файл всё равно получит 0600
+                // 目录可能是由其他所有者创建的——文件仍会获得 0600 权限
             }
         }
 
@@ -77,18 +77,18 @@ public static class AuthFile
         }
     }
 
-    /// <summary>Сохранённые ключи API по имени переменной окружения (значения — секреты, не печатать).</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>按环境变量名保存的 API 密钥（值为机密，请勿打印）。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
     public static JsonObject FileApiKeys(string home)
     {
         var auth = Load(home);
         return auth["api_keys"] is JsonObject keys ? (JsonObject)keys.DeepClone() : new JsonObject();
     }
 
-    /// <summary>Сохраняет или удаляет ключ под именем переменной окружения; возвращает, изменилось ли что-то.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
-    /// <param name="name">Имя переменной окружения.</param>
-    /// <param name="value">Ключ; <see langword="null"/> — удалить.</param>
+    /// <summary>以环境变量名保存或删除密钥；返回是否有更改。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
+    /// <param name="name">环境变量名。</param>
+    /// <param name="value">密钥；<see langword="null"/> 表示删除。</param>
     public static bool SetApiKey(string home, string name, string? value)
     {
         var auth = Load(home);
@@ -112,8 +112,8 @@ public static class AuthFile
         return true;
     }
 
-    /// <summary>Активная запись входа ChatGPT (<c>accounts[active]</c>), если есть.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>当前的 ChatGPT 登录记录（<c>accounts[active]</c>），如果存在。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
     public static JsonObject? ActiveAccount(string home)
     {
         var auth = Load(home);
@@ -123,16 +123,16 @@ public static class AuthFile
             : null;
     }
 
-    /// <summary>Есть ли вход ChatGPT с refresh-токеном.</summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <summary>是否存在带 refresh-令牌的 ChatGPT 登录。</summary>
+    /// <param name="home">Freehand 的主目录。</param>
     public static bool HasLogin(string home) => ActiveAccount(home) is { } account
         && WebValue.String(account, "refresh_token").Length > 0;
 
     /// <summary>
-    /// Локально стирает токены активного входа (без отзыва на сервере). Отзыв refresh-токена — задача Freehand.Auth
-    /// (TODO: заменить на auth.logout, когда проект появится).
+    /// 在本地擦除当前登录的令牌（不在服务器上撤销）。撤销 refresh-令牌是 Freehand.Auth 的任务
+    /// （TODO：待该项目出现后改为 auth.logout）。
     /// </summary>
-    /// <param name="home">Домашний каталог Freehand.</param>
+    /// <param name="home">Freehand 的主目录。</param>
     public static bool ClearActiveTokens(string home)
     {
         var auth = Load(home);

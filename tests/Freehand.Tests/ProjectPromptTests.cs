@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>Абзац о проекте (рабочей папке агента) в системном промпте, который уходит модели.</summary>
+/// <summary>系统提示词中发给模型的关于项目（代理工作文件夹）的段落。</summary>
 public sealed class ProjectPromptTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-project-tests-" + Guid.NewGuid().ToString("N"));
@@ -25,7 +25,7 @@ public sealed class ProjectPromptTests : IDisposable
     [InlineData("second")]
     public async Task SystemPromptSentToModel_NamesFullProjectPath(string name)
     {
-        // Путь с «..»: в промпт должен попасть полный путь, а не то, что передали.
+        // 带“..”的路径：提示词中应使用完整路径，而不是传入的原始值。
         var agent = new Agent(this.model, new AgentOptions
         {
             WorkingDirectory = Path.Combine(this.root, "other", "..", name),

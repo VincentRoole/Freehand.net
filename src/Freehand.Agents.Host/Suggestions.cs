@@ -7,30 +7,30 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Agents.Host;
 
-/// <summary>Сохранённое состояние предсказания: ход, статус (<c>pending</c>, <c>ready</c>, <c>empty</c>, <c>cancelled</c>, <c>failed</c>) и текст.</summary>
-/// <param name="Turn">Ключ хода, для которого сделано предсказание.</param>
-/// <param name="Status">Статус попытки.</param>
-/// <param name="Text">Предсказанное сообщение или пусто.</param>
+/// <summary>已保存的预测状态：回合、状态（<c>pending</c>、<c>ready</c>、<c>empty</c>、<c>cancelled</c>、<c>failed</c>）和文本。</summary>
+/// <param name="Turn">进行预测的回合键。</param>
+/// <param name="Status">尝试状态。</param>
+/// <param name="Text">预测的消息或空。</param>
 public sealed record SuggestionState(
     [property: JsonPropertyName("turn")] string Turn,
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("text")] string Text);
 
 /// <summary>
-/// Необязательное предсказание следующего сообщения человека (порт <c>freehand/suggestions.py</c>), вне транскрипта
-/// агента. По умолчанию выключено и включается только командой <c>/suggest</c> (или <c>Freehand:Suggestions:Enabled</c>).
-/// Не больше одной попытки на завершённый ход, в том числе после перезапуска: состояние пишется на диск до запроса,
-/// чтобы перезагрузка или сбой не вызвали повторный оплачиваемый запрос; отмена попытку тоже расходует.
+/// 可选的对人类下一条消息的预测（移植自 <c>freehand/suggestions.py</c>），位于智能体转录之外。
+/// 默认关闭，仅通过命令 <c>/suggest</c>（或 <c>Freehand:Suggestions:Enabled</c>）启用。
+/// 每个已完成的回合最多尝试一次，重启后亦然：状态在请求前写入磁盘，
+/// 以免重新加载或故障导致重复的付费请求；取消同样会消耗一次尝试。
 /// </summary>
 public sealed class Suggestions
 {
-    /// <summary>Таймаут одного предсказания, секунд.</summary>
+    /// <summary>单次预测的超时时间，单位为秒。</summary>
     public const int TimeoutSeconds = 15;
 
-    /// <summary>Предел символов контекста, отправляемого модели.</summary>
+    /// <summary>发送给模型的上下文字符数上限。</summary>
     public const int MaxContextChars = 10_000;
 
-    /// <summary>Системный промпт предсказания (дословно из оригинала).</summary>
+    /// <summary>预测的系统提示词（与原版完全一致）。</summary>
     public const string Prompt = """
         Predict the person's next message from the conversation below. Return ONLY that message, in their
         language and voice, in 2–12 words (at most 160 characters). Suggest the natural next step they are likely to type,
@@ -44,8 +44,8 @@ public sealed class Suggestions
     private readonly Lock gate = new();
     private SuggestionState? saved;
 
-    /// <summary>Открывает состояние из файла; незавершённая (<c>pending</c>) попытка после перезапуска считается отменённой.</summary>
-    /// <param name="path">Файл состояния (например, <c>suggestions.json</c> в каталоге сессии).</param>
+    /// <summary>从文件打开状态；重启后未完成的（<c>pending</c>）尝试视为已取消。</summary>
+    /// <param name="path">状态文件（例如会话目录中的 <c>suggestions.json</c>）。</param>
     public Suggestions(string path)
     {
         this.path = path;
@@ -56,7 +56,7 @@ public sealed class Suggestions
         }
     }
 
-    /// <summary>Последнее состояние предсказания.</summary>
+    /// <summary>最近一次预测状态。</summary>
     public SuggestionState? Saved
     {
         get
@@ -68,8 +68,8 @@ public sealed class Suggestions
         }
     }
 
-    /// <summary>Очищает ответ модели: убирает кавычки по краям; длинное, многострочное или похожее на разметку — пусто.</summary>
-    /// <param name="text">Ответ модели.</param>
+    /// <summary>清理模型回复：去掉首尾引号；过长、多行或类似标记语言的回复视为空。</summary>
+    /// <param name="text">模型回复。</param>
     public static string Clean(string? text)
     {
         var clean = (text ?? string.Empty).Trim().Trim('"', '“', '”', '「', '」');
@@ -87,10 +87,10 @@ public sealed class Suggestions
     }
 
     /// <summary>
-    /// Контекст для предсказания: только открытый текст разговора (не вывод инструментов, не рассуждения, не картинки),
-    /// последние 8 сообщений человека и модели по 3000 символов, JSON не длиннее <see cref="MaxContextChars"/>.
+    /// 预测上下文：仅包含对话的纯文本（不含工具输出、不含推理、不含图片），
+    /// 取最近 8 条人类与模型消息，每条最多 3000 字符，JSON 不超过 <see cref="MaxContextChars"/>。
     /// </summary>
-    /// <param name="entries">Сообщения разговора: роль (<c>user</c>/<c>assistant</c>) и текст.</param>
+    /// <param name="entries">对话消息：角色（<c>user</c>/<c>assistant</c>）和文本。</param>
     public static string Context(IEnumerable<(string Role, string Text)> entries)
     {
         var recent = entries
@@ -121,13 +121,13 @@ public sealed class Suggestions
     }
 
     /// <summary>
-    /// Просит модель предсказать следующее сообщение для хода <paramref name="turn"/>. Повторный запрос того же хода
-    /// возвращает сохранённое состояние без нового обращения к модели.
+    /// 请模型预测回合 <paramref name="turn"/> 的下一条消息。对同一回合的重复请求
+    /// 将返回已保存的状态，而不会再次调用模型。
     /// </summary>
-    /// <param name="client">Клиент модели.</param>
-    /// <param name="turn">Ключ хода.</param>
-    /// <param name="entries">Сообщения разговора.</param>
-    /// <param name="cancellationToken">Отмена — попытка считается израсходованной.</param>
+    /// <param name="client">模型客户端。</param>
+    /// <param name="turn">回合键。</param>
+    /// <param name="entries">对话消息。</param>
+    /// <param name="cancellationToken">取消——该次尝试视为已消耗。</param>
     public async Task<SuggestionState> RequestAsync(
         IChatClient client, string turn, IReadOnlyList<(string Role, string Text)> entries, CancellationToken cancellationToken = default)
     {
@@ -171,7 +171,7 @@ public sealed class Suggestions
         }
         catch (Exception)
         {
-            // предсказание необязательно: подробности сбоя не показываются
+            // 预测是可选的：不显示失败详情
             status = "failed";
         }
 
@@ -203,7 +203,7 @@ public sealed class Suggestions
     private void Save(SuggestionState state)
     {
         this.saved = state;
-        // Сохраняется до запроса: перезагрузка или сбой не вызовут повторный оплачиваемый запрос.
+        // 在请求之前保存：重新加载或故障都不会导致重复的付费请求。
         try
         {
             var directory = Path.GetDirectoryName(Path.GetFullPath(this.path));
@@ -218,7 +218,7 @@ public sealed class Suggestions
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // состояние не сохранилось — запрос всё равно не повторится в этом запуске
+            // 状态未保存——本次运行中请求反正不会重复
         }
     }
 }

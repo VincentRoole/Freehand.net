@@ -1,4 +1,4 @@
-// Human-operated workbench. Nothing here runs an agent turn or silently adds text to the model's context.
+// 由人工操作的工作台。这里没有任何内容会运行智能体回合，或静默地向模型上下文添加文本。
 "use strict";
 (() => {
   const sections = [["files", "Files", "文件"], ["git", "Git", "Git"], ["terminal", "Terminal", "终端"],
@@ -7,7 +7,7 @@
     ["skills", "Skills", "技能管理"], ["appearance", "Appearance", "外观"],
     ["health", "About", "关于"], ["compaction", "Context", "上下文"], ["shortcuts", "Shortcuts", "快捷键"]];
   const prefs = recall("freehand.appearance", { language: "en", font: "system", size: 14, density: "comfortable" });
-  // The active language may change after the startup preferences were loaded.
+  // 启动偏好设置加载完成后，当前语言可能会发生变化。
   const tr = (en, zh) => document.documentElement.lang === "zh-CN" ? zh || en : en;
   const label = (key) => { const s = sections.find((s) => s[0] === key); return tr(s[1], s[2]); };
   const defaultKeys = { new: "Mod+N", switcher: "Mod+K", settings: "Mod+,", sidebar: "Mod+B",
@@ -20,8 +20,8 @@
     if (hint) hint.textContent = keys.new.replace("Mod+", MOD);
   };
   let selected = "files";
-  // a commit message being written outlives the Git panel being drawn again (a stage, an unstage, a refresh), one per
-  // repository; it is let go once committed
+  // 正在编写的提交信息在 Git 面板重新绘制（stage、unstage、refresh）后依然存在，每个
+  // 仓库各一份；提交完成后即释放
   const commitDrafts = new Map();
   const filesAt = new Map();                          // the Files list's folder and options, per conversation
   // pages of the settings window (the workbench draws them there) and the settings tab each is on
@@ -78,7 +78,7 @@
     box.append(summary, ...content);
     return box;
   };
-  // a shortcut as the system writes it: ⌥⌘B on a Mac, Ctrl+Alt+B elsewhere
+  // 系统写出的快捷键形式：Mac 上是 ⌥⌘B，其他平台是 Ctrl+Alt+B
   const pretty = (combo) => {
     const parts = combo.split("+"), key = parts.pop();
     if (MOD !== "⌘") return [...parts.map((p) => (p === "Mod" ? "Ctrl" : p)), key].join("+");
@@ -336,7 +336,7 @@
         }
         if (missing && item.can_install) {
           steps.append(button(tr("Install Codex CLI…", "安装 Codex CLI…"), async () => {
-            // the button only asks; what will run is spelled out, and nothing runs until the person agrees
+            // 按钮只负责请求；将运行什么已被明确写出，且在人同意之前什么都不会运行
             const yes = await confirmDialog(tr("Install the Codex CLI?", "安装 Codex CLI？"),
               tr(`Freehand will run “${item.install}” on this computer. That downloads OpenAI's Codex command-line `
                 + "program from the npm registry and installs it for your user account, next to your other global "
@@ -386,7 +386,7 @@
       const at = centre(i), { label, total } = buckets[i];
       tip.style.left = `${at}%`;
       tip.style.bottom = `calc(${heights[i]}% + 12px)`;
-      tip.style.transform = `translateX(${-at}%)`;                  // the first and last stay inside the card
+      tip.style.transform = `translateX(${-at}%)`;                  // 首尾两端保持在卡片内部
       tip.replaceChildren(el("span", "", label), el("b", "", money(buckets[i].cost)),
         el("span", "", tr(`${money(total)} to date`, `累计 ${money(total)}`)));
       chart.classList.add("reading");
@@ -413,9 +413,9 @@
     chart.append(plot, axis);
     return chart;
   }
-  // each model's share of the cost as a stretch of one ring, the ring itself the logo's colours all the way round
-  // (yellow at the top, through orange, red, pink and violet, to blue and cyan), parted by a thin gap between
-  // models; the total in its middle, a legend beside it, and pointing at either picks out both
+  // 每个模型的成本占比呈现为圆环上的一段，圆环本身则通体采用 logo 的颜色
+  // （顶部为黄色，依次经过橙色、红色、粉色和紫色，再到蓝色和青色），各段之间由细小的间隙分隔
+  // 各模型；总数显示在中间，旁边有图例，指向任一处即可同时高亮两者
   const SPECTRUM = ["#ffc42e", "#ff8a2a", "#ff4a4a", "#ff4d8d", "#d43dd0", "#7a4dff", "#3a78ff", "#22c3f3"];
   const hue = (t) => {
     const x = Math.min(Math.max(t, 0), 1) * (SPECTRUM.length - 1), i = Math.min(Math.floor(x), SPECTRUM.length - 2);
@@ -430,7 +430,7 @@
       el("span", "", small));
     const whole = () => centre(money(cost), tr(`${ranked.length} model${ranked.length === 1 ? "" : "s"}`,
       `${ranked.length} 个模型`));
-    // where each priced model's stretch starts and ends, as fractions of the way round
+    // 每个计费模型区段的起止位置，以环绕一圈的比例表示
     const spans = [];
     let at = 0;
     for (const [, m] of ranked) {
@@ -451,7 +451,7 @@
       });
       paint.style.background = stops.length ? `conic-gradient(${stops.join(", ")})` : "var(--fill)";
     };
-    // two services can offer a model of the same name: then each says which it is
+    // 两个服务可能提供同名模型：此时各自会说明自己来自哪个服务
     const names = ranked.map(([m]) => modelLabel(m) || "Unknown model");
     const lines = [];
     ranked.forEach(([name, m], i) => {
@@ -478,7 +478,7 @@
       draw(k);
       if (k === null || !lines[k][1]) whole(); else centre(`${lines[k][1]}%`, lines[k][2]);
     };
-    // the ring is one painted circle: which stretch the pointer is on is read from its angle
+    // 圆环是一个整体绘制的圆形：指针所在区段通过其角度读出
     figure.addEventListener("mousemove", (event) => {
       const r = figure.getBoundingClientRect(), x = event.clientX - r.left - r.width / 2;
       const y = event.clientY - r.top - r.height / 2, far = Math.hypot(x, y) / (r.width / 2);
@@ -495,10 +495,10 @@
   }
   const panels = {
     async files(body, sid) {
-      // where the list was, per conversation: back from a file, or the tab opened again, it is there still
+      // 列表按会话记忆原位置：从文件返回，或重新打开标签页后，它仍在原处
       let { folder, root, order, mode } = filesAt.get(sid) || { folder: ".", root: "work", order: "name", mode: "all" };
       const tree = el("div", "file-tree"), bread = el("div", "wb-breadcrumb");
-      // the filter says what it is in the field itself, as a search field does
+      // 过滤器直接在输入框内表明自身用途，就像搜索框一样
       const search = el("input", "wb-filter");
       search.type = "search";
       search.placeholder = tr("Filter this folder", "筛选当前文件夹");
@@ -510,7 +510,7 @@
         tree.querySelectorAll(".file-row.selected").forEach((r) => r.classList.remove("selected"));
         row.classList.add("selected");
       };
-      // a row's other actions are in its menu, under the pointer, instead of a row of buttons above the list
+      // 行的其他操作放在其菜单中，随指针出现，而不是在列表上方排一排按钮
       const rowMenu = (anchor, item, f) => {
         select1(item);
         if (f.directory) {
@@ -829,7 +829,7 @@
           || !u.port || u.username || u.password || u.port === location.port) throw new Error("Use a different local "
             + "development port, not Freehand's own service. Example: http://localhost:3000");
         address.value = typed;
-        // Cookies are host-scoped, not port-scoped. Never disclose this app's cookie to a development server.
+        // Cookie 的作用域是主机而非端口。绝不要将本应用的 cookie 泄露给开发服务器。
         u.hostname = location.hostname === "localhost" ? "127.0.0.1" : "localhost";
         frame.src = u.href;
         saved[sid] = typed; keep("freehand.previewURLs", saved);
@@ -860,8 +860,8 @@
       if (saved[sid]) connect();
     },
     async tasks(body) {
-      // Cards are kept by conversation and changed in place as the list is fetched again, so a clock keeps
-      // running, a button pressed keeps its state, and a card that leaves the tab folds away instead of vanishing.
+      // 卡片按会话保存，并在重新获取列表时就地更新，因此计时器会
+      // 持续运行，按下过的按钮保持其状态，离开标签页的卡片会折叠收起而不是凭空消失。
       let filter = "running", first = true, items = [];
       const cards = new Map(), list = el("div", "act-list"), tabs = el("div", "wb-tabs act-tabs");
       const bar = el("div", "act-bar"), all = el("button", "btn act-all", tr("Mark all reviewed", "全部标为已查看"));
@@ -871,7 +871,7 @@
       const reviewedAt = (s) => (s.id in seen ? seen[s.id] : s.seen || 0);
       const unread = (s) => !s.busy && s.updated > reviewedAt(s) + 1;
       const failed = (s) => !s.busy && ["error", "failed", "interrupted"].includes(s.status);
-      // failed ones wait here until looked at, as the unread do: reviewed, they leave, and All still lists them
+      // 失败的条目像未读的一样留在这里等待处理：审阅过后即离开，但"全部"里仍会列出
       const tests = { running: (s) => s.busy, failed: (s) => failed(s) && unread(s), unread, all: () => true };
       const ago = (ts) => {
         const m = Math.round(Math.max(Date.now() / 1000 - ts, 0) / 60);
@@ -1906,7 +1906,7 @@
       };
       draw();
     },
-    // how commands and requests behave, whatever the model: folded at the foot of General
+    // 无论何种模型，命令和请求的行为方式都一样：折叠在"通用"底部
     async limits(body) {
       const data = await request("advanced");
       if (!active(body)) return;
@@ -1963,7 +1963,7 @@
             || data.items.find((p) => p.id === data.active));
         }
       };
-      // what a row says under its name: the model, then whether it can be used yet
+      // 名称下方一行显示的内容：模型，以及它是否已可用
       const status = (p) => {
         const source = p.credential?.source, signs = p.config.auth === "chatgpt" || p.config.provider === "copilot";
         const said = { environment: tr("Key from environment", "密钥来自环境变量"), saved: tr("Key saved", "密钥已保存"),
@@ -1971,7 +1971,7 @@
         return [p.config.model || p.default_model || tr("Service default", "服务默认"),
           said || (signs ? tr("Sign in below", "请在下方登录") : tr("Needs a key", "需要密钥")), !said];
       };
-      // a connection's mark: its service's brand, or for a gateway or a custom endpoint the brand of its model
+      // 连接的标志：其服务的品牌，对于网关或自定义端点则显示其模型的品牌
       const brands = (p) => {
         const preset = data.presets.find((x) => x.id === p.preset || x.name === p.name);
         return [preset && serviceBrand(preset.id), p.config?.model || p.default_model];
@@ -1980,8 +1980,8 @@
         selected = profile; dirty = false;
         options.selected?.(profile.id);
         body.classList.add("connections-panel");
-        // Every saved connection in sight, one row each: which is the default and which still needs a key is read
-        // at a glance, and the one being edited is the one lit.
+        // 可见的每个已保存连接各占一行：哪个是默认、哪个还缺密钥一目了然，
+        // 正在编辑的那个会高亮显示。
         const list = el("div", "connection-list");
         list.setAttribute("role", "list");
         list.setAttribute("aria-label", "Saved connections");
@@ -1998,7 +1998,7 @@
           if (editing) { row.classList.add("selected"); row.setAttribute("aria-current", "true"); }
           const tile = brandTile(brands(p), ((p.name || "+").trim() || "+").slice(0, 1).toUpperCase());
           const what = el("div", "what");
-          // a name the person gave is theirs: "Gateway" stays Gateway in Chinese too
+          // 用户自己起的名字归用户所有："Gateway"在中文里也叫 Gateway
           what.append(el("b", p.name ? "raw" : "", p.name || tr("New connection", "新连接")));
           if (p.id) {
             const [model, state, missing] = status(p);
@@ -2149,7 +2149,7 @@
         ["priority", tr("Priority (fast mode)", "优先（priority）")],
         ["auto", tr("Automatic (auto)", "自动（auto）")], ["flex", "Flex (flex)"],
         ["fast", "Fast (fast)"], ["ultrafast", "Ultrafast (ultrafast)"], ["scale", "Scale (scale)"]];
-        // Preserve explicit values from newer APIs or compatible services when editing other settings.
+        // 编辑其他设置时，保留来自较新 API 或兼容服务的显式值。
         if (value && !choices.some(([key]) => key === value)) choices.push([value, value]);
         return select(choices, value || "");
       };
@@ -2231,10 +2231,10 @@
         const saved = modelRows.find((row) => row.box.isConnected && row.id.value.trim() === id)?.inputs || {};
         let found = false, filled = false;
         for (const name of ["context_window", "max_output_tokens"]) {
-          // An empty explicit model override inherits the connection; do not silently pin a catalog value.
+          // 空的显式模型覆盖会继承连接的设置；不要悄悄固定为目录中的值。
           const suggested = saved[name] ? saved[name].value : (!removedModelLimits.has(id) && info?.[name]);
           found ||= Boolean(suggested);
-          // Even an intentionally cleared field must survive a late lookup or a subsequent model pick.
+          // 即使是被有意清空的字段，也必须在后续查询或选择模型时得以保留。
           if (manualLimits.has(name)) continue;
           const value = suggested ? String(suggested) : "";
           fields[name].value = value;
@@ -2308,7 +2308,7 @@
         tierRows.push(tierRow.wrap);
         box.append(tierRow.wrap);
         showTiers();
-        // Request bodies remain opt-in raw JSON; they are never implied to work for every protocol.
+        // 请求体保持可选的原始 JSON 形式；绝不暗示它对所有协议都有效。
         const extra = field(tr("Extra parameters (Chat only, JSON)", "额外参数（仅 Chat，JSON）"),
           values.request_extra ? JSON.stringify(values.request_extra, null, 2) : "", "textarea");
         extra.input.setAttribute("aria-label", "Override request_extra");
@@ -2438,8 +2438,8 @@
           throw new Error(tr("ChatGPT sign-in is only for the official OpenAI Responses endpoint.",
             "ChatGPT 登录仅用于 OpenAI 官方 Responses 接口。"));
         }
-        // Lock the submitted draft so a late refresh cannot discard edits made during the save.
-        // the whole page, Models' way back included, not only the form
+        // 锁定已提交的草稿，以免迟到的刷新丢弃保存过程中所做的编辑。
+        // 整个页面，包括 Models 的返回路径，而不仅仅是表单
         let lock = body.closest(".connections-panel") || body;
         lock = lock.parentElement?.closest("[data-section]") || lock;
         const controls = [...lock.querySelectorAll("input, select, textarea, button")]
@@ -2483,7 +2483,7 @@
       if (profile) identity.push(card(tr("Name", "名称"), "", profileName));
       const forNew = profile && !profile.id ? [card(tr("Use for new conversations", "用于新会话"), "",
         toggle(false, (on) => { makeDefault = on; }, tr("Use for new conversations", "用于新会话")))] : [];
-      // A key means nothing to a ChatGPT sign-in or to a local server without authentication.
+      // 密钥对 ChatGPT 登录或无需身份验证的本地服务器没有意义。
       const showKey = () => {
         keyCard.hidden = provider.value === "copilot" || (Boolean(profile)
           && ["chatgpt", "none"].includes(authentication.value));
@@ -2503,7 +2503,7 @@
     async skills(body) {
       const data = await request("skills");
       if (!active(body)) return;
-      // a skill's own words for what it is for, from the description line of its front matter
+      // 技能自述其用途的文字，取自其 front matter 的 description 行
       const about = (words) => ((words || "").match(/^description:\s*["']?(.+?)["']?\s*$/m) || [])[1] || "";
       const name = textBox("", "text", "release-notes"), content = field("SKILL.md", "", "textarea");
       name.setAttribute("aria-label", tr("Skill name", "技能名称"));
@@ -2553,13 +2553,13 @@
     },
     async appearance(body) {
       body.replaceChildren();
-      // the theme is kept by the server (every page and window shares it); the rest below is this browser's
+      // 主题由服务器保存（每个页面和窗口共享）；以下是属于本浏览器的其余设置
       const themeNow = ["light", "dark"].includes(document.documentElement.dataset.theme)
         ? document.documentElement.dataset.theme : "system";
       const change = (key, v) => { prefs[key] = v; keep("freehand.appearance", prefs); applyAppearance(); };
       const font = select([["system", tr("System", "系统")], ["serif", tr("Serif", "衬线")],
         ["mono", tr("Monospace", "等宽")]], prefs.font, (v) => change("font", v));
-      // a size to pick from a list, as in the system's own settings, not a number to type and check
+      // 从列表中挑选的尺寸，如同系统自带设置那样，而不是要手动输入并核对的数字
       const px = Math.min(22, Math.max(12, Number(prefs.size) || 14));
       const sizes = [...new Set([12, 13, 14, 15, 16, 17, 18, 20, 22, px])].sort((a, b) => a - b);
       const fontSize = select(sizes.map((n) => [String(n), `${n} px`]), String(px), (v) => change("size", Number(v)));
@@ -2570,7 +2570,7 @@
         card(tr("Theme", "主题"), tr("System follows your computer's light or dark setting",
           "“系统”跟随电脑的浅色或深色设置"), seg([["system", tr("System", "系统"), "monitor"],
           ["light", tr("Light", "浅色"), "sun"], ["dark", tr("Dark", "深色"), "moon"]], themeNow, async (choice) => {
-          applyTheme(choice);                           // at once, before the server has it
+          applyTheme(choice);                           // 立即执行，在服务器获得之前
           try { await api("/api/settings", { key: "web_theme", value: choice, ...locationBody() }); }
           catch (err) { toast(err.message); }
           if (active(body)) open("appearance");
@@ -2685,7 +2685,7 @@
     if (recordingKey || event.isComposing || dialog.open) return;
     const bindings = { ...defaultKeys, ...recall("freehand.keybindings", {}) };
     const combo = chord(event), found = Object.entries(bindings).find(([, key]) => key === combo);
-    // in the terminal every key is the shell's, but the ones that hide it or the panel
+    // 在终端中每个按键都属于 shell，除了隐藏它或面板的那些按键
     if (event.target.closest?.(".termdock") && !(found && ["terminal", "panel"].includes(found[0]))) return;
     if (found) {
       event.preventDefault(); event.stopImmediatePropagation();
@@ -2725,10 +2725,10 @@
   addEventListener("freehand-storage", (event) => {
     storageStatus.textContent = event.detail; storageStatus.hidden = !event.detail;
   });
-  // Settings opening anew: Models starts from its overview, or from adding *adding* when a page asked for that
+  // 重新打开设置：Models 从其概览开始，或当某个页面要求时从添加 *添加* 开始
   const resetModels = (adding = null) => {
     for (const key of Object.keys(modelsView)) delete modelsView[key];
-    if (adding === "advanced") modelsView.advanced = "active";     // the default connection's full editor
+    if (adding === "advanced") modelsView.advanced = "active";     // 默认连接的完整编辑器
     else if (adding) modelsView.adding = adding;
   };
   window.freehandWorkbench = { open, render, feedback, editor, resetModels, selected: () => selected,

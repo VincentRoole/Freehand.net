@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Запуск Electron с папкой desktop. С ключом --smoke выставляет FREEHAND_DESKTOP_SMOKE=1 (проверка сборки).
+// 以 desktop 文件夹启动 Electron。带 --smoke 参数时会设置 FREEHAND_DESKTOP_SMOKE=1（构建检查）。
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 

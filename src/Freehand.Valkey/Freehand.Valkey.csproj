@@ -5,7 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Пакет приносит ValkeyChatHistoryProvider (история режима harness) и клиент Valkey.Glide. -->
+    <!-- 该包提供 ValkeyChatHistoryProvider（harness 模式的历史）和 Valkey.Glide 客户端。 -->
     <PackageReference Include="Microsoft.Agents.AI.Valkey" />
   </ItemGroup>
 

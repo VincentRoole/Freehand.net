@@ -3,13 +3,13 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Acp;
 
-/// <summary>Картинка из блока <c>image</c> или <c>resource</c> запроса ACP.</summary>
+/// <summary>来自 ACP 请求中 <c>image</c> 或 <c>resource</c> 块的图片。</summary>
 internal sealed record PromptImage(string Mime, byte[] Data);
 
 /// <summary>
-/// Обёртка клиента модели: перед первым запросом хода заменяет служебные метки картинок в последнем сообщении
-/// пользователя на части <see cref="DataContent"/>. Сообщение изменяется на месте, поэтому ядро сохраняет картинки
-/// в <c>context.json</c> и следующие ходы видят их так же, как оригинал.
+/// 模型客户端的包装器：在回合的首次请求之前，将最后一条用户消息中的图片占位标记替换为
+/// <see cref="DataContent"/> 部分。消息会被就地修改，因此核心会把图片保存到
+/// <c>context.json</c> 中，后续回合看到的图片与原版相同。
 /// </summary>
 internal sealed class AcpImageChatClient(IChatClient inner) : IChatClient
 {

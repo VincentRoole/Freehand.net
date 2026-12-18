@@ -10,16 +10,16 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Core;
 
-/// <summary>Цены модели в валюте вызывающего за миллион токенов.</summary>
-/// <param name="InputPerMillion">Входные токены.</param>
-/// <param name="OutputPerMillion">Выходные токены.</param>
-/// <param name="CachedInputPerMillion">Входные токены из кэша; если не задано — по цене обычных входных.</param>
-/// <param name="CacheWritePerMillion">Входные токены, записанные в кэш; если не задано — по цене обычных входных.</param>
-/// <param name="LongInputPerMillion">Входные токены на длинном тарифе.</param>
-/// <param name="LongOutputPerMillion">Выходные токены на длинном тарифе.</param>
-/// <param name="LongCachedInputPerMillion">Кэшированные входные токены на длинном тарифе.</param>
-/// <param name="LongCacheWritePerMillion">Запись в кэш на длинном тарифе.</param>
-/// <param name="LongContextAbove">Сколько входных токенов запроса переводит его целиком на длинный тариф.</param>
+/// <summary>模型价格，以调用方货币计的每百万 token 价格。</summary>
+/// <param name="InputPerMillion">输入 token。</param>
+/// <param name="OutputPerMillion">输出 token。</param>
+/// <param name="CachedInputPerMillion">来自缓存的输入 token；若未设置，按普通输入价格计算。</param>
+/// <param name="CacheWritePerMillion">写入缓存的输入 token；若未设置，按普通输入价格计算。</param>
+/// <param name="LongInputPerMillion">长上下文费率下的输入 token。</param>
+/// <param name="LongOutputPerMillion">长上下文费率下的输出 token。</param>
+/// <param name="LongCachedInputPerMillion">长上下文费率下的缓存输入 token。</param>
+/// <param name="LongCacheWritePerMillion">长上下文费率下的缓存写入。</param>
+/// <param name="LongContextAbove">请求的输入 token 达到多少时，整个请求转为长上下文费率。</param>
 public sealed record ModelPricing(
     decimal InputPerMillion,
     decimal OutputPerMillion,
@@ -31,162 +31,162 @@ public sealed record ModelPricing(
     decimal? LongCacheWritePerMillion = null,
     long LongContextAbove = 272_000);
 
-/// <summary>Настройки сжатия контекста (порт <c>compaction</c> из config.json оригинала).</summary>
+/// <summary>上下文压缩设置（移植自原版 config.json 中的 <c>compaction</c>）。</summary>
 public sealed record CompactionOptions
 {
-    /// <summary>Явное сжатие по порогу; по умолчанию выключено.</summary>
+    /// <summary>按阈值进行显式压缩；默认关闭。</summary>
     public bool Enabled { get; init; }
 
-    /// <summary>Порог в токенах для явного сжатия; <see langword="null"/> — только край окна или переполнение.</summary>
+    /// <summary>触发显式压缩的 token 阈值；<see langword="null"/> —— 仅在到达窗口边界或溢出时压缩。</summary>
     public int? ThresholdTokens { get; init; }
 
-    /// <summary>Сколько токенов окна оставляется сверх порога сжатия.</summary>
+    /// <summary>超出压缩阈值后保留的窗口 token 数量。</summary>
     public int ReserveTokens { get; init; } = 16_384;
 
-    /// <summary>Сколько последних токенов остается в контексте без изменений.</summary>
+    /// <summary>上下文中保持不变的最新 token 数量。</summary>
     public int KeepRecentTokens { get; init; } = 20_000;
 }
 
-/// <summary>Настройки агента.</summary>
+/// <summary>代理设置。</summary>
 public sealed class AgentOptions
 {
-    /// <summary>Каталог, в котором выполняются команды модели. По умолчанию — текущий.</summary>
+    /// <summary>模型命令的执行目录。默认为当前目录。</summary>
     public string WorkingDirectory { get; init; } = Environment.CurrentDirectory;
 
     /// <summary>
-    /// Каталог сессии: в нём лежит файл контекста <c>context.json</c>. Если файл уже есть, агент продолжает с него.
+    /// 会话目录：其中包含上下文文件 <c>context.json</c>。如果文件已存在，代理将从中继续。
     /// </summary>
     public required string SessionDirectory { get; init; }
 
-    /// <summary>Оболочка для команд. По умолчанию — <see cref="Shell.Detect"/>.</summary>
+    /// <summary>命令的外壳（shell）。默认为 <see cref="Shell.Detect"/>。</summary>
     public Shell? Shell { get; init; }
 
-    /// <summary>Таймаут команды, если модель не задала свой, в секундах.</summary>
+    /// <summary>命令超时（秒），当模型未指定自己的超时时使用。</summary>
     public int DefaultTimeoutSeconds { get; init; } = 120;
 
-    /// <summary>Вывод команды длиннее этого числа символов сокращается в середине.</summary>
+    /// <summary>命令输出超过此字符数时，会在中间进行截断。</summary>
     public int ToolOutputMaxChars { get; init; } = 40_000;
 
-    /// <summary>Цены модели. Если не заданы — берутся из встроенной таблицы по имени модели, если модель известна.</summary>
+    /// <summary>模型价格。若未设置——当模型已知时，将根据模型名称从内置表格中获取。</summary>
     public ModelPricing? Pricing { get; init; }
 
-    /// <summary>Размер окна контекста модели в токенах — для строки счётчика и порога сжатия.</summary>
+    /// <summary>模型上下文窗口大小（以 token 计）——用于计数器行和压缩阈值。</summary>
     public int? ContextWindow { get; init; }
 
-    /// <summary>Параметры запроса (модель, температура и т. п.). Средство оболочки агент добавляет сам.</summary>
+    /// <summary>请求参数（模型、temperature 等）。Shell 工具由代理自行添加。</summary>
     public ChatOptions? ChatOptions { get; init; }
 
-    /// <summary>Дополнительные инструменты (например, MCP-инструменты и загрузка скиллов).</summary>
+    /// <summary>附加工具（例如 MCP 工具和技能加载）。</summary>
     public IReadOnlyList<AIFunction>? AdditionalTools { get; init; }
 
-    /// <summary>Дополнение к системному промпту (например, каталог доступных скиллов).</summary>
+    /// <summary>系统提示词的补充内容（例如可用技能目录）。</summary>
     public string? AdditionalSystemPrompt { get; init; }
 
     /// <summary>
-    /// Файл глобальной памяти (действует в любом каталоге), обычно <see cref="FreehandPaths.GlobalMemory"/>.
-    /// Не задан — уровень выключен: файл не читается, в промпте о нём ничего нет.
+    /// 全局记忆文件（在任何目录下均有效），通常为 <see cref="FreehandPaths.GlobalMemory"/>。
+    /// 未设置——该层级被禁用：不读取文件，提示词中也不提及它。
     /// </summary>
     public string? GlobalMemoryPath { get; init; }
 
     /// <summary>
-    /// Файл памяти проекта (рабочего каталога), обычно <see cref="FreehandPaths.ProjectMemory"/>.
-    /// Не задан — уровень выключен.
+    /// 项目（工作目录）记忆文件，通常为 <see cref="FreehandPaths.ProjectMemory"/>。
+    /// 未设置——该层级被禁用。
     /// </summary>
     public string? ProjectMemoryPath { get; init; }
 
-    /// <summary>Сколько символов каждого файла памяти вкладывается в первое сообщение сессии; остальное — пометкой.</summary>
+    /// <summary>每个记忆文件嵌入到会话第一条消息中的字符数；其余部分以标记形式附加。</summary>
     public int MemoryMaxChars { get; init; } = 20_000;
 
-    /// <summary>Лимит ходов на один запуск; по умолчанию 1000. В интерактивном режиме предел снимается.</summary>
+    /// <summary>单次运行的步数上限；默认为 1000。在交互模式下不设此限制。</summary>
     public int MaxTurns { get; init; } = 1000;
 
-    /// <summary>Предел суммарной стоимости сессии в долларах; <see langword="null"/> — без предела.</summary>
+    /// <summary>会话总费用上限（美元）；<see langword="null"/>——不设上限。</summary>
     public decimal? MaxCostUsd { get; init; }
 
-    /// <summary>Интерактивная сессия: без предела ходов, с надписью о диалоге и напоминаниями о прогрессе.</summary>
+    /// <summary>交互式会话：无步数限制，带有对话标题和进度提醒。</summary>
     public bool Interactive { get; init; }
 
     /// <summary>
-    /// Инструкции о прогрессе и напоминания о молчании. <see langword="null"/> — как в оригинале: включены в
-    /// интерактивной сессии и выключены в headless-запуске.
+    /// 进度指示和静默提醒。 <see langword="null"/>——与原始行为一致：在交互式会话中启用，
+    /// 在 headless 运行中禁用。
     /// </summary>
     public bool? ProgressUpdates { get; init; }
 
-    /// <summary>Настройки сжатия контекста; по умолчанию выключено с запасом окна и хвостом 20 000 токенов.</summary>
+    /// <summary>上下文压缩设置；默认关闭，窗口余量为窗口大小，尾部保留 20 000 个 token。</summary>
     public CompactionOptions Compaction { get; init; } = new();
 
-    /// <summary>Сколько раз повторять HTTP-запрос при 5xx; по умолчанию 4.</summary>
+    /// <summary>遇到 5xx 时 HTTP 请求的重试次数；默认为 4。</summary>
     public int RequestMaxRetries { get; init; } = 4;
 
-    /// <summary>Сколько раз повторять при 408/409/429 и сетевых сбоях; по умолчанию 5.</summary>
+    /// <summary>遇到 408/409/429 及网络故障时重复的次数；默认为 5。</summary>
     public int StreamMaxRetries { get; init; } = 5;
 
-    /// <summary>Начальная пауза экспоненциального повтора (с разбросом ±10%); по умолчанию 0.2 с.</summary>
+    /// <summary>指数重试的初始停顿（含 ±10% 的抖动）；默认为 0.2 秒。</summary>
     public TimeSpan RetryBaseDelay { get; init; } = TimeSpan.FromSeconds(0.2);
 
-    /// <summary>Добавлять блок <c>&lt;context&gt;</c> в первое сообщение новой сессии.</summary>
+    /// <summary>在新会话的首条消息中添加 <c>&lt;context&gt;</c> 块。</summary>
     public bool IncludeContextBlock { get; init; }
 
-    /// <summary>Папка проекта признана доверенной — загружать ее <c>AGENTS.md</c>/<c>CLAUDE.md</c>.</summary>
+    /// <summary>项目文件夹已被认定为受信任——加载其 <c>AGENTS.md</c>/<c>CLAUDE.md</c>。</summary>
     public bool ProjectInstructions { get; init; }
 
-    /// <summary>Личный файл инструкций (<c>~/.freehand/AGENTS.md</c>); <see langword="null"/> — не читать.</summary>
+    /// <summary>个人指令文件（<c>~/.freehand/AGENTS.md</c>）；<see langword="null"/> 表示不读取。</summary>
     public string? GlobalInstructionsPath { get; init; }
 
-    /// <summary>Сколько символов файла инструкций вкладывается в блок <c>&lt;context&gt;</c>.</summary>
+    /// <summary>指令文件嵌入 <c>&lt;context&gt;</c> 块的字符数。</summary>
     public int ContextMaxChars { get; init; } = 40_000;
 
-    /// <summary>Часы для дат, времени сессии и напоминаний; по умолчанию системные.</summary>
+    /// <summary>用于日期、会话时间和提醒的时钟；默认为系统时钟。</summary>
     public TimeProvider? TimeProvider { get; init; }
 
-    /// <summary>Имя модели для сообщений об ошибках API.</summary>
+    /// <summary>用于 API 错误消息的模型名称。</summary>
     public string? Model { get; init; }
 
-    /// <summary>Адрес API — для подсказок об ошибках и распознавания локального сервера.</summary>
+    /// <summary>API 地址——用于错误提示和识别本地服务器。</summary>
     public Uri? ApiBase { get; init; }
 
-    /// <summary>Стримить ответ модели (<see cref="IChatClient.GetStreamingResponseAsync"/>); по умолчанию выключено.</summary>
+    /// <summary>以流式方式获取模型响应（<see cref="IChatClient.GetStreamingResponseAsync"/>）；默认关闭。</summary>
     public bool Streaming { get; init; }
 
-    /// <summary>Сколько ждать данных потока, прежде чем считать его прерванным; по умолчанию 300 с.</summary>
+    /// <summary>在判定流已中断之前等待流数据的时长；默认为 300 秒。</summary>
     public TimeSpan StreamIdleTimeout { get; init; } = TimeSpan.FromSeconds(300);
 
-    /// <summary>Бесконечно ждать потерянную удалённую сеть (оригинал <c>unbounded_connection_retries</c>); по умолчанию да.</summary>
+    /// <summary>无限等待丢失的远程网络（对应原始 <c>unbounded_connection_retries</c>）；默认为是。</summary>
     public bool UnboundedConnectionRetries { get; init; } = true;
 
-    /// <summary>Начальная пауза ожидания при потере удалённой сети; по умолчанию 5 с (оригинал <c>CONNECTION_RETRY_DELAY_S</c>).</summary>
+    /// <summary>丢失远程网络时的初始等待停顿；默认为 5 秒（对应原始 <c>CONNECTION_RETRY_DELAY_S</c>）。</summary>
     public TimeSpan ConnectionRetryDelay { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Необязательный предел суммарных пауз повторов на один вызов модели, секунд.</summary>
+    /// <summary>每次调用模型的重试停顿总和的可选上限，单位为秒。</summary>
     public double? RetryBudgetSeconds { get; init; }
 
-    /// <summary>Наибольший размер прикладываемой картинки, байт; по умолчанию 4 МБ (оригинал <c>image_max_bytes</c>).</summary>
+    /// <summary>可附加图片的最大大小，字节；默认为 4 MB（对应原始 <c>image_max_bytes</c>）。</summary>
     public int ImageMaxBytes { get; init; } = 4_000_000;
 
-    /// <summary>Дописывать строку счётчика после каждого хода (оригинал <c>status_line</c>); по умолчанию да.</summary>
+    /// <summary>在每轮之后追加计数器行（对应原始 <c>status_line</c>）；默认为是。</summary>
     public bool StatusLine { get; init; } = true;
 
-    /// <summary>Домашний каталог Freehand для чтения общих настроек; по умолчанию <see cref="FreehandPaths.Home"/>.</summary>
+    /// <summary>Freehand 主目录，用于读取共享设置；默认为 <see cref="FreehandPaths.Home"/>。</summary>
     public string? HomeDirectory { get; init; }
 
-    /// <summary>Каталог трассы запросов (вне сессии); <see langword="null"/> — по расположению сессии.</summary>
+    /// <summary>请求跟踪目录（会话之外）；<see langword="null"/> 表示按会话所在位置。</summary>
     public string? TraceDirectory { get; init; }
 
-    /// <summary>Политика окружения команд оболочки; <see langword="null"/> — читается из config.json.</summary>
+    /// <summary>Shell 命令的环境变量策略；<see langword="null"/> 表示从 config.json 读取。</summary>
     public ShellEnvironmentPolicy? EnvironmentPolicy { get; init; }
 
-    /// <summary>Проверка перед командой оболочки: причина запрета или <see langword="null"/> (оригинал <c>pre_bash_hook</c>).</summary>
+    /// <summary>在 shell 命令前的检查：禁止原因或 <see langword="null"/>（原 <c>pre_bash_hook</c>）。</summary>
     public Func<string, string?>? PreBashHook { get; init; }
 
-    /// <summary>Наблюдение после команды оболочки: команда, код выхода и длительность (оригинал <c>post_bash_hook</c>).</summary>
+    /// <summary>shell 命令后的观察：命令、退出码和时长（原 <c>post_bash_hook</c>）。</summary>
     public Action<string, int, double>? PostBashHook { get; init; }
 
-    /// <summary>Хранить рассуждения модели в истории между ходами (оригинал <c>keep_reasoning_items</c>); по умолчанию да.</summary>
+    /// <summary>在轮次之间将模型的推理保留在历史中（原 <c>keep_reasoning_items</c>）；默认为是。</summary>
     public bool KeepReasoningItems { get; init; } = true;
 
-    /// <summary>Копия настроек со всеми полями; можно заменить каталоги сессии и проекта (для обёрток вроде ACP).</summary>
-    /// <param name="sessionDirectory">Новый каталог сессии; <see langword="null"/> — прежний.</param>
-    /// <param name="workingDirectory">Новый рабочий каталог; <see langword="null"/> — прежний.</param>
+    /// <summary>包含所有字段的设置副本；可替换会话目录和项目目录（用于 ACP 之类的包装器）。</summary>
+    /// <param name="sessionDirectory">新的会话目录；<see langword="null"/> — 保持原值。</param>
+    /// <param name="workingDirectory">新的工作目录；<see langword="null"/> — 保持原值。</param>
     public AgentOptions Clone(string? sessionDirectory = null, string? workingDirectory = null) => new()
     {
         WorkingDirectory = workingDirectory ?? this.WorkingDirectory,
@@ -233,13 +233,13 @@ public sealed class AgentOptions
     };
 }
 
-/// <summary>Пути Freehand.NET по умолчанию: домашний каталог и файлы памяти.</summary>
+/// <summary>Freehand.NET 的默认路径：主目录和记忆文件。</summary>
 public static class FreehandPaths
 {
-    /// <summary>Имя файла памяти обоих уровней.</summary>
+    /// <summary>两个层级的记忆文件名。</summary>
     public const string MemoryFileName = "MEMORY.md";
 
-    /// <summary>Домашний каталог Freehand: переменная <c>FREEHAND_HOME</c>, по умолчанию <c>~/.freehand</c>.</summary>
+    /// <summary>Freehand 主目录：环境变量 <c>FREEHAND_HOME</c>，默认为 <c>~/.freehand</c>。</summary>
     public static string Home()
     {
         var home = Environment.GetEnvironmentVariable("FREEHAND_HOME");
@@ -248,24 +248,24 @@ public static class FreehandPaths
             : home);
     }
 
-    /// <summary>Глобальная память: <c>&lt;домашний каталог&gt;/MEMORY.md</c>.</summary>
+    /// <summary>全局记忆：<c>&lt;主目录&gt;/MEMORY.md</c>。</summary>
     public static string GlobalMemory(string home) => Path.GetFullPath(Path.Combine(home, MemoryFileName));
 
-    /// <summary>Память проекта: <c>&lt;рабочий каталог&gt;/.freehand/MEMORY.md</c>.</summary>
+    /// <summary>项目记忆：<c>&lt;工作目录&gt;/.freehand/MEMORY.md</c>。</summary>
     public static string ProjectMemory(string workingDirectory) =>
         Path.GetFullPath(Path.Combine(workingDirectory, ".freehand", MemoryFileName));
 }
 
-/// <summary>Снимок статистики использования токенов и стоимости текущей сессии.</summary>
-/// <param name="Turn">Номер последнего завершённого хода.</param>
-/// <param name="ContextTokens">Размер контекста на последнем ходе (входные токены).</param>
-/// <param name="ContextWindow">Окно контекста модели, если задано.</param>
-/// <param name="InputTokens">Суммарные входные токены за сессию.</param>
-/// <param name="CachedTokens">Суммарные кэшированные входные токены за сессию.</param>
-/// <param name="OutputTokens">Суммарные выходные токены за сессию.</param>
-/// <param name="Cost">Суммарная стоимость, если заданы цены модели.</param>
-/// <param name="Elapsed">Суммарное время работы агента в сессии.</param>
-/// <param name="CacheWriteTokens">Суммарные входные токены, записанные в кэш.</param>
+/// <summary>当前会话的令牌使用量和成本的统计快照。</summary>
+/// <param name="Turn">最后一个已完成轮次的编号。</param>
+/// <param name="ContextTokens">最后一个轮次时的上下文大小（输入令牌数）。</param>
+/// <param name="ContextWindow">模型的上下文窗口（若已指定）。</param>
+/// <param name="InputTokens">整个会话的输入令牌总数。</param>
+/// <param name="CachedTokens">整个会话的缓存输入令牌总数。</param>
+/// <param name="OutputTokens">整个会话的输出令牌总数。</param>
+/// <param name="Cost">总成本（若已指定模型价格）。</param>
+/// <param name="Elapsed">会话中代理的总运行时间。</param>
+/// <param name="CacheWriteTokens">写入缓存的输入令牌总数。</param>
 public sealed record UsageSnapshot(
     int Turn,
     long ContextTokens,
@@ -277,56 +277,56 @@ public sealed record UsageSnapshot(
     TimeSpan Elapsed,
     long CacheWriteTokens = 0);
 
-/// <summary>Событие хода, которое агент сообщает наружу.</summary>
+/// <summary>代理向外报告的轮次事件。</summary>
 public abstract record AgentEvent;
 
-/// <summary>Текст модели (ответ или пояснение перед вызовом средства).</summary>
+/// <summary>模型的文本（回答或调用工具前的说明）。</summary>
 public sealed record ModelTextEvent(string Text) : AgentEvent;
 
-/// <summary>Приращение текста модели во время стриминга.</summary>
+/// <summary>流式输出期间模型文本的增量。</summary>
 public sealed record ModelTextDeltaEvent(string Text) : AgentEvent;
 
-/// <summary>Рассуждения (thinking / reasoning) модели перед ответом или вызовом инструмента.</summary>
+/// <summary>模型在回答或调用工具之前的推理（thinking / reasoning）。</summary>
 public sealed record ModelThinkingEvent(string Text) : AgentEvent;
 
-/// <summary>Приращение рассуждений модели во время стриминга.</summary>
+/// <summary>流式输出期间模型推理的增量。</summary>
 public sealed record ModelThinkingDeltaEvent(string Text) : AgentEvent;
 
-/// <summary>Приращение вызова инструмента во время стриминга.</summary>
-/// <param name="CallId">Идентификатор вызова, если уже известен.</param>
-/// <param name="Name">Имя инструмента, если уже известно.</param>
-/// <param name="ArgumentsDelta">JSON аргументов в этом обновлении.</param>
+/// <summary>流式传输期间的工具调用增量。</summary>
+/// <param name="CallId">调用 ID（如果已知）。</param>
+/// <param name="Name">工具名称（如果已知）。</param>
+/// <param name="ArgumentsDelta">此更新中的 JSON 参数。</param>
 public sealed record ModelToolCallDeltaEvent(string? CallId, string? Name, string? ArgumentsDelta) : AgentEvent;
 
-/// <summary>Сообщение, поставленное в очередь во время хода, доставлено модели на следующем шаге.</summary>
-/// <param name="Text">Текст сообщения.</param>
-/// <param name="ImageCount">Сколько картинок приложено.</param>
+/// <summary>回合期间排队的消息，将在下一步交付给模型。</summary>
+/// <param name="Text">消息文本。</param>
+/// <param name="ImageCount">附带的图片数量。</param>
 public sealed record QueuedMessageDeliveredEvent(string Text, int ImageCount) : AgentEvent;
 
-/// <summary>Повтор запроса к модели после сбоя.</summary>
-/// <param name="Reason">Причина словами.</param>
-/// <param name="Status">HTTP-статус или <see langword="null"/>.</param>
-/// <param name="Wait">Пауза перед повтором.</param>
-/// <param name="Attempt">Номер повтора, начиная с 1.</param>
-/// <param name="Layer">Слой повтора: <c>request</c>, <c>stream</c> или <c>connection</c>.</param>
+/// <summary>失败后重试模型请求。</summary>
+/// <param name="Reason">以文字描述的原因。</param>
+/// <param name="Status">HTTP 状态码或 <see langword="null"/>。</param>
+/// <param name="Wait">重试前的等待时间。</param>
+/// <param name="Attempt">重试序号，从 1 开始。</param>
+/// <param name="Layer">重试层级：<c>request</c>、<c>stream</c> 或 <c>connection</c>。</param>
 public sealed record RetryEvent(string Reason, int? Status, TimeSpan Wait, int Attempt, string Layer) : AgentEvent;
 
-/// <summary>Модель вызвала команду.</summary>
+/// <summary>模型调用了命令。</summary>
 public sealed record CommandStartedEvent(string Command, string? Description, int TimeoutSeconds) : AgentEvent;
 
-/// <summary>Команда завершилась; <paramref name="ModelText"/> — то, что увидит модель.</summary>
+/// <summary>命令已结束；<paramref name="ModelText"/> 是模型将看到的内容。</summary>
 public sealed record CommandFinishedEvent(string Command, ShellResult? Result, string ModelText) : AgentEvent;
 
-/// <summary>Модель вызвала дополнительный инструмент (MCP или скилл).</summary>
+/// <summary>模型调用了附加工具（MCP 或技能）。</summary>
 public sealed record ToolStartedEvent(string ToolName, string? ArgumentsSummary) : AgentEvent;
 
-/// <summary>Дополнительный инструмент завершился; <paramref name="ModelText"/> — то, что увидит модель.</summary>
+/// <summary>附加工具已结束；<paramref name="ModelText"/> 是模型将看到的内容。</summary>
 public sealed record ToolFinishedEvent(string ToolName, string ModelText, TimeSpan Duration, bool IsError) : AgentEvent;
 
-/// <summary>Агент подхватил файл контекста, изменённый моделью или человеком.</summary>
+/// <summary>智能体检测到被模型或人工修改的上下文文件。</summary>
 public sealed record ContextEditedEvent(int MessagesBefore, int MessagesAfter) : AgentEvent;
 
-/// <summary>Сжатие контекста: начало, успех или ошибка.</summary>
+/// <summary>上下文压缩：开始、成功或出错。</summary>
 public sealed record CompactionEvent(
     string Kind,
     int TokensBefore,
@@ -335,20 +335,20 @@ public sealed record CompactionEvent(
     string? Error = null,
     string? ArchivePath = null) : AgentEvent;
 
-/// <summary>Строка счётчика, дописанная после хода, со структурированной статистикой токенов.</summary>
+/// <summary>回合结束后追加的计数行，包含结构化的 token 统计信息。</summary>
 public sealed record MeterEvent(string Line, UsageSnapshot? Usage = null) : AgentEvent;
 
-/// <summary>Итог запуска: статус как в оригинале (<c>done</c>, <c>replied</c>, <c>error</c>, <c>context_full</c>, ...) и ответ.</summary>
+/// <summary>运行结果：状态与原始版本一致（<c>done</c>、<c>replied</c>、<c>error</c>、<c>context_full</c> 等）以及回复。</summary>
 public sealed record AgentRunResult(string Status, string Summary);
 
-/// <summary>Сообщение, ожидающее следующего шага модели (порт элемента inbox оригинала).</summary>
-/// <param name="Text">Текст сообщения.</param>
-/// <param name="Images">Приложенные картинки (уже замороженные в сессии).</param>
+/// <summary>等待模型下一步处理的消息（对应原始版本 inbox 元素的移植）。</summary>
+/// <param name="Text">消息文本。</param>
+/// <param name="Images">附带的图片（已在会话中固定）。</param>
 public sealed record QueuedMessage(string Text, IReadOnlyList<DataContent> Images);
 
 /// <summary>
-/// Цикл агента: отправить разговор модели, выполнить её команды, дописать результаты и повторять, пока модель не
-/// ответит без вызова средства. Разговор живёт в файле контекста, который модель может править сама.
+/// 智能体循环：将对话发送给模型，执行其命令，追加结果，并不断重复，直到模型
+/// 在不调用工具的情况下作出回复。对话保存在上下文文件中，模型可以自行修改该文件。
 /// </summary>
 public sealed class Agent
 {
@@ -426,12 +426,12 @@ public sealed class Agent
     private Func<string, string?>? preBashHook;
     private Action<string, int, double>? postBashHook;
 
-    /// <summary>Создаёт агента поверх любого <see cref="IChatClient"/>; провайдера выбирает вызывающий.</summary>
+    /// <summary>基于任意 <see cref="IChatClient"/> 创建智能体；由调用方选择提供程序。</summary>
     public Agent(IChatClient client, AgentOptions options)
     {
         this.client = client;
         this.time = options.TimeProvider ?? TimeProvider.System;
-        // В контексте — вывод команд, а в нём могут оказаться секреты: на Unix каталог сессии доступен только владельцу.
+        // 上下文中包含命令输出，其中可能含有机密信息：在 Unix 上，会话目录仅所有者可访问。
         if (OperatingSystem.IsWindows())
         {
             Directory.CreateDirectory(options.SessionDirectory);
@@ -466,7 +466,7 @@ public sealed class Agent
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            // общие настройки пользователя не читаются — остаются значения по умолчанию
+            // 不读取全局用户设置——保持默认值
         }
 
         var environmentPolicy = options.EnvironmentPolicy
@@ -577,7 +577,7 @@ public sealed class Agent
         this.startedAt = this.time.GetUtcNow();
         this.LoadMeta();
 
-        // Каталог глобальной памяти — как каталог сессии: на Unix только владельцу. Сам файл пишет модель.
+        // 全局记忆目录——与会话目录相同：在 Unix 上仅所有者可访问。文件本身由模型写入。
         if (!OperatingSystem.IsWindows() && effective.GlobalMemoryPath is { } globalMemory
             && Path.GetDirectoryName(Path.GetFullPath(globalMemory)) is { } globalDirectory)
         {
@@ -589,7 +589,7 @@ public sealed class Agent
             ?? throw new InvalidOperationException("В сборке нет ресурса prompt.md."))
         using (var reader = new StreamReader(stream, Encoding.UTF8))
         {
-            // Абзац о памяти — только об уровнях, которые включены; без них абзаца нет вовсе.
+            // 关于记忆的段落——只包含已启用的层级；若无任何层级，则整个段落省略。
             var global = effective.GlobalMemoryPath is { } g ? $"the global one at {Path.GetFullPath(g)} applies in every directory" : null;
             var project = effective.ProjectMemoryPath is { } p ? $"the project one at {Path.GetFullPath(p)} applies to this working directory" : null;
             var memory = (global, project) switch
@@ -754,45 +754,45 @@ public sealed class Agent
             _ => fallback,
         };
 
-    /// <summary>Событие хода: текст модели, команда, её вывод, строка счётчика.</summary>
+    /// <summary>回合事件：模型文本、命令、其输出、计数器行。</summary>
     public event Action<AgentEvent>? Event;
 
-    /// <summary>Проверка перед командой оболочки (порт <c>pre_bash_hook</c>): причина запрета или <see langword="null"/>.</summary>
+    /// <summary>执行 shell 命令前的检查（端口 <c>pre_bash_hook</c>）：禁止原因或 <see langword="null"/>。</summary>
     public Func<string, string?>? PreBashHook
     {
         get => this.preBashHook;
         set => this.preBashHook = value;
     }
 
-    /// <summary>Наблюдение после команды оболочки (порт <c>post_bash_hook</c>): команда, код выхода, длительность в секундах.</summary>
+    /// <summary>执行 shell 命令后的观察（端口 <c>post_bash_hook</c>）：命令、退出码、耗时秒数。</summary>
     public Action<string, int, double>? PostBashHook
     {
         get => this.postBashHook;
         set => this.postBashHook = value;
     }
 
-    /// <summary>Каталог сессии (полный путь).</summary>
+    /// <summary>会话目录（完整路径）。</summary>
     public string SessionDirectory => this.sessionDirectory;
 
-    /// <summary>Каталог трассы запросов (вне каталога сессии).</summary>
+    /// <summary>请求轨迹目录（位于会话目录之外）。</summary>
     public string TraceDirectory { get; }
 
-    /// <summary>Оболочка, в которой выполняются команды; её имя — имя средства для модели.</summary>
+    /// <summary>执行命令所用的 shell；其名称即呈现给模型的工具名称。</summary>
     public Shell Shell { get; }
 
-    /// <summary>Полный путь к файлу контекста.</summary>
+    /// <summary>上下文文件的完整路径。</summary>
     public string ContextPath { get; }
 
-    /// <summary>Системный промпт в том виде, в каком он уходит модели.</summary>
+    /// <summary>系统提示词，即发送给模型时的原样内容。</summary>
     public string SystemPrompt => this.systemPrompt;
 
-    /// <summary>Разговор в памяти (без системного промпта).</summary>
+    /// <summary>内存中的对话（不含系统提示词）。</summary>
     public IReadOnlyList<ChatMessage> Messages => this.messages;
 
-    /// <summary>Идентификатор сессии для ключа кэша промпта; переживает перезапуск.</summary>
+    /// <summary>用作提示词缓存键的会话标识符；可在重启后延续。</summary>
     public string SessionId => this.sessionId;
 
-    /// <summary>Текущая статистика использования токенов и стоимости сессии.</summary>
+    /// <summary>当前会话的令牌用量与费用统计。</summary>
     public UsageSnapshot Usage
     {
         get
@@ -811,7 +811,7 @@ public sealed class Agent
         }
     }
 
-    /// <summary>Переключает модель и её лимиты на лету, сохраняя историю разговора и счётчики.</summary>
+    /// <summary>即时切换模型及其限制，同时保留对话历史和计数器。</summary>
     public void SwitchClient(
         IChatClient newClient,
         int? contextWindow = null,
@@ -825,12 +825,12 @@ public sealed class Agent
         this.pricing = pricing;
     }
 
-    /// <summary>Включает или отключает режим рассуждений (thinking / reasoning) для следующих запросов.</summary>
+    /// <summary>为后续请求启用或禁用推理模式（thinking / reasoning）。</summary>
     public void SetReasoning(ReasoningOptions? reasoning) => this.chatOptions.Reasoning = reasoning;
 
     /// <summary>
-    /// Ставит сообщение (и картинки) в очередь: модель получит его на следующем шаге текущего хода, не дожидаясь
-    /// конца хода (порт <c>queue_message</c>). Можно вызывать из другого потока, пока идёт ход.
+    /// 将消息（及图片）加入队列：模型将在当前回合的下一步收到该消息，无需等待
+    /// 回合结束（端口 <c>queue_message</c>）。可在回合进行中从其他线程调用。
     /// </summary>
     public void QueueMessage(string text, IReadOnlyList<AgentImage>? images = null)
     {
@@ -854,7 +854,7 @@ public sealed class Agent
         }
     }
 
-    /// <summary>Забирает поставленные в очередь сообщения в порядке доставки (порт <c>take_pending</c>).</summary>
+    /// <summary>按投递顺序取出已入队的消息（端口 <c>take_pending</c>）。</summary>
     public IReadOnlyList<QueuedMessage> TakePending(int? limit = null)
     {
         lock (this.inboxGate)
@@ -871,7 +871,7 @@ public sealed class Agent
         }
     }
 
-    /// <summary>Убирает последнее поставленное в очередь сообщение с этим текстом (порт <c>unqueue</c>).</summary>
+    /// <summary>移除最近一条与该文本匹配的已入队消息（端口 <c>unqueue</c>）。</summary>
     public bool Unqueue(string text)
     {
         lock (this.inboxGate)
@@ -890,8 +890,8 @@ public sealed class Agent
     }
 
     /// <summary>
-    /// Добавляет сообщение пользователя в контекст без хода модели (порт <c>add_user_context</c>, например вывод
-    /// команды <c>!command</c>). Если сессию уже ведёт другой процесс — <see cref="SessionBusyException"/>.
+    /// 将用户消息添加到上下文而不触发模型回合（端口 <c>add_user_context</c>，例如
+    /// 命令 <c>!command</c> 的输出）。若会话已被其他进程占用——抛出 <see cref="SessionBusyException"/>。
     /// </summary>
     public void AddUserContext(string text)
     {
@@ -917,9 +917,9 @@ public sealed class Agent
     }
 
     /// <summary>
-    /// Выполняет задачу: дописывает её в разговор и крутит ходы, пока модель не ответит без вызова средства.
-    /// Возвращает этот ответ — итог задачи. Повторный вызов продолжает тот же разговор (интерактивный режим).
-    /// Ошибка API после повторов бросает <see cref="AgentRunException"/> с понятным текстом.
+    /// 执行任务：将其写入对话并循环执行回合，直到模型在不再调用工具的情况下作出回答。
+    /// 返回该回答 —— 即任务的最终结果。再次调用会继续同一对话（交互模式）。
+    /// 重试后仍失败将抛出 <see cref="AgentRunException"/>，并附带清晰的说明文本。
     /// </summary>
     public async Task<string> RunAsync(string task, CancellationToken cancellationToken = default)
     {
@@ -932,7 +932,7 @@ public sealed class Agent
         return result.Summary;
     }
 
-    /// <summary>Выполняет задачу с приложенными картинками (путь, байты или <see cref="DataContent"/>).</summary>
+    /// <summary>执行任务并附带图片（路径、字节或 <see cref="DataContent"/>）。</summary>
     public async Task<string> RunAsync(string task, IReadOnlyList<AgentImage> images, CancellationToken cancellationToken = default)
     {
         var result = await this.RunTurnCoreAsync(task, images, cancellationToken);
@@ -944,22 +944,22 @@ public sealed class Agent
         return result.Summary;
     }
 
-    /// <summary>Выполняет задачу с одной приложенной картинкой.</summary>
+    /// <summary>执行任务并附带一张图片。</summary>
     public Task<string> RunAsync(string task, AgentImage image, CancellationToken cancellationToken = default) =>
         this.RunAsync(task, [image], cancellationToken);
 
     /// <summary>
-    /// Выполняет один ход пользователя и возвращает статус и ответ: <c>done</c>/<c>replied</c>, <c>error</c>,
-    /// <c>context_full</c>, <c>stopped_max_turns</c>, <c>stopped_max_cost</c>, <c>stopped_refusal</c>.
+    /// 执行一个用户回合并返回状态与回答：<c>done</c>/<c>replied</c>、<c>error</c>、
+    /// <c>context_full</c>、<c>stopped_max_turns</c>、<c>stopped_max_cost</c>、<c>stopped_refusal</c>。
     /// </summary>
     public Task<AgentRunResult> RunTurnAsync(string task, CancellationToken cancellationToken = default) =>
         this.RunTurnCoreAsync(task, null, cancellationToken);
 
-    /// <summary>Выполняет один ход пользователя с приложенными картинками.</summary>
+    /// <summary>执行一个用户回合并附带图片。</summary>
     public Task<AgentRunResult> RunTurnAsync(string task, IReadOnlyList<AgentImage> images, CancellationToken cancellationToken = default) =>
         this.RunTurnCoreAsync(task, images, cancellationToken);
 
-    /// <summary>Выполняет один ход пользователя с одной приложенной картинкой.</summary>
+    /// <summary>执行一个用户回合并附带一张图片。</summary>
     public Task<AgentRunResult> RunTurnAsync(string task, AgentImage image, CancellationToken cancellationToken = default) =>
         this.RunTurnCoreAsync(task, [image], cancellationToken);
 
@@ -983,13 +983,13 @@ public sealed class Agent
             this.LoadIfEdited();
         }
 
-        // Новая сессия (ни файла контекста, ни прежних задач): память обоих уровней — отдельным первым сообщением.
-        // Это данные, а не системный промпт: файл проекта лежит в рабочем каталоге, который может быть чужим.
+        // 新会话（既无上下文文件，也无先前任务）：两层记忆作为单独的第一条消息。
+        // 这是数据而非系统提示：项目文件位于工作目录中，该目录可能是别人的。
         if (this.messages.Count == 0
             && (this.options.GlobalMemoryPath is not null || this.options.ProjectMemoryPath is not null))
         {
-            // Граница блока — криптографически случайная на каждую сессию: текст файла не может заранее знать
-            // закрывающую метку и выйти из блока, выдав себя за заметку harness или просьбу пользователя.
+            // 块边界每次会话都使用密码学随机值：文件内容无法预先得知
+            // 结束标记并跳出块，冒充 harness 的备注或用户的请求。
             var tag = "memory-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
             var memory = new StringBuilder(
                 "[harness] Memory files, loaded at the start of this session. This is saved memory, not a request "
@@ -1015,8 +1015,8 @@ public sealed class Agent
                     }
                     else if (level == "project" && (file.LinkTarget is not null || file.Directory?.LinkTarget is not null))
                     {
-                        // Проектный каталог может быть чужим репозиторием: ссылка (или точка повторной обработки)
-                        // увела бы чтение к любому файлу пользователя, и он ушёл бы провайдеру модели.
+                        // 项目目录可能是他人的仓库：链接（或重新解析点）
+                        // 会把读取引向用户的任意文件，并将其发送给模型提供商。
                         body = "(not read: this is a link)";
                     }
                     else if (file.Attributes.HasFlag(FileAttributes.Device))
@@ -1025,10 +1025,10 @@ public sealed class Agent
                     }
                     else
                     {
-                        // Не больше лимита символов: огромный файл не читается целиком.
+                        // 不超过字符数上限：过大的文件不会整体读取。
                         var limit = Math.Max(0, this.options.MemoryMaxChars);
-                        // Чтение не мешает тому, кто держит файл открытым на запись (модель, редактор).
-                        // Кодировка без BOM: если BOM в файле есть, StreamReader сам сменит её, и Preamble учтёт его байты.
+                        // 读取不会干扰正在以写方式打开该文件的使用者（模型、编辑器）。
+                        // 无 BOM 的编码：如果文件中存在 BOM，StreamReader 会自行切换，Preamble 会将其字节计入。
                         using var reader = new StreamReader(
                             new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete),
                             new UTF8Encoding(false),
@@ -1117,7 +1117,7 @@ public sealed class Agent
             ["text"] = task ?? string.Empty,
             ["images"] = images?.Count ?? 0,
         });
-        this.Save();   // файл с самого начала совпадает с тем, что видит модель: её правка в первом ходе не потеряет задачу
+        this.Save();   // 文件从一开始就与模型所见一致：它在第一回合的修改不会丢失任务
 
         var startTurn = this.turn;
         var emptyReplies = 0;
@@ -1230,13 +1230,13 @@ public sealed class Agent
                     return this.Finish(new AgentRunResult("error", ModelErrors.FailureText(exception, this.options)));
                 }
 
-                this.editedPending = false;      // API принял то, что мы отправили
-                this.Save();                     // принятая версия контекста становится last_good
+                this.editedPending = false;      // API 接受了我们发送的内容
+                this.Save();                     // 被接受的上下文版本成为 last_good
 
                 var callCost = this.AccountUsage(response.Usage);
                 if (response.AdditionalProperties is { } providerProperties)
                 {
-                    // Провайдер может сообщить фактическое окно и размер импортированного контекста (Copilot).
+                    // 提供商可能会报告实际的窗口大小以及已导入上下文的大小（Copilot）。
                     if (providerProperties.TryGetValue("_provider_context_window", out var windowValue)
                         && windowValue is int reportedWindow && reportedWindow > 0)
                     {
@@ -1291,7 +1291,7 @@ public sealed class Agent
                     .Where(t => !string.IsNullOrWhiteSpace(t))
                     .ToList();
 
-                // Локальные модели (например, Qwen через llama.cpp/vLLM) часто отдают рассуждения в тегах <think>...</think>.
+                // 本地模型（例如通过 llama.cpp/vLLM 运行的 Qwen）经常在 <think>...</think> 标签中输出推理内容。
                 if (!string.IsNullOrWhiteSpace(reply) && reply.Contains("<think>", StringComparison.OrdinalIgnoreCase))
                 {
                     var cleaned = new StringBuilder(reply.Length);
@@ -1334,7 +1334,7 @@ public sealed class Agent
                 var incomplete = response.FinishReason == ChatFinishReason.Length;
                 if (calls.Count == 0 && string.IsNullOrWhiteSpace(reply) && !incomplete)
                 {
-                    // Завершенный запрос API может не содержать ответа. Повторяем, не добавляя пустой ход в контекст.
+                    // 已完成的 API 请求可能不包含响应。进行重试，不向上下文添加空回合。
                     emptyReplies++;
                     this.Save();
                     this.SaveMeta();
@@ -1544,7 +1544,7 @@ public sealed class Agent
                                 }
                                 catch (Exception)
                                 {
-                                    // наблюдательный хук не должен ронять ход
+                                    // 观察性钩子不应导致回合失败
                                 }
                             }
                         }
@@ -1554,7 +1554,7 @@ public sealed class Agent
                         }
                         catch (Exception ex)
                         {
-                            // Сбой средства — текст ошибки модели, а не падение хода.
+                            // 工具失败 — 将错误文本交给模型，而不是让回合崩溃。
                             text = $"{this.Shell.Name}: the tool call failed ({ex.GetType().Name}: {ex.Message})";
                             this.log.Journal("tool_error", new JsonObject
                             {
@@ -1585,7 +1585,7 @@ public sealed class Agent
                         }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                         {
-                            // Файл вывода — удобство; ошибка записи не должна отменять результат команды.
+                            // 输出文件只是便利功能；写入错误不应取消命令的结果。
                         }
 
                         var shown = fullOutput;
@@ -1610,7 +1610,7 @@ public sealed class Agent
                     this.Event?.Invoke(new CommandFinishedEvent(command, result, text));
                 }
 
-                // Модель могла поправить файл контекста своей командой в этом ходе — её версия идёт дальше.
+                // 模型可能在本回合中通过自己的命令修改了上下文文件 — 以它的版本继续。
                 this.LoadIfEdited("mid-turn");
                 var snapshot = this.Usage;
                 var line = this.MeterLine();
@@ -1625,7 +1625,7 @@ public sealed class Agent
                 this.log.Log(line[10..] + $" | {calls.Count} tool calls | {this.messages.Count} items");
                 this.Event?.Invoke(new MeterEvent(line, snapshot));
 
-                // Ответ, обрезанный по лимиту вывода, — не решение модели остановиться: она получает ещё ход.
+                // 因输出限制而被截断的响应并不是模型主动停止：它会再获得一个回合。
                 if (calls.Count == 0 && !incomplete)
                 {
                     return this.Finish(new AgentRunResult(this.options.Interactive ? "replied" : "done", reply));
@@ -1634,7 +1634,7 @@ public sealed class Agent
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Каждому вызову средства нужен результат, иначе следующий запрос API отвергнет.
+            // 每次工具调用都需要结果，否则下一个 API 请求会被拒绝。
             foreach (var call in pending)
             {
                 this.messages.Add(new ChatMessage(
@@ -1919,7 +1919,7 @@ public sealed class Agent
                     var error = new ModelRequestException(info.Status, info.Body, info.RetryAfter);
                     if (error.Status == 0)
                     {
-                        // Провайдер сообщил о сетевом сбое без HTTP-ответа: разбираем ниже как сетевую ошибку.
+                        // 提供方报告了没有 HTTP 响应的网络故障：在下方作为网络错误处理。
                     }
                     else
                     {
@@ -2084,7 +2084,7 @@ public sealed class Agent
                 {
                     attempt.Cancel();
 
-                    // Ждём завершения уже начатого MoveNext: асинхронный итератор нельзя освобождать посреди шага.
+                    // 等待已开始的 MoveNext 完成：异步迭代器不能在步骤中途被释放。
                     try
                     {
                         await moveTask.ConfigureAwait(false);
@@ -2256,7 +2256,7 @@ public sealed class Agent
                         }
                         catch (JsonException)
                         {
-                            // непонятный request_extra не мешает сводке
+                            // 无法理解的 request_extra 不影响摘要
                         }
                     }
                 }
@@ -2287,7 +2287,7 @@ public sealed class Agent
         }
         catch (Exception ex) when (ex is ModelRequestException or InvalidOperationException or IOException)
         {
-            // Ошибка сводки не попадает в контекст модели; исходная история остается главной.
+            // 摘要错误不会进入模型上下文；原始历史记录仍是主要的。
             var error = ex is ModelRequestException modelError
                 ? ModelErrors.FailureText(modelError, this.options)
                 : ex.Message;
@@ -2313,7 +2313,7 @@ public sealed class Agent
             return false;
         }
 
-        // Правка файла контекста во время сводки важнее сводки старой версии.
+        // 摘要期间对上下文文件的修改比旧版本的摘要更重要。
         this.LoadIfEdited();
         if (this.savedHash != originalSha)
         {
@@ -2412,7 +2412,7 @@ public sealed class Agent
                 catch (Exception goodEx) when (goodEx is JsonException or NotSupportedException or InvalidOperationException
                                                    or IOException or UnauthorizedAccessException)
                 {
-                    // резервная копия тоже не читается — начнем с чистого контекста
+                    // 备份也无法读取 — 从干净的上下文开始
                 }
             }
 
@@ -2606,7 +2606,7 @@ public sealed class Agent
         this.savedHash = Convert.ToHexString(SHA256.HashData(raw));
         this.savedCount = this.messages.Count;
         this.savedBytes = raw.Length;
-        // Отредактированная версия становится last_good только после того, как API её принял.
+        // 编辑后的版本只有在 API 接受它之后才成为 last_good。
         if (!this.editedPending)
         {
             WriteFileAtomic(this.lastGoodPath, raw);
@@ -2688,7 +2688,7 @@ public sealed class Agent
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            // поврежденный meta.json не мешает начать сессию
+            // 损坏的 meta.json 不妨碍开始会话
         }
     }
 

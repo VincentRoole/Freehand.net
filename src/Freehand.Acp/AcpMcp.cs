@@ -4,50 +4,50 @@ using System.Text.RegularExpressions;
 
 namespace Freehand.Acp;
 
-/// <summary>Проверенное описание MCP-сервера, переданного ACP-клиентом в <c>session/new</c> или <c>session/load</c>.</summary>
+/// <summary>ACP 客户端在 <c>session/new</c> 或 <c>session/load</c> 中传入的经过验证的 MCP 服务器描述。</summary>
 public sealed class AcpMcpServerSpec
 {
-    /// <summary>Имя сервера.</summary>
+    /// <summary>服务器名称。</summary>
     public required string Name { get; init; }
 
-    /// <summary>Транспорт: <c>stdio</c> или <c>http</c>.</summary>
+    /// <summary>传输方式：<c>stdio</c> 或 <c>http</c>。</summary>
     public required string Kind { get; init; }
 
-    /// <summary>Команда stdio-сервера.</summary>
+    /// <summary>stdio 服务器的命令。</summary>
     public string? Command { get; init; }
 
-    /// <summary>Аргументы stdio-сервера.</summary>
+    /// <summary>stdio 服务器的参数。</summary>
     public IReadOnlyList<string> Args { get; init; } = [];
 
-    /// <summary>Переменные окружения stdio-сервера (значения буквальные, без подстановки <c>${…}</c>).</summary>
+    /// <summary>stdio 服务器的环境变量（值为字面量，不做 <c>${…}</c> 替换）。</summary>
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>Рабочий каталог stdio-сервера (каталог проекта сессии).</summary>
+    /// <summary>stdio 服务器的工作目录（会话的项目目录）。</summary>
     public string? WorkingDirectory { get; init; }
 
-    /// <summary>Адрес Streamable HTTP сервера.</summary>
+    /// <summary>Streamable HTTP 服务器的地址。</summary>
     public string? Url { get; init; }
 
-    /// <summary>HTTP-заголовки (значения буквальные).</summary>
+    /// <summary>HTTP 头（值为字面量）。</summary>
     public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
 }
 
-/// <summary>Запись о сервере в списке сессии: глобальный или привязанный к ACP-клиенту (в том числе удалённый).</summary>
-/// <param name="Name">Имя сервера.</param>
-/// <param name="IsAcpManaged">Сервер пришёл от ACP-клиента.</param>
-/// <param name="IsAcpRemoved">Сервер больше не поставляется клиентом (надгробие: не откатываться к глобальному).</param>
-/// <param name="Socket">Частный сокет брокера сессии для привязанных серверов.</param>
+/// <summary>会话列表中的服务器记录：全局的或绑定到 ACP 客户端的（包括已移除的）。</summary>
+/// <param name="Name">服务器名称。</param>
+/// <param name="IsAcpManaged">服务器来自 ACP 客户端。</param>
+/// <param name="IsAcpRemoved">服务器不再由客户端提供（墓碑：不回退到全局配置）。</param>
+/// <param name="Socket">绑定服务器专用的会话代理私有套接字。</param>
 public sealed record AcpMcpServerEntry(string Name, bool IsAcpManaged, bool IsAcpRemoved, string? Socket);
 
-/// <summary>Привязка сессии к ACP-клиенту: частный сокет, активные имена и надгробия удалённых.</summary>
-/// <param name="Socket">Путь частного сокета брокера.</param>
-/// <param name="Names">Имена серверов, поставляемых текущим подключением.</param>
-/// <param name="Removed">Имена, удалённые из подключения (отсортированы).</param>
+/// <summary>会话与 ACP 客户端的绑定：私有套接字、活跃名称以及已移除服务器的墓碑。</summary>
+/// <param name="Socket">代理私有套接字的路径。</param>
+/// <param name="Names">当前连接所提供的服务器名称。</param>
+/// <param name="Removed">从连接中移除的名称（已排序）。</param>
 public sealed record AcpMcpBinding(string Socket, IReadOnlyList<string> Names, IReadOnlyList<string> Removed);
 
 /// <summary>
-/// Сессионные MCP-серверы клиента ACP (порт <c>acp_mcp.py</c>): проверка описаний, привязка к сессии с
-/// надгробиями, буквальные env/headers, приватные имена и заметка для модели.
+/// ACP 客户端的会话级 MCP 服务器（端口 <c>acp_mcp.py</c>）：描述校验、带墓碑的会话绑定、
+/// 字面量 env/headers、私有名称以及给模型的提示说明。
 /// </summary>
 public static class AcpMcp
 {
@@ -55,8 +55,8 @@ public static class AcpMcp
     private static readonly Regex HeaderNamePattern = new(@"\A[!#$%&'*+.^_`|~0-9A-Za-z-]+\z", RegexOptions.CultureInvariant);
     private static readonly Regex SessionIdPattern = new(@"\A[A-Za-z0-9][A-Za-z0-9_.-]*\z", RegexOptions.CultureInvariant);
 
-    /// <summary>Проверяет список <c>mcpServers</c> из параметров ACP и возвращает описания по именам.</summary>
-    /// <exception cref="AcpMcpValidationException">Конфигурация некорректна; сообщение не повторяет значения.</exception>
+    /// <summary>校验 ACP 参数中的 <c>mcpServers</c> 列表，并按名称返回描述。</summary>
+    /// <exception cref="AcpMcpValidationException">配置不正确；消息不重复具体值。</exception>
     public static Dictionary<string, AcpMcpServerSpec> ValidateServers(
         JsonNode? raw, string cwd, IEnumerable<string>? globalServerNames = null)
     {
@@ -187,7 +187,7 @@ public static class AcpMcp
         return result;
     }
 
-    /// <summary>Читает <c>session.json</c> каталога сессии как объект; отсутствие файла — пустой объект.</summary>
+    /// <summary>将会话目录下的 <c>session.json</c> 读取为对象；文件不存在时返回空对象。</summary>
     internal static JsonObject Metadata(string directory)
     {
         var path = Path.Combine(directory, "session.json");
@@ -201,10 +201,10 @@ public static class AcpMcp
     }
 
     /// <summary>
-    /// Привязка сессии к ACP-клиенту из <c>session.json</c> и <c>.state/acp-mcp.json</c>. Отсутствие маркера при
-    /// наличии истории имён — ошибка (fail closed), кроме переподключения (<paramref name="reconnect"/>).
+    /// 从 <c>session.json</c> 与 <c>.state/acp-mcp.json</c> 读取会话与 ACP 客户端的绑定。在存在名称历史
+    /// 而缺少标记时视为错误（fail closed），重连（<paramref name="reconnect"/>）时除外。
     /// </summary>
-    /// <exception cref="AcpMcpException">Привязка нечитаема; нужно переподключить ACP-клиент.</exception>
+    /// <exception cref="AcpMcpException">绑定不可读；需要重新连接 ACP 客户端。</exception>
     public static AcpMcpBinding? Binding(string directory, bool reconnect = false)
     {
         try
@@ -324,8 +324,8 @@ public static class AcpMcp
     }
 
     /// <summary>
-    /// Серверы сессии: глобальные имена и имена, привязанные к ACP-клиенту. Удалённые имена остаются надгробиями,
-    /// чтобы модель не получила одноимённый глобальный сервер.
+    /// 会话服务器：全局名称以及绑定到 ACP 客户端的名称。已移除的名称保留为墓碑，
+    /// 以避免模型获得同名的全局服务器。
     /// </summary>
     public static Dictionary<string, AcpMcpServerEntry> Servers(
         IEnumerable<string> globalServerNames, string directory)
@@ -349,22 +349,22 @@ public static class AcpMcp
         return known;
     }
 
-    /// <summary>Имена серверов сессии, которые видит модель (без удалённых надгробий).</summary>
+    /// <summary>模型可见的会话服务器名称（不含已移除的墓碑）。</summary>
     public static IReadOnlyList<string> SessionServerNames(IEnumerable<string> globalServerNames, string directory) =>
         Servers(globalServerNames, directory).Values.Where(entry => !entry.IsAcpRemoved).Select(entry => entry.Name).ToList();
 
-    /// <summary>Подставляет каталог сессии вместо <c>{session}</c> в команде моста MCP.</summary>
+    /// <summary>在 MCP 桥接命令中用会话目录替换 <c>{session}</c>。</summary>
     internal static string ResolveCommand(string command, string sessionDirectory) =>
         command.Replace("{session}", sessionDirectory, StringComparison.Ordinal);
 
-    /// <summary>Заметка <c>&lt;mcp_servers&gt;</c> для первого сообщения сессии — дословно как в оригинале.</summary>
+    /// <summary>用于会话首条消息的 <c>&lt;mcp_servers&gt;</c> 提示说明——与原文逐字一致。</summary>
     public static string Note(IEnumerable<string> names, string command) =>
         "<mcp_servers>\nMCP servers the person has set up, reached from bash: "
         + $"`{command} tools <server>` lists a server's tools, `{command} tools <server> <tool>` shows one with its "
         + $"input schema, and `{command} call <server> <tool> '<JSON arguments>'` calls it.\n"
         + string.Join("\n", names.Select(name => "- " + name)) + "\n</mcp_servers>";
 
-    /// <summary>Сохраняет картинку в <c>images/</c> сессии с очередным номером; возвращает имя файла.</summary>
+    /// <summary>将图片按递增编号保存到会话的 <c>images/</c> 目录；返回文件名。</summary>
     internal static string StoreImage(string directory, byte[] data)
     {
         var folder = Path.Combine(directory, "images");
@@ -403,7 +403,7 @@ public static class AcpMcp
         }
     }
 
-    /// <summary>MIME поддерживаемой картинки по первым байтам или <see langword="null"/>.</summary>
+    /// <summary>根据前几个字节判断受支持图片的 MIME 类型，否则返回 <see langword="null"/>。</summary>
     internal static string? ImageMime(ReadOnlySpan<byte> data)
     {
         if (data.StartsWith(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
@@ -429,10 +429,10 @@ public static class AcpMcp
         return null;
     }
 
-    /// <summary>Допустим ли идентификатор сессии для <c>session/load</c> (без обхода каталогов).</summary>
+    /// <summary>会话标识符对 <c>session/load</c> 而言是否有效（不允许目录遍历）。</summary>
     internal static bool IsValidSessionId(string? value) => value is not null && SessionIdPattern.IsMatch(value);
 
-    /// <summary>Буквальная строка (не пустая для имён, с NUL запрещён); <see langword="null"/>, если это не строка.</summary>
+    /// <summary>字面量字符串（名称不可为空，禁止包含 NUL）；若不是字符串则返回 <see langword="null"/>。</summary>
     private static string? ReadString(JsonNode? node) =>
         node is JsonValue value && value.GetValueKind() == JsonValueKind.String && value.TryGetValue<string>(out var text)
             ? text

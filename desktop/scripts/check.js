@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Статическая проверка настольной оболочки без Electron и node_modules:
-//   - обязательные файлы на месте, package.json корректен, файлы из build.files существуют;
-//   - каждый .js в desktop/ (кроме node_modules) проходит `node --check`;
-//   - хеши значков в build/icons.json совпадают с файлами.
+// 在没有 Electron 和 node_modules 的情况下对桌面外壳进行静态检查：
+//   - 必需文件存在，package.json 正确，build.files 中的文件存在；
+//   - desktop/ 中的每个 .js 文件（node_modules 除外）都通过 `node --check`；
+//   - build/icons.json 中的图标哈希与文件一致。
 const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
