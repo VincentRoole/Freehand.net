@@ -1,5 +1,4 @@
 using Freehand.Agents.Host;
-using Freehand.Core;
 using Xunit;
 
 namespace Freehand.Tests;
