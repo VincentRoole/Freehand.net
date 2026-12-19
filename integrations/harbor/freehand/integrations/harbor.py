@@ -1,13 +1,12 @@
-"""Адаптер Harbor: рантайм Freehand.NET (freehand-harbor) целиком работает внутри контейнера задачи.
+"""Harbor 适配器：Freehand.NET 的运行时（freehand-harbor）完全在任务容器内运行。
 
     PYTHONPATH=integrations/harbor harbor run -p tasks/<task> -a freehand.integrations.harbor:FreehandAgent \
         -m gpt-6-astra --ak reasoning_effort=high --ak api_base=http://<proxy>/v1
 
-api_base включает версию API (".../v1"); путь прокси с тегом сохраняется, например http://<host>:<port>/t/<job>/v1.
-Хост-сторона только загружает каталог сессии (src/ с опубликованным freehand-harbor, config.json, task.md,
-run.sh), запускает src/run.sh в контейнере, опрашивает .state/meta.json ради токенов и стоимости для Harbor и потом
-скачивает каталог сессии в logs_dir агента. В отличие от оригинала, в контейнере не нужен Python: там исполняется
-самодостаточная сборка Freehand.Harbor (её кладёт рядом publish.sh).
+api_base 包含 API 版本（".../v1"）；带标签的代理路径原样保留，例如 http://<host>:<port>/t/<job>/v1。
+宿主机一侧只负责上传会话目录（src/，其中是发布好的 freehand-harbor，以及 config.json、task.md、run.sh），
+在容器里启动 src/run.sh，轮询 .state/meta.json 把 token 数和费用报给 Harbor，最后把会话目录下载到代理的
+logs_dir。与原版不同，容器里不需要 Python：里面运行的是自包含的 Freehand.Harbor 构建（由 publish.sh 放到旁边）。
 """
 
 from __future__ import annotations
@@ -72,7 +71,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 RUN_SH = """#!/usr/bin/env bash
-# Freehand.NET runner для каталога сессии (режим контейнера): стартует один раз, правки src/ не перезапускают его.
+# 会话目录的 Freehand.NET 运行器（容器模式）：只启动一次，修改 src/ 不会让它重启。
 H="${FREEHAND_SESSION:-/freehand}"
 cd "$H" || exit 2
 mkdir -p log .state

@@ -31,29 +31,29 @@ const REQUIRED = [
 ];
 
 if (!existsSync(web)) {
-  console.error(`Нет каталога ${web}`);
+  console.error(`没有目录 ${web}`);
   process.exit(2);
 }
 const files = readdirSync(web).sort();
-for (const name of REQUIRED) if (!files.includes(name)) fail(`нет обязательного файла: ${name}`);
-for (const name of files) if (!REQUIRED.includes(name)) console.log(`лишний файл (не из оригинального web/): ${name}`);
+for (const name of REQUIRED) if (!files.includes(name)) fail(`缺少必需文件：${name}`);
+for (const name of files) if (!REQUIRED.includes(name)) console.log(`多余的文件（不来自原版 web/）：${name}`);
 
 // ---- index.html ---------------------------------------------------------------------------------------------------
 const html = readFileSync(join(web, "index.html"), "utf8");
-if (!html.includes('<html lang="en">')) fail('index.html: нет точной строки <html lang="en"> (её заменяет themed() сервера)');
-if (!html.includes('<html lang="en"')) fail("index.html: не найден корневой <html>");
+if (!html.includes('<html lang="en">')) fail('index.html：没有一行精确的 <html lang="en">（服务器的 themed() 会替换它）');
+if (!html.includes('<html lang="en"')) fail("index.html：找不到根元素 <html>");
 const refs = [];
 for (const m of html.matchAll(/<(script|link|img)\b[^>]*?\b(src|href)="([^"]+)"/g)) {
   refs.push({ tag: m[1], attr: m[2], url: m[3] });
 }
 for (const { tag, attr, url } of refs) {
   if (/^(data:|https?:|#)/.test(url)) continue;
-  if (!url.startsWith("/")) fail(`index.html: <${tag} ${attr}="${url}"> — путь не от корня сайта (/)`);
-  else if (!insideWeb(url)) fail(`index.html: <${tag} ${attr}="${url}"> — файла нет в wwwroot`);
+  if (!url.startsWith("/")) fail(`index.html：<${tag} ${attr}="${url}"> —— 路径不是从站点根目录（/）开始`);
+  else if (!insideWeb(url)) fail(`index.html：<${tag} ${attr}="${url}"> —— wwwroot 中没有这个文件`);
 }
 const scripts = refs.filter((r) => r.tag === "script" && r.attr === "src").map((r) => r.url);
 const sheets = refs.filter((r) => r.tag === "link" && r.attr === "href").map((r) => r.url);
-if (scripts.length < 14) fail(`index.html: найдено только ${scripts.length} <script src>`);
+if (scripts.length < 14) fail(`index.html：只找到 ${scripts.length} 个 <script src>`);
 
 // ---- JS 语法 -------------------------------------------------------------------------------------------------
 const jsFiles = files.filter((name) => name.endsWith(".js"));
@@ -68,25 +68,25 @@ for (const name of jsFiles) {
   const source = readFileSync(join(web, name), "utf8");
   // 形如 "/splash.svg" 的字面量（非 /api/...）
   for (const m of source.matchAll(/(["'`])(\/(?!api\/)[A-Za-z0-9_./-]+\.(?:svg|css|js|html|png|jpe?g|gif|ico|webp|woff2?))\1/g)) {
-    if (!insideWeb(m[2])) fail(`${name}: ссылка на ассет ${m[2]} — файла нет в wwwroot`);
+    if (!insideWeb(m[2])) fail(`${name}：引用了资源 ${m[2]} —— wwwroot 中没有这个文件`);
   }
   // шаблон `/logo-on-${theme}.svg` проверяем по конкретным темам
   if (source.includes("/logo-on-${theme}.svg")) {
     for (const theme of ["light", "dark"]) {
-      if (!insideWeb(`/logo-on-${theme}.svg`)) fail(`${name}: нет /logo-on-${theme}.svg`);
+      if (!insideWeb(`/logo-on-${theme}.svg`)) fail(`${name}：没有 /logo-on-${theme}.svg`);
     }
   }
   // относительные ссылки на файлы wwwroot (например "splash.svg" без ведущего слэша)
   for (const asset of knownAssets) {
     const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`(["'\`])${escaped}\\1`);
-    if (re.test(source)) fail(`${name}: относительная ссылка "${asset}" (нужно "/${asset}")`);
+    if (re.test(source)) fail(`${name}：相对链接 "${asset}"（应为 "/${asset}"）`);
   }
   // пути, характерные для Python-сервера
   for (const m of source.matchAll(/(["'`])(\/(?:static|web|src)\/[^"'`]*)\1/g)) {
-    fail(`${name}: путь Python-сервера ${m[2]}`);
+    fail(`${name}：Python 服务器的路径 ${m[2]}`);
   }
-  if (/["'`]file:\/\//.test(source)) fail(`${name}: литерал file://`);
+  if (/["'`]file:\/\//.test(source)) fail(`${name}：file:// 字面量`);
 }
 
 // ---- CSS url(...) -------------------------------------------------------------------------------------------------
@@ -95,7 +95,7 @@ for (const name of files.filter((f) => f.endsWith(".css"))) {
   for (const m of source.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"']+))\s*\)/g)) {
     const url = (m[1] ?? m[2] ?? m[3] ?? "").trim();
     if (!url || /^(data:|#|https?:)/.test(url)) continue;
-    if (!insideWeb(url.startsWith("/") ? url : "/" + url)) fail(`${name}: url(${url}) — файла нет в wwwroot`);
+    if (!insideWeb(url.startsWith("/") ? url : "/" + url)) fail(`${name}：url(${url}) —— wwwroot 中没有这个文件`);
   }
 }
 
@@ -111,16 +111,17 @@ for (const name of jsFiles) {
   }
 }
 if (listApi) {
-  console.log(`\nПути /api (${api.size}):`);
+  console.log(`\n/api 路径（${api.size}）：`);
   for (const path of [...api.keys()].sort()) console.log(`  ${path}  [${[...api.get(path)].sort().join(", ")}]`);
 }
 
 // ---- итог ---------------------------------------------------------------------------------------------------------
-console.log(`\nwwwroot: ${files.length} файлов (${jsFiles.length} .js, ${sheets.length} .css, ${scripts.length} <script> в index.html)`);
-console.log(`ссылок на ассеты в index.html: ${refs.length}; путей /api: ${api.size}`);
+console.log(`\nwwwroot：${files.length} 个文件（${jsFiles.length} 个 .js、${sheets.length} 个 .css、`
+  + `index.html 中 ${scripts.length} 个 <script>）`);
+console.log(`index.html 中的资源引用：${refs.length}；/api 路径：${api.size}`);
 if (errors.length) {
-  console.error(`\nОШИБКИ (${errors.length}):`);
+  console.error(`\n错误（${errors.length}）：`);
   for (const message of errors) console.error("  - " + message);
   process.exit(1);
 }
-console.log("ПРОВЕРКА ПРОЙДЕНА");
+console.log("检查通过");

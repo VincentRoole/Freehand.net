@@ -5,11 +5,11 @@ const path = require("node:path");
 
 let electron;
 try { electron = require("electron"); } catch {
-  console.error("run-electron: пакет electron не установлен — выполните npm install в каталоге desktop/");
+  console.error("run-electron：尚未安装 electron 包——请在 desktop/ 目录执行 npm install");
   process.exit(1);
 }
 if (typeof electron !== "string") {
-  console.error("run-electron: запускать нужно через Node, а не изнутри Electron");
+  console.error("run-electron：请通过 Node 运行，而不是在 Electron 内部运行");
   process.exit(1);
 }
 const root = path.resolve(__dirname, "..");
