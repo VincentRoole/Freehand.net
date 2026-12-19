@@ -193,38 +193,7 @@ public sealed class GoogleAuth
                 throw new AuthException($"Google credentials in {file} could not be read: {ex.Message}");
             }
 
-            var type = AuthHelpers.StringField(data, "type") ?? string.Empty;
-            if (type == "authorized_user")
-            {
-                var clientId = AuthHelpers.StringField(data, "client_id");
-                var clientSecret = AuthHelpers.StringField(data, "client_secret");
-                var refreshToken = AuthHelpers.StringField(data, "refresh_token");
-                if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret) || string.IsNullOrEmpty(refreshToken))
-                {
-                    throw new AuthException("Google authorized_user credentials are missing client_id, client_secret or refresh_token.");
-                }
-
-                return new AuthorizedUserCredential(
-                    clientId, clientSecret, refreshToken,
-                    AuthHelpers.StringField(data, "token_uri") is { Length: > 0 } uri ? uri : DefaultTokenUri);
-            }
-
-            if (type == "service_account")
-            {
-                var email = AuthHelpers.StringField(data, "client_email");
-                var key = AuthHelpers.StringField(data, "private_key");
-                if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(key))
-                {
-                    throw new AuthException("Google service_account credentials are missing client_email or private_key.");
-                }
-
-                return new ServiceAccountCredential(
-                    email, key,
-                    AuthHelpers.StringField(data, "token_uri") is { Length: > 0 } uri ? uri : DefaultTokenUri);
-            }
-
-            throw new AuthException(
-                $"Google application default credentials type \"{type}\" is not supported by Freehand.NET; use gcloud ADC, an authorized_user or a service_account file.");
+            return ParseCredential(data);
         }
 
         if (!string.IsNullOrEmpty(named))
@@ -247,15 +216,59 @@ public sealed class GoogleAuth
         return new MetadataCredential(host);
     }
 
+    /// <summary>
+    /// 解析 ADC 文件（<c>application_default_credentials.json</c> 或服务账号密钥）：
+    /// <c>authorized_user</c> 带 refresh token，<c>service_account</c> 用私钥签名；其他类型或缺少字段时抛出
+    /// <see cref="AuthException"/>。文件进来时解析一次，之后代码只面对这两种凭据。
+    /// </summary>
+    internal static GoogleCredential ParseCredential(JsonObject data)
+    {
+        var tokenUri = AuthHelpers.StringField(data, "token_uri");
+        if (tokenUri is { Length: 0 })
+        {
+            tokenUri = null;
+        }
+
+        switch (AuthHelpers.StringField(data, "type"))
+        {
+            case "authorized_user":
+            {
+                var clientId = AuthHelpers.StringField(data, "client_id");
+                var clientSecret = AuthHelpers.StringField(data, "client_secret");
+                var refreshToken = AuthHelpers.StringField(data, "refresh_token");
+                if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret) || string.IsNullOrEmpty(refreshToken))
+                {
+                    throw new AuthException("Google authorized_user credentials are missing client_id, client_secret or refresh_token.");
+                }
+
+                return new AuthorizedUserCredential(clientId, clientSecret, refreshToken, tokenUri ?? DefaultTokenUri);
+            }
+
+            case "service_account":
+            {
+                var email = AuthHelpers.StringField(data, "client_email");
+                var key = AuthHelpers.StringField(data, "private_key");
+                if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(key))
+                {
+                    throw new AuthException("Google service_account credentials are missing client_email or private_key.");
+                }
+
+                return new ServiceAccountCredential(email, key, tokenUri ?? DefaultTokenUri);
+            }
+
+            default:
+                throw new AuthException(
+                    $"Google application default credentials type \"{AuthHelpers.StringField(data, "type")}\" is not supported by Freehand.NET; use gcloud ADC, an authorized_user or a service_account file.");
+        }
+    }
+
     private async Task<bool> MetadataReachableAsync(string host, CancellationToken cancellationToken)
     {
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(3));
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get, $"http://{host}/computeMetadata/v1/instance/service-accounts/default/token");
-            request.Headers.TryAddWithoutValidation("Metadata-Flavor", "Google");
+            using var request = MetadataRequest(host);
             using var response = await this.http.SendAsync(request, timeout.Token).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }
@@ -271,9 +284,7 @@ public sealed class GoogleAuth
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            using var request = new HttpRequestMessage(
-                HttpMethod.Get, $"http://{host}/computeMetadata/v1/instance/service-accounts/default/token");
-            request.Headers.TryAddWithoutValidation("Metadata-Flavor", "Google");
+            using var request = MetadataRequest(host);
             using var response = await this.http.SendAsync(request, timeout.Token).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
@@ -297,34 +308,7 @@ public sealed class GoogleAuth
 
     private async Task<(string Token, double ExpiresIn)> RefreshAsync(GoogleCredential source, CancellationToken cancellationToken)
     {
-        Dictionary<string, string> fields;
-        string tokenUri;
-        if (source is AuthorizedUserCredential user)
-        {
-            tokenUri = user.TokenUri;
-            fields = new Dictionary<string, string>
-            {
-                ["grant_type"] = "refresh_token",
-                ["client_id"] = user.ClientId,
-                ["client_secret"] = user.ClientSecret,
-                ["refresh_token"] = user.RefreshToken,
-            };
-        }
-        else if (source is ServiceAccountCredential account)
-        {
-            tokenUri = account.TokenUri;
-            var assertion = this.BuildAssertion(account);
-            fields = new Dictionary<string, string>
-            {
-                ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                ["assertion"] = assertion,
-            };
-        }
-        else
-        {
-            throw new AuthException("Google credentials cannot be refreshed.");
-        }
-
+        var (tokenUri, fields) = RefreshFields(source, source is ServiceAccountCredential account ? this.BuildAssertion(account) : null);
         HttpResponseMessage response;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
@@ -371,6 +355,33 @@ public sealed class GoogleAuth
         }
     }
 
+    /// <summary>
+    /// 刷新请求的目标与表单：授权用户用 refresh token，服务账号用已签名的 JWT 断言（<paramref name="assertion"/>
+    /// 为空时抛出 <see cref="AuthException"/>）。
+    /// </summary>
+    internal static (string TokenUri, Dictionary<string, string> Fields) RefreshFields(GoogleCredential source, string? assertion)
+    {
+        switch (source)
+        {
+            case AuthorizedUserCredential user:
+                return (user.TokenUri, new Dictionary<string, string>
+                {
+                    ["grant_type"] = "refresh_token",
+                    ["client_id"] = user.ClientId,
+                    ["client_secret"] = user.ClientSecret,
+                    ["refresh_token"] = user.RefreshToken,
+                });
+            case ServiceAccountCredential account when assertion is not null:
+                return (account.TokenUri, new Dictionary<string, string>
+                {
+                    ["grant_type"] = "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                    ["assertion"] = assertion,
+                });
+            default:
+                throw new AuthException("Google credentials cannot be refreshed.");
+        }
+    }
+
     private string BuildAssertion(ServiceAccountCredential account)
     {
         var now = (long)this.time.GetUtcNow().ToUnixTimeSeconds();
@@ -404,6 +415,15 @@ public sealed class GoogleAuth
 
         var signature = rsa.SignData(Encoding.UTF8.GetBytes(unsigned), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         return unsigned + "." + AuthHelpers.Base64Url(signature);
+    }
+
+    /// <summary>GCE 元数据服务器上默认服务账号的令牌请求。</summary>
+    private static HttpRequestMessage MetadataRequest(string host)
+    {
+        var request = new HttpRequestMessage(
+            HttpMethod.Get, $"http://{host}/computeMetadata/v1/instance/service-accounts/default/token");
+        request.Headers.TryAddWithoutValidation("Metadata-Flavor", "Google");
+        return request;
     }
 
     private static (string Token, double ExpiresIn) ParseTokenResponse(JsonObject data)
@@ -449,11 +469,15 @@ public sealed class GoogleAuth
         return "HTTP error";
     }
 
-    private abstract record GoogleCredential;
+    /// <summary>已解析的 Google Cloud 凭据来源：授权用户、服务账号或 GCE 元数据服务器。</summary>
+    internal abstract record GoogleCredential;
 
-    private sealed record AuthorizedUserCredential(string ClientId, string ClientSecret, string RefreshToken, string TokenUri) : GoogleCredential;
+    /// <summary>gcloud ADC 的授权用户：用 refresh token 刷新。</summary>
+    internal sealed record AuthorizedUserCredential(string ClientId, string ClientSecret, string RefreshToken, string TokenUri) : GoogleCredential;
 
-    private sealed record ServiceAccountCredential(string Email, string PrivateKey, string TokenUri) : GoogleCredential;
+    /// <summary>服务账号：用 RS256 签名的 JWT 断言换取令牌。</summary>
+    internal sealed record ServiceAccountCredential(string Email, string PrivateKey, string TokenUri) : GoogleCredential;
 
-    private sealed record MetadataCredential(string Host) : GoogleCredential;
+    /// <summary>GCE 元数据服务器直接发放令牌。</summary>
+    internal sealed record MetadataCredential(string Host) : GoogleCredential;
 }

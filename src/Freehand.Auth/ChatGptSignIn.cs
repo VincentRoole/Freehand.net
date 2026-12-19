@@ -47,22 +47,7 @@ public sealed class ChatGptSignIn(AuthStore store)
                 reauth ? existing!.Email : null);
             var url = $"{store.AuthBase}/api/accounts/authorize?{AuthHelpers.Query(parameters)}";
             notify?.Invoke($"Continue with ChatGPT in your browser. If it does not open, visit:\n{url}");
-            if (openBrowser is null)
-            {
-                try
-                {
-                    using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-                }
-                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-                {
-                    // 浏览器未能打开：地址已通过 notify 传递。
-                }
-            }
-            else
-            {
-                await openBrowser(url).ConfigureAwait(false);
-            }
-
+            await OpenBrowserAsync(url, openBrowser).ConfigureAwait(false);
             result = await WaitAsync(callback.Completion, timeout, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -76,27 +61,61 @@ public sealed class ChatGptSignIn(AuthStore store)
         }
 
         var issued = IssuedClientId(result, reauth, clientId);
+        var token = await this.ExchangeCodeAsync(issued, result["code"], pkce.Verifier, callback.RedirectUri, cancellationToken)
+            .ConfigureAwait(false);
+        var claims = AuthHelpers.CheckIdToken(
+            IdTokenOf(token), issued, nonce, store.AuthBase, store.NowSeconds());
+        var subject = AuthHelpers.StringField(claims, "sub")!;
+        if (reauth && !string.IsNullOrEmpty(existing!.Subject) && subject != existing.Subject)
+        {
+            throw new AuthException("signed in as a different account; use `freehand login --new-account` to add it");
+        }
 
-        JsonObject token;
+        return this.SaveAccount(subject, claims, issued, hostId, token);
+    }
+
+    /// <summary>打开登录地址：调用方提供的打开函数，或系统默认浏览器（打不开时地址已经通过 notify 传出）。</summary>
+    private static async Task OpenBrowserAsync(string url, Func<string, Task>? openBrowser)
+    {
+        if (openBrowser is not null)
+        {
+            await openBrowser(url).ConfigureAwait(false);
+            return;
+        }
+
         try
         {
-            token = await store.PostFormAsync(
+            using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            // 浏览器未能打开：地址已通过 notify 传递。
+        }
+    }
+
+    /// <summary>用授权码换取令牌；失败时把 HTTP 状态/错误码或网络错误类型翻译成 <see cref="AuthException"/>。</summary>
+    private async Task<JsonObject> ExchangeCodeAsync(
+        string clientId, string code, string codeVerifier, string redirectUri, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await store.PostFormAsync(
                 $"{store.AuthBase}/api/accounts/oauth/token",
                 new Dictionary<string, string>
                 {
                     ["grant_type"] = "authorization_code",
-                    ["client_id"] = issued,
-                    ["code"] = result["code"],
-                    ["code_verifier"] = pkce.Verifier,
-                    ["redirect_uri"] = callback.RedirectUri,
+                    ["client_id"] = clientId,
+                    ["code"] = code,
+                    ["code_verifier"] = codeVerifier,
+                    ["redirect_uri"] = redirectUri,
                     ["resource"] = AuthStore.Resource,
                 },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (AuthHttpException ex)
         {
-            var code = AuthHelpers.ErrorCode(ex.Body);
-            throw new AuthException($"code exchange failed (HTTP {ex.Status}, {code ?? "no error code"}); run `freehand login` again");
+            var errorCode = AuthHelpers.ErrorCode(ex.Body);
+            throw new AuthException($"code exchange failed (HTTP {ex.Status}, {errorCode ?? "no error code"}); run `freehand login` again");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException or TimeoutException)
         {
@@ -107,20 +126,16 @@ public sealed class ChatGptSignIn(AuthStore store)
 
             throw new AuthException($"code exchange failed ({AuthHelpers.ErrorTypeName(ex)})");
         }
+    }
 
-        var idToken = AuthHelpers.StringField(token, "id_token");
-        if (string.IsNullOrEmpty(idToken))
-        {
-            throw new AuthException("token response did not contain an ID token");
-        }
+    /// <summary>令牌响应中的 ID token；没有则无法确认登录的是谁。</summary>
+    private static string IdTokenOf(JsonObject token) =>
+        AuthHelpers.StringField(token, "id_token")
+        ?? throw new AuthException("token response did not contain an ID token");
 
-        var claims = AuthHelpers.CheckIdToken(idToken, issued, nonce, store.AuthBase, store.NowSeconds());
-        var subject = AuthHelpers.StringField(claims, "sub")!;
-        if (reauth && !string.IsNullOrEmpty(existing!.Subject) && subject != existing.Subject)
-        {
-            throw new AuthException("signed in as a different account; use `freehand login --new-account` to add it");
-        }
-
+    /// <summary>写入账户（注册信息、令牌和套餐范围）并把它设为当前账户；返回是否为该账户的首次注册。</summary>
+    private SignInResult SaveAccount(string subject, JsonObject claims, string clientId, string hostId, JsonObject token)
+    {
         var data = store.Load();
         var accounts = data["accounts"] as JsonObject ?? new JsonObject();
         data["accounts"] = accounts;
@@ -129,7 +144,7 @@ public sealed class ChatGptSignIn(AuthStore store)
         account["subject"] = subject;
         account["email"] = claims["email"] is JsonValue emailValue && emailValue.TryGetValue<string>(out var email) ? email : null;
         account["issuer"] = claims["iss"] is JsonValue issuerValue && issuerValue.TryGetValue<string>(out var issuer) ? issuer : null;
-        account["client_id"] = issued;
+        account["client_id"] = clientId;
         account["ext_agent_host_id"] = hostId;
         store.ApplyTokenResponse(account, token);
         accounts[subject] = account;

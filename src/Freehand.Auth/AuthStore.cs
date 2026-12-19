@@ -187,13 +187,8 @@ public sealed class AuthStore
     public AuthAccount? Active()
     {
         var data = this.Load();
-        var active = AuthHelpers.StringField(data, "active");
-        if (string.IsNullOrEmpty(active) || data["accounts"] is not JsonObject accounts || accounts[active] is not JsonObject account)
-        {
-            return null;
-        }
-
-        return ToAccount(active, account);
+        var account = ActiveNode(data);
+        return account is null ? null : ToAccount(AuthHelpers.StringField(data, "active")!, account);
     }
 
     /// <summary>是否存在已登录的 ChatGPT 套餐：refresh token 和已授予的套餐权限。</summary>
@@ -331,7 +326,7 @@ public sealed class AuthStore
         return AuthHelpers.StringField(account, "access_token") ?? string.Empty;
     }
 
-    /// <summary>发送表单并返回 JSON 响应对象；错误状态为 <see cref="AuthHttpException"/>。</summary>
+    /// <summary>发送表单并返回 JSON 响应对象（空响应体视为空对象）；错误状态为 <see cref="AuthHttpException"/>。</summary>
     internal async Task<JsonObject> PostFormAsync(
         string url, IEnumerable<KeyValuePair<string, string>> fields,
         TimeSpan? timeout = null, CancellationToken cancellationToken = default)
@@ -340,49 +335,34 @@ public sealed class AuthStore
         {
             Content = new FormUrlEncodedContent(fields),
         };
-        request.Headers.TryAddWithoutValidation("Accept", "application/json");
-        request.Headers.TryAddWithoutValidation("User-Agent", "freehand");
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(timeout ?? TimeSpan.FromSeconds(60));
-        HttpResponseMessage response;
-        try
+        var text = await this.SendAsync(request, timeout, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(text))
         {
-            response = await this.http.SendAsync(request, cts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException("The auth request timed out.");
+            return new JsonObject();
         }
 
-        using (response)
-        {
-            var text = await response.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new AuthHttpException((int)response.StatusCode, text);
-            }
-
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                return new JsonObject();
-            }
-
-            return JsonNode.Parse(text) as JsonObject ?? throw new JsonException("The auth response is not a JSON object.");
-        }
+        return JsonNode.Parse(text) as JsonObject ?? throw new JsonException("The auth response is not a JSON object.");
     }
 
-    /// <summary>GET JSON 文档；错误状态为 <see cref="AuthHttpException"/>。</summary>
+    /// <summary>GET JSON 文档（空响应体为 <see langword="null"/>）；错误状态为 <see cref="AuthHttpException"/>。</summary>
     internal async Task<JsonNode?> GetJsonAsync(
         string url, string? token = null, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.TryAddWithoutValidation("Accept", "application/json");
-        request.Headers.TryAddWithoutValidation("User-Agent", "freehand");
         if (!string.IsNullOrEmpty(token))
         {
             request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {token}");
         }
 
+        var text = await this.SendAsync(request, timeout, cancellationToken).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
+    }
+
+    /// <summary>发送登录服务请求（<c>Accept: application/json</c>、<c>User-Agent: freehand</c>）并返回响应体文本；超时为 <see cref="TimeoutException"/>。</summary>
+    private async Task<string> SendAsync(HttpRequestMessage request, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        request.Headers.TryAddWithoutValidation("User-Agent", "freehand");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(timeout ?? TimeSpan.FromSeconds(60));
         HttpResponseMessage response;
@@ -403,7 +383,7 @@ public sealed class AuthStore
                 throw new AuthHttpException((int)response.StatusCode, text);
             }
 
-            return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
+            return text;
         }
     }
 
