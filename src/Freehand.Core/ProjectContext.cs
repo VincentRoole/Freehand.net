@@ -135,7 +135,8 @@ public static class ProjectContext
     /// </summary>
     public static IReadOnlyList<string> ProjectFiles(string directory)
     {
-        var cwd = Path.GetFullPath(directory);
+        // 去掉末尾分隔符：否则 Directory.GetParent 会把同一个目录当成自己的父目录，文件被列出两次。
+        var cwd = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         var root = Path.TrimEndingDirectorySeparator(GitRoot(cwd) ?? cwd);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var dirs = new List<string> { cwd };
