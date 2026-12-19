@@ -69,15 +69,13 @@
 <body>
 <div id="stack"></div>
 <script src="notice-sound.js"></script>
+<script src="words.js"></script>
 <script>
 "use strict";
 const LIFE = 7000, MOST = 3;
 const stack = document.getElementById("stack");
 const bridge = window.freehandNotice;
-const WORDS = {
-  en: { done: "Reply is ready", now: "now", close: "Dismiss", stopped: "Stopped" },
-  zh: { done: "回复已完成", now: "刚刚", close: "关闭", stopped: "已停止" },
-};
+// 卡片上的几个词与菜单、对话框共用 words.js 的两张表（WORDS、wordsFor 由它定义）；是否算中文也只在那里判断
 const CHECK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"'
   + ' stroke-linejoin="round"><path d="M3 6.4 5.1 8.4 9 3.9"/></svg>';
 const BANG = '<svg viewBox="0 0 12 12" fill="currentColor"><rect x="5" y="2.4" width="2" height="4.8" rx="1"/>'
@@ -139,7 +137,7 @@ function ring(ok) {
 }
 
 function show(note) {
-  const words = WORDS[String(note.lang || "").startsWith("zh") ? "zh" : "en"];
+  const words = wordsFor(note.lang);
   document.documentElement.classList.toggle("dark", Boolean(note.dark));
   document.documentElement.lang = note.lang || "en";
   for (const slot of [...stack.children]) if (note.id && slot.dataset.id === note.id) remove(slot);
@@ -153,12 +151,12 @@ function show(note) {
   mark.innerHTML = note.ok ? CHECK : BANG;
   art.append(icon, mark);
   const text = el("div", "text"), head = el("div", "head"), status = el("div", "status");
-  head.append(el("span", "title", note.title || "Freehand"), el("span", "when", words.now));
-  status.append(el("span", "body", note.ok ? words.done : (note.body || words.stopped)));
+  head.append(el("span", "title", note.title || "Freehand"), el("span", "when", words["notice.now"]));
+  status.append(el("span", "body", note.ok ? words["notice.done"] : (note.body || words["notice.stopped"])));
   text.append(head, status);
   const close = el("button", "close");
-  close.title = words.close;
-  close.setAttribute("aria-label", words.close);
+  close.title = words["notice.close"];
+  close.setAttribute("aria-label", words["notice.close"]);
   close.innerHTML = CROSS;
   close.addEventListener("click", (event) => { event.stopPropagation(); remove(slot); });
   card.append(art, text, close);

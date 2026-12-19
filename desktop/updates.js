@@ -92,8 +92,8 @@ function installerURL(release, platform, arch, packageType, releasesBase = confi
   return null;
 }
 
-// При autoInstallOnAppQuit=false загрузка ZIP ещё не просит Squirrel проверить и подготовить его.
-// Ждём родного подтверждения, прежде чем останавливать локальный сервис, не включая установку при выходе.
+// autoInstallOnAppQuit=false 时，下载 ZIP 还不会让 Squirrel 校验并准备好它。
+// 先等原生更新器确认，再停止本地服务；不开启“退出时安装”。
 function prepareMacInstall(nativeUpdater, timeoutMs = 120000) {
   return new Promise((resolve, reject) => {
     const finish = (error) => {
@@ -110,7 +110,8 @@ function prepareMacInstall(nativeUpdater, timeoutMs = 120000) {
   });
 }
 
-function createUpdates({ currentVersion, channel, platform, arch, packageType, macSigned,
+// *t*：取外壳自己文字的函数（main.js 按页面语言或系统语言给出），对话框与提示都经它说中文或英文
+function createUpdates({ currentVersion, channel, platform, arch, packageType, macSigned, t,
   getUpdater, showDialog, openExternal, callService, saveDrafts, prepareInstall, recoverService,
   releases = null, releasesUrl = configured().releases, apiUrl = configured().api }) {
   let pending = null, ready = null, autoUpdater = null, failed = false, prepared = false;
@@ -125,7 +126,7 @@ function createUpdates({ currentVersion, channel, platform, arch, packageType, m
       autoUpdater.autoInstallOnAppQuit = false;
       autoUpdater.allowPrerelease = channel === "preview";
       autoUpdater.channel = "latest";
-      // Установка channel включает в electron-updater понижение версии, поэтому после неё оно выключается.
+      // 设置 channel 会让 electron-updater 允许降级，所以设置之后把它关掉。
       autoUpdater.allowDowngrade = false;
       autoUpdater.on("error", () => { failed = true; ready = null; });
     }
@@ -134,28 +135,27 @@ function createUpdates({ currentVersion, channel, platform, arch, packageType, m
 
   async function manual(release, reason) {
     const url = installerURL(release, platform, arch, packageType, feed);
-    const answer = await showDialog({ type: "info", message: `Freehand ${release.tag_name.slice(1)} is available`,
-      detail: `${reason}\n${url ? "Download the installer for this computer, then install it manually."
-        : "No matching installer was found. Open the release page to review supported platforms."}`,
-      buttons: [url ? "Open installer download" : "Open release page", "Later"], cancelId: 1 });
-    if (answer.response !== 0) return { message: "Update postponed." };
+    const answer = await showDialog({ type: "info", message: t("updates.available", release.tag_name.slice(1)),
+      detail: `${reason}\n${url ? t("updates.manualInstaller") : t("updates.noInstaller")}`,
+      buttons: [url ? t("updates.openInstaller") : t("updates.openRelease"), t("updates.later")], cancelId: 1 });
+    if (answer.response !== 0) return { message: t("updates.postponed") };
     const page = url || (feed ? `${feed}/tag/${release.tag_name}` : "");
-    if (!page) return { message: "No download page is configured for this build. Install the new version manually." };
+    if (!page) return { message: t("updates.noDownloadPage") };
     await openExternal(page);
-    return { message: "Opened the official download. Finish tasks and close Freehand before replacing the app." };
+    return { message: t("updates.openedDownload") };
   }
 
   async function install() {
     const release = ready;
     let stopped = false;
-    const answer = await showDialog({ type: "info", message: `Freehand ${ready.tag_name.slice(1)} is ready`,
-      detail: "Installation waits until tasks and integrated terminals are finished.",
-      buttons: ["Restart and install", "Later"], cancelId: 1 });
-    if (answer.response !== 0) return { message: "Update downloaded. Check for updates again when ready to install." };
+    const answer = await showDialog({ type: "info", message: t("updates.ready", ready.tag_name.slice(1)),
+      detail: t("updates.installWaits"),
+      buttons: [t("updates.restartInstall"), t("updates.later")], cancelId: 1 });
+    if (answer.response !== 0) return { message: t("updates.downloaded") };
     try {
       const health = await callService("/api/ping");
       if (health.busy !== false) {
-        return { message: "Finish running tasks and close integrated terminals before installing." };
+        return { message: t("updates.finishTasks") };
       }
       if (platform === "darwin" && !prepared) {
         await prepareInstall();
@@ -167,69 +167,65 @@ function createUpdates({ currentVersion, channel, platform, arch, packageType, m
       stopped = true;
       updater().quitAndInstall(false, true);
       if (failed) throw new Error("Installer refused the update");
-      return { message: "Restarting to install the update." };
+      return { message: t("updates.restarting") };
     } catch {
       if (stopped) {
-        try { await recoverService(); } catch { /* панель Service Health предложит восстановление */ }
+        try { await recoverService(); } catch { /* "服务健康"面板会提供恢复 */ }
       }
-      if (!ready) return manual(release,
-        "Update verification or installation failed. No automatic update was installed.");
-      return { message: "Installation could not start. Your update is kept; check Service Health and try again." };
+      if (!ready) return manual(release, t("updates.verificationFailed"));
+      return { message: t("updates.couldNotStart") };
     }
   }
 
   async function check() {
     if (ready) return install();
     if (!releases && !apiUrl) {
-      return { message: "Updates are not configured for this build. Install a new version manually." };
+      return { message: t("updates.notConfigured") };
     }
     const release = latestRelease(await discover(channel), currentVersion, channel);
-    if (!release) return { message: `You're up to date on the ${channel} channel.` };
+    if (!release) return { message: t("updates.upToDate", channel) };
     if ((platform === "darwin" && !macSigned) || (platform === "linux" && !["AppImage", "deb"].includes(packageType))
       || !installerNames(release.tag_name.slice(1), platform, arch, packageType).length) {
-      return manual(release, platform === "darwin"
-        ? "This Mac build cannot install updates in place: a Developer ID signature is required."
-        : "This package cannot install updates in place.");
+      return manual(release, platform === "darwin" ? t("updates.macUnsigned") : t("updates.packageManual"));
     }
     try {
       failed = false;
       const engine = updater();
-      // Привязать метаданные и загрузки к выбранному релизу, а не к стабильному /latest у GitHub.
+      // 把元数据和下载绑定到选定的版本，而不是 GitHub 稳定版的 /latest。
       engine.setFeedURL({ provider: "generic", url: `${feed}/download/${release.tag_name}/`,
         channel: "latest", useMultipleRangeRequest: false });
       const found = await engine.checkForUpdates();
       if (!found || found.updateInfo.version !== release.tag_name.slice(1)) throw new Error("Missing update metadata");
       if (platform === "darwin" && found.updateInfo.freehandMacSigned !== true) {
-        return manual(release, "This release is not marked Developer ID signed; automatic installation is disabled.");
+        return manual(release, t("updates.releaseUnsigned"));
       }
       const version = release.tag_name.slice(1);
       const expected = platform === "darwin"
         ? `Freehand-${version}${arch === "arm64" ? "-arm64" : ""}-mac.zip`
         : installerNames(version, platform, arch, packageType)[0];
-      // MacUpdater иначе разрешает откат на Intel, если сломанная лента не содержит ZIP для Apple Silicon.
+      // 否则 MacUpdater 会在损坏的源里没有 Apple Silicon 的 ZIP 时，允许退回到 Intel 版本。
       if (!found.updateInfo.files?.some((file) => file.url === expected && typeof file.sha512 === "string")) {
         throw new Error("Missing update for this architecture and package");
       }
       if (found.isUpdateAvailable === false) {
-        return manual(release, "This update cannot be installed automatically on this system.");
+        return manual(release, t("updates.notAutomatic"));
       }
-      const answer = await showDialog({ type: "info", message: `Freehand ${found.updateInfo.version} is available`,
-        detail: "Download the update? You will be asked again before restarting to install.",
-        buttons: ["Download", "Later"], cancelId: 1 });
-      if (answer.response !== 0) return { message: "Update postponed." };
+      const answer = await showDialog({ type: "info", message: t("updates.available", found.updateInfo.version),
+        detail: t("updates.downloadQuestion"), buttons: [t("updates.download"), t("updates.later")], cancelId: 1 });
+      if (answer.response !== 0) return { message: t("updates.postponed") };
       await engine.downloadUpdate();
       if (failed) throw new Error("Update download failed");
       ready = release;
       prepared = false;
     } catch {
-      return manual(release, "Automatic update failed. Check your connection or use the official installer.");
+      return manual(release, t("updates.automaticFailed"));
     }
     return install();
   }
 
   return function checkUpdates() {
     if (!pending) pending = check().catch(() => ({
-      message: "Update check failed. Check your connection and try again; no update was installed.",
+      message: t("updates.checkFailed"),
     })).finally(() => { pending = null; });
     return pending;
   };

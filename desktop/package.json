@@ -33,6 +33,7 @@
       "notice.html",
       "notice-preload.js",
       "notice-sound.js",
+      "words.js",
       "build/icon-mac.png",
       "updates.js",
       "development.js"
