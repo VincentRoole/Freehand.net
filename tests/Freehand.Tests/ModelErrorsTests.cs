@@ -254,6 +254,28 @@ public sealed class ModelErrorsTests
     }
 
     [Fact]
+    public void ErrorDetail_PrefersTheErrorMessage_ThenItsDetailAndDescription_ThenTheTopLevelDetail()
+    {
+        Assert.Equal("str", ModelErrors.ErrorDetail("""{"error": "str"}"""));
+        Assert.Equal("d", ModelErrors.ErrorDetail("""{"error": {"detail": "d"}}"""));
+        Assert.Equal("desc", ModelErrors.ErrorDetail("""{"error": {"error_description": "desc"}}"""));
+        Assert.Equal("m", ModelErrors.ErrorDetail("""{"error": {"message": "m", "detail": "d", "error_description": "x"}}"""));
+
+        // 空白或非字符串的字段被跳过；都没有时退到顶层 detail，再没有就按文本处理（原样返回）。
+        Assert.Equal("top", ModelErrors.ErrorDetail("""{"error": {"message": " ", "detail": 5, "other": "x"}, "detail": "top"}"""));
+        Assert.Equal("""{"error": {"message": 5, "detail": 7}}""", ModelErrors.ErrorDetail("""{"error": {"message": 5, "detail": 7}}"""));
+        Assert.Equal("""{"error": {"other": "x"}}""", ModelErrors.ErrorDetail("""{"error": {"other": "x"}}"""));
+        Assert.Equal("d", ModelErrors.ErrorDetail("""{"error": null, "detail": "d"}"""));
+        Assert.Equal("""{"error": null}""", ModelErrors.ErrorDetail("""{"error": null}"""));
+
+        // 没有 error 键时对象本身就是“错误对象”；字符串里再嵌 JSON 时取最里层。
+        Assert.Equal("root", ModelErrors.ErrorDetail("""{"message": "root"}"""));
+        Assert.Equal("root desc", ModelErrors.ErrorDetail("""{"error_description": "root desc"}"""));
+        Assert.Equal("deep", ModelErrors.ErrorDetail("""{"error": "{\"detail\": \"deep\"}"}"""));
+        Assert.Equal("deep", ModelErrors.ErrorDetail("""{"detail": "{\"message\": \"deep\"}"}"""));
+    }
+
+    [Fact]
     public void RejectsTranscriptEdit_400Always_422OnlyForSchemaErrors_200OnlyForValidationOfToolPairs()
     {
         Assert.True(ModelErrors.RejectsTranscriptEdit(new ModelRequestException(400, "anything")));
