@@ -102,12 +102,72 @@ public static class SessionJournal
     /// </summary>
     public static List<JsonObject> Timeline(string dir, List<JsonObject>? records, int first)
     {
+        var raw = Fold(records ?? Journal(dir));
+        // 回退只作用于它之前的条目：按顺序把条目放进结果，遇到回退就截掉结果里对应的提问及其后内容。
+        var result = new List<JsonObject>();
+        foreach (var entry in raw)
+        {
+            if (WebJson.GetString(entry, "kind") == "rewind")
+            {
+                TruncateAtRewind(result, entry, first);
+            }
+            else
+            {
+                result.Add(entry);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>没有状态的日志事件 → 时间线条目。</summary>
+    private static readonly Dictionary<string, Func<JsonObject, JsonObject>> EntryMappers = new(StringComparer.Ordinal)
+    {
+        ["user"] = UserEntry,
+        ["assistant"] = ev => WebJson.Obj(
+            ("kind", "assistant"), ("text", WebJson.GetString(ev, "text")), ("ts", ev["ts"]?.DeepClone())),
+        ["interrupt"] = ev => WebJson.Obj(("kind", "interrupt"), ("ts", ev["ts"]?.DeepClone())),
+        ["reasoning"] = ev => WebJson.Obj(
+            ("kind", "reasoning"), ("text", WebJson.GetString(ev, "text")), ("ts", ev["ts"]?.DeepClone())),
+        ["transcript_edit"] = ev => WebJson.Obj(
+            ("kind", "edit"),
+            ("you", WebJson.GetString(ev, "when") == "between turns"),
+            ("before", ev["items_before"]?.DeepClone()),
+            ("after", ev["items_after"]?.DeepClone()),
+            ("tokens_before", ev["tokens_before"]?.DeepClone()),
+            ("tokens_after_est", ev["tokens_after_est"]?.DeepClone()),
+            ("images_before", ev["images_before"]?.DeepClone()),
+            ("images_after", ev["images_after"]?.DeepClone()),
+            ("viewed", ev["viewed"]?.DeepClone())),
+        ["compaction"] = CompactionEntry,
+        ["compaction_failed"] = CompactionEntry,
+        ["changes"] = ev => WebJson.Obj(
+            ("kind", "changes"), ("files", ev["files"]?.DeepClone() ?? new JsonArray()),
+            ("commit", ev["commit"]?.DeepClone()), ("to", ev["to"]?.DeepClone())),
+        ["rewind"] = ev => WebJson.Obj(("kind", "rewind"), ("users", ev["users"]?.DeepClone())),
+        ["refusal"] = ev => WebJson.Obj(("kind", "refusal"), ("details", ev["details"]?.DeepClone())),
+        ["turn_end"] = ev => WebJson.Obj(
+            ("kind", "turn_end"), ("status", ev["status"]?.DeepClone()),
+            ("summary", WebJson.GetString(ev, "summary")), ("ts", ev["ts"]?.DeepClone())),
+        ["model_call"] = ev => WebJson.Obj(
+            ("kind", "step"), ("model", ev["model"]?.DeepClone()),
+            ("input_tokens", ev["input_tokens"]?.DeepClone()),
+            ("cached_tokens", ev["cached_tokens"]?.DeepClone()),
+            ("output_tokens", ev["output_tokens"]?.DeepClone())),
+    };
+
+    /// <summary>
+    /// 把日志事件整理成时间线条目：工具调用与它的结果合并成一条，未被答复的调用在下一个回合事件前结束
+    /// （被中断的标记为 stopped）；<c>finish</c> 工具调用只留下摘要。
+    /// </summary>
+    private static List<JsonObject> Fold(List<JsonObject> records)
+    {
         var raw = new List<JsonObject>();
         JsonObject? pending = null;
-        foreach (var ev in records ?? Journal(dir))
+        foreach (var ev in records)
         {
             var kind = WebJson.GetString(ev, "kind");
-            if (kind is "user" or "interrupt" or "assistant" or "rewind" && pending is not null)
+            if (pending is not null && kind is "user" or "interrupt" or "assistant" or "rewind")
             {
                 pending["stopped"] = kind == "interrupt";
                 raw.Add(pending);
@@ -116,119 +176,23 @@ public static class SessionJournal
 
             switch (kind)
             {
-                case "user":
-                    if (WebJson.IsTrue(ev, "context_only"))
-                    {
-                        raw.Add(WebJson.Obj(("kind", "shared"), ("text", WebJson.GetString(ev, "text"))));
-                    }
-                    else
-                    {
-                        raw.Add(WebJson.Obj(
-                            ("kind", "user"),
-                            ("text", UserText(WebJson.GetString(ev, "text"))),
-                            ("queued", WebJson.IsTrue(ev, "queued")),
-                            ("images", WebJson.GetInt(ev, "images")),
-                            ("ts", ev["ts"]?.DeepClone())));
-                    }
-
-                    break;
-                case "assistant":
-                    raw.Add(WebJson.Obj(
-                        ("kind", "assistant"), ("text", WebJson.GetString(ev, "text")), ("ts", ev["ts"]?.DeepClone())));
-                    break;
                 case "tool_call":
                     if (pending is not null)
                     {
                         raw.Add(pending);
                     }
 
-                    JsonObject args;
-                    try
-                    {
-                        args = JsonNode.Parse(WebJson.GetString(ev, "args", "{}")) as JsonObject ?? new JsonObject();
-                    }
-                    catch (JsonException)
-                    {
-                        args = WebJson.Obj(("_truncated", WebJson.GetString(ev, "args")));
-                    }
-
-                    if (WebJson.GetString(ev, "tool") == "finish")
-                    {
-                        pending = null;
-                        raw.Add(WebJson.Obj(
-                            ("kind", "finish"), ("summary", WebJson.GetString(args, "summary")),
-                            ("ts", ev["ts"]?.DeepClone())));
-                    }
-                    else
-                    {
-                        pending = WebJson.Obj(
-                            ("kind", WebJson.GetString(ev, "tool")),
-                            ("args", args),
-                            ("result", null),
-                            ("ts", ev["ts"]?.DeepClone()));
-                    }
-
+                    pending = ToolCallEntry(ev, raw);
                     break;
                 case "tool_result":
-                    if (pending is not null && WebJson.GetString(pending, "kind") == WebJson.GetString(ev, "tool"))
+                    pending = AttachResult(ev, pending, raw);
+                    break;
+                default:
+                    if (EntryMappers.TryGetValue(kind, out var map))
                     {
-                        pending["result"] = ev.DeepClone();
-                        raw.Add(pending);
-                        pending = null;
+                        raw.Add(map(ev));
                     }
 
-                    break;
-                case "transcript_edit":
-                    raw.Add(WebJson.Obj(
-                        ("kind", "edit"),
-                        ("you", WebJson.GetString(ev, "when") == "between turns"),
-                        ("before", ev["items_before"]?.DeepClone()),
-                        ("after", ev["items_after"]?.DeepClone()),
-                        ("tokens_before", ev["tokens_before"]?.DeepClone()),
-                        ("tokens_after_est", ev["tokens_after_est"]?.DeepClone()),
-                        ("images_before", ev["images_before"]?.DeepClone()),
-                        ("images_after", ev["images_after"]?.DeepClone()),
-                        ("viewed", ev["viewed"]?.DeepClone())));
-                    break;
-                case "compaction":
-                case "compaction_failed":
-                    raw.Add(WebJson.Obj(
-                        ("kind", kind),
-                        ("tokens_before", ev["tokens_before"]?.DeepClone()),
-                        ("estimated_tokens_after", ev["estimated_tokens_after"]?.DeepClone()),
-                        ("error", ev["error"]?.DeepClone()),
-                        ("archive", ev["archive"]?.DeepClone()),
-                        ("fallback", ev["fallback"]?.DeepClone())));
-                    break;
-                case "interrupt":
-                    raw.Add(WebJson.Obj(("kind", "interrupt"), ("ts", ev["ts"]?.DeepClone())));
-                    break;
-                case "reasoning":
-                    raw.Add(WebJson.Obj(
-                        ("kind", "reasoning"), ("text", WebJson.GetString(ev, "text")), ("ts", ev["ts"]?.DeepClone())));
-                    break;
-                case "changes":
-                    raw.Add(WebJson.Obj(
-                        ("kind", "changes"), ("files", ev["files"]?.DeepClone() ?? new JsonArray()),
-                        ("commit", ev["commit"]?.DeepClone()), ("to", ev["to"]?.DeepClone())));
-                    break;
-                case "rewind":
-                    raw.Add(WebJson.Obj(("kind", "rewind"), ("users", ev["users"]?.DeepClone())));
-                    break;
-                case "refusal":
-                    raw.Add(WebJson.Obj(("kind", "refusal"), ("details", ev["details"]?.DeepClone())));
-                    break;
-                case "turn_end":
-                    raw.Add(WebJson.Obj(
-                        ("kind", "turn_end"), ("status", ev["status"]?.DeepClone()),
-                        ("summary", WebJson.GetString(ev, "summary")), ("ts", ev["ts"]?.DeepClone())));
-                    break;
-                case "model_call":
-                    raw.Add(WebJson.Obj(
-                        ("kind", "step"), ("model", ev["model"]?.DeepClone()),
-                        ("input_tokens", ev["input_tokens"]?.DeepClone()),
-                        ("cached_tokens", ev["cached_tokens"]?.DeepClone()),
-                        ("output_tokens", ev["output_tokens"]?.DeepClone())));
                     break;
             }
         }
@@ -238,33 +202,85 @@ public static class SessionJournal
             raw.Add(pending);
         }
 
-        var result = new List<JsonObject>();
-        foreach (var entry in raw)
+        return raw;
+    }
+
+    private static JsonObject UserEntry(JsonObject ev) => WebJson.IsTrue(ev, "context_only")
+        ? WebJson.Obj(("kind", "shared"), ("text", WebJson.GetString(ev, "text")))
+        : WebJson.Obj(
+            ("kind", "user"),
+            ("text", UserText(WebJson.GetString(ev, "text"))),
+            ("queued", WebJson.IsTrue(ev, "queued")),
+            ("images", WebJson.GetInt(ev, "images")),
+            ("ts", ev["ts"]?.DeepClone()));
+
+    private static JsonObject CompactionEntry(JsonObject ev) => WebJson.Obj(
+        ("kind", WebJson.GetString(ev, "kind")),
+        ("tokens_before", ev["tokens_before"]?.DeepClone()),
+        ("estimated_tokens_after", ev["estimated_tokens_after"]?.DeepClone()),
+        ("error", ev["error"]?.DeepClone()),
+        ("archive", ev["archive"]?.DeepClone()),
+        ("fallback", ev["fallback"]?.DeepClone()));
+
+    /// <summary>工具调用条目；<c>finish</c> 直接写入摘要并返回 <see langword="null"/>（没有待合并的调用）。</summary>
+    private static JsonObject? ToolCallEntry(JsonObject ev, List<JsonObject> raw)
+    {
+        JsonObject args;
+        try
         {
-            if (WebJson.GetString(entry, "kind") != "rewind")
-            {
-                result.Add(entry);
-                continue;
-            }
+            args = JsonNode.Parse(WebJson.GetString(ev, "args", "{}")) as JsonObject ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            args = WebJson.Obj(("_truncated", WebJson.GetString(ev, "args")));
+        }
 
-            var starts = new List<int>();
-            for (var i = 0; i < result.Count; i++)
-            {
-                if (WebJson.GetString(result[i], "kind") == "user" && !WebJson.IsTrue(result[i], "queued"))
-                {
-                    starts.Add(i);
-                }
-            }
+        if (WebJson.GetString(ev, "tool") == "finish")
+        {
+            raw.Add(WebJson.Obj(
+                ("kind", "finish"), ("summary", WebJson.GetString(args, "summary")),
+                ("ts", ev["ts"]?.DeepClone())));
+            return null;
+        }
 
-            var n = Math.Max(0, WebJson.GetInt(entry, "users") - first);
-            var from = n < starts.Count ? starts[n] : result.Count;
-            if (from < result.Count)
+        return WebJson.Obj(
+            ("kind", WebJson.GetString(ev, "tool")),
+            ("args", args),
+            ("result", null),
+            ("ts", ev["ts"]?.DeepClone()));
+    }
+
+    /// <summary>结果属于同一个待答复的调用时合并并写入，否则调用仍待答复。</summary>
+    private static JsonObject? AttachResult(JsonObject ev, JsonObject? pending, List<JsonObject> raw)
+    {
+        if (pending is not null && WebJson.GetString(pending, "kind") == WebJson.GetString(ev, "tool"))
+        {
+            pending["result"] = ev.DeepClone();
+            raw.Add(pending);
+            return null;
+        }
+
+        return pending;
+    }
+
+    /// <summary>回退事件：删掉到此为止的第 <c>users</c> 个提问（扣除本页之前的 first 个）及其后的全部条目。</summary>
+    private static void TruncateAtRewind(List<JsonObject> result, JsonObject rewind, int first)
+    {
+        var starts = new List<int>();
+        for (var i = 0; i < result.Count; i++)
+        {
+            if (WebJson.GetString(result[i], "kind") == "user" && !WebJson.IsTrue(result[i], "queued"))
             {
-                result.RemoveRange(from, result.Count - from);
+                starts.Add(i);
             }
         }
 
-        return result;
+        var n = Math.Max(0, WebJson.GetInt(rewind, "users") - first);
+        var from = n < starts.Count ? starts[n] : result.Count;
+        if (from < result.Count)
+        {
+            result.RemoveRange(from, result.Count - from);
+        }
     }
 
     /// <summary>作为界面事件的会话历史（相当于 control.history）。</summary>
@@ -377,42 +393,50 @@ public static class SessionJournal
                         ("commit", e["commit"]?.DeepClone()), ("to", e["to"]?.DeepClone())));
                     break;
                 default:
-                    var result = e["result"] as JsonObject;
-                    var args = e["args"] as JsonObject ?? new JsonObject();
-                    entry = WebJson.Obj(
-                        ("type", "tool"), ("name", kind), ("args", args), ("done", result is not null),
-                        ("ok", true), ("status", ""), ("at", result?["ts"]?.DeepClone()));
-                    if (result is not null && result.ContainsKey("exit_code"))
-                    {
-                        var took = SessionStore.GetNumber(result, "duration_s").ToString("0.0", CultureInfo.InvariantCulture) + "s";
-                        var ok = WebJson.GetInt(result, "exit_code", -1) == 0 && !WebJson.IsTrue(result, "killed");
-                        entry["output"] = Clip(WebJson.GetString(result, "output_text").TrimEnd('\n'));
-                        entry["ok"] = ok;
-                        entry["status"] = WebJson.IsTrue(result, "killed")
-                            ? $"killed after {took}"
-                            : ok ? took : $"exit {WebJson.GetInt(result, "exit_code")} · {took}";
-                    }
-                    else if (result is null)
-                    {
-                        entry["ok"] = false;
-                        entry["status"] = WebJson.IsTrue(e, "stopped") ? "stopped" : "no result";
-                    }
-                    else if (WebJson.GetString(result, "output_text").Length > 0)
-                    {
-                        entry["output"] = Clip(WebJson.GetString(result, "output_text"));
-                        entry["ok"] = !WebJson.IsTrue(result, "is_error");
-                        if (WebJson.IsTrue(result, "is_error"))
-                        {
-                            entry["status"] = "error";
-                        }
-                    }
-
-                    output.Add(entry);
+                    output.Add(ToolEntry(kind, e));
                     break;
             }
         }
 
         return output;
+    }
+
+    /// <summary>
+    /// 工具条目：命令类结果带退出码（状态写耗时、exit 或 killed），没有结果的是未完成或被中止，
+    /// 其他结果只按是否有输出与 is_error 标记。
+    /// </summary>
+    private static JsonObject ToolEntry(string kind, JsonObject e)
+    {
+        var result = e["result"] as JsonObject;
+        var entry = WebJson.Obj(
+            ("type", "tool"), ("name", kind), ("args", e["args"] as JsonObject ?? new JsonObject()),
+            ("done", result is not null), ("ok", true), ("status", ""), ("at", result?["ts"]?.DeepClone()));
+        if (result is null)
+        {
+            entry["ok"] = false;
+            entry["status"] = WebJson.IsTrue(e, "stopped") ? "stopped" : "no result";
+        }
+        else if (result.ContainsKey("exit_code"))
+        {
+            var took = SessionStore.GetNumber(result, "duration_s").ToString("0.0", CultureInfo.InvariantCulture) + "s";
+            var ok = WebJson.GetInt(result, "exit_code", -1) == 0 && !WebJson.IsTrue(result, "killed");
+            entry["output"] = Clip(WebJson.GetString(result, "output_text").TrimEnd('\n'));
+            entry["ok"] = ok;
+            entry["status"] = WebJson.IsTrue(result, "killed")
+                ? $"killed after {took}"
+                : ok ? took : $"exit {WebJson.GetInt(result, "exit_code")} · {took}";
+        }
+        else if (WebJson.GetString(result, "output_text").Length > 0)
+        {
+            entry["output"] = Clip(WebJson.GetString(result, "output_text"));
+            entry["ok"] = !WebJson.IsTrue(result, "is_error");
+            if (WebJson.IsTrue(result, "is_error"))
+            {
+                entry["status"] = "error";
+            }
+        }
+
+        return entry;
     }
 
     /// <summary>关于按 token 或元素编辑上下文的备注（相当于 ui.edit_note）。</summary>
