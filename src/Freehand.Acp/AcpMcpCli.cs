@@ -15,6 +15,207 @@ public static class AcpMcpCli
         string[] args, TextReader input, TextWriter output, TextWriter error,
         string? sessionDirectory = null, CancellationToken cancellationToken = default)
     {
+        var options = AcpMcpArguments.Parse(args, sessionDirectory);
+        var session = options.SessionDirectory ?? Environment.GetEnvironmentVariable("FREEHAND_SESSION");
+        if (options.Action == "list")
+        {
+            return List(session, output, error);
+        }
+
+        if (options.Action is not ("tools" or "call") || options.Positional.Count < 2)
+        {
+            return Usage(error);
+        }
+
+        var server = options.Positional[1];
+        if (string.IsNullOrEmpty(session))
+        {
+            error.WriteLine($"No MCP server is called '{server}'.");
+            return 2;
+        }
+
+        try
+        {
+            return options.Action == "tools"
+                ? await ToolsAsync(session, server, options, output, error, cancellationToken)
+                : await CallAsync(session, server, options, input, output, error, cancellationToken);
+        }
+        catch (AcpMcpException ex)
+        {
+            error.WriteLine($"{server}: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int List(string? session, TextWriter output, TextWriter error)
+    {
+        if (string.IsNullOrEmpty(session))
+        {
+            output.WriteLine("No MCP servers.");
+            return 0;
+        }
+
+        AcpMcpBinding? binding;
+        try
+        {
+            binding = AcpMcp.Binding(session);
+        }
+        catch (AcpMcpException ex)
+        {
+            error.WriteLine(ex.Message);
+            return 1;
+        }
+
+        if (binding is not null)
+        {
+            foreach (var name in binding.Names)
+            {
+                output.WriteLine($"{name}  ACP session server");
+            }
+        }
+
+        if (binding is null || binding.Names.Count == 0)
+        {
+            output.WriteLine("No MCP servers.");
+        }
+
+        return 0;
+    }
+
+    private static int Usage(TextWriter error)
+    {
+        error.WriteLine("Usage: mcp tools <server> [tool] | mcp call <server> <tool> [JSON|-]");
+        return 2;
+    }
+
+    private static async Task<int> ToolsAsync(
+        string session, string server, AcpMcpArguments options, TextWriter output, TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        var result = await AcpMcpBridge.ToolsAsync(session, server, options.Timeout, cancellationToken);
+        if (result is not JsonArray tools)
+        {
+            throw new AcpMcpException("Session MCP request failed.");
+        }
+
+        if (options.Json)
+        {
+            output.WriteLine(result.ToJsonString(AcpFiles.IndentedJsonOptions));
+            return 0;
+        }
+
+        if (options.Positional.Count > 2)
+        {
+            return Describe(tools, server, options.Positional[2], output, error);
+        }
+
+        foreach (var tool in tools.OfType<JsonObject>())
+        {
+            output.WriteLine(ToolLine(tool));
+        }
+
+        if (tools.Count == 0)
+        {
+            output.WriteLine($"{server} offers no tools.");
+        }
+
+        return 0;
+    }
+
+    private static int Describe(JsonArray tools, string server, string wanted, TextWriter output, TextWriter error)
+    {
+        if (ToolNamed(tools, wanted) is not { } tool)
+        {
+            var names = string.Join(", ", tools.OfType<JsonObject>().Select(t => t["name"]?.GetValue<string>() ?? string.Empty));
+            error.WriteLine($"{server} has no tool '{wanted}'; it has: {names}.");
+            return 1;
+        }
+
+        output.WriteLine(tool["name"]?.GetValue<string>() ?? wanted);
+        output.WriteLine(tool["description"]?.GetValue<string>()?.Trim() ?? string.Empty);
+        output.WriteLine();
+        output.WriteLine("Input schema:");
+        output.WriteLine((tool["inputSchema"] ?? new JsonObject()).ToJsonString(AcpFiles.IndentedJsonOptions));
+        return 0;
+    }
+
+    private static async Task<int> CallAsync(
+        string session, string server, AcpMcpArguments options, TextReader input, TextWriter output, TextWriter error,
+        CancellationToken cancellationToken)
+    {
+        if (options.Positional.Count < 3)
+        {
+            error.WriteLine("Usage: mcp call <server> <tool> [JSON|-]");
+            return 2;
+        }
+
+        var toolName = options.Positional[2];
+        var rawArguments = options.Positional.Count > 3 ? options.Positional[3] : "{}";
+        if (rawArguments == "-")
+        {
+            rawArguments = await input.ReadToEndAsync(cancellationToken);
+        }
+
+        var (arguments, problem) = ParseArguments(rawArguments);
+        if (arguments is null)
+        {
+            error.WriteLine($"The arguments are not valid JSON ({problem}).");
+            return 2;
+        }
+
+        var result = await AcpMcpBridge.CallAsync(session, server, toolName, arguments, options.Timeout, cancellationToken);
+        if (result is not JsonObject callResult)
+        {
+            throw new AcpMcpException("Session MCP request failed.");
+        }
+
+        output.WriteLine(AcpMcpBridge.ResultText(callResult));
+        return AcpFiles.Flag(callResult, "isError") ? 1 : 0;
+    }
+
+    /// <summary>按名字找工具；名字不是字符串的工具不匹配。</summary>
+    internal static JsonObject? ToolNamed(JsonArray tools, string name) =>
+        tools.OfType<JsonObject>().FirstOrDefault(t => t["name"] is JsonValue value && value.TryGetValue<string>(out var n) && n == name);
+
+    /// <summary>工具列表的一行：名字、两个空格、描述的第一行（超过 160 个字符截断）。</summary>
+    internal static string ToolLine(JsonObject tool)
+    {
+        var name = tool["name"]?.GetValue<string>() ?? string.Empty;
+        var description = tool["description"]?.GetValue<string>()?.Trim() ?? string.Empty;
+        var firstLine = description.Split('\n').FirstOrDefault() ?? string.Empty;
+        return $"{name}  {(firstLine.Length > 160 ? firstLine[..160] : firstLine)}";
+    }
+
+    /// <summary><c>call</c> 的参数文本 → JSON 对象；空白视为 <c>{}</c>，无法解析时给出原因。</summary>
+    internal static (JsonObject? Arguments, string Problem) ParseArguments(string raw)
+    {
+        try
+        {
+            return JsonNode.Parse(string.IsNullOrWhiteSpace(raw) ? "{}" : raw) is JsonObject arguments
+                ? (arguments, string.Empty)
+                : (null, "Not a JSON object.");
+        }
+        catch (JsonException ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+}
+
+/// <summary><c>mcp</c> 命令解析后的参数。</summary>
+internal sealed record AcpMcpArguments(IReadOnlyList<string> Positional, bool Json, string? SessionDirectory, double Timeout)
+{
+    public const string DefaultAction = "list";
+
+    /// <summary>第一个位置参数；没有时为 <c>list</c>。</summary>
+    public string Action => this.Positional.Count > 0 ? this.Positional[0] : DefaultAction;
+
+    /// <summary>
+    /// 解析 <c>--json</c>、<c>--session 目录</c>、<c>--timeout 秒</c>，其余为位置参数。
+    /// <c>--timeout</c> 的值不是数字时 <c>--timeout</c> 被丢弃，它的值成为位置参数；没有值的选项本身是位置参数。
+    /// </summary>
+    public static AcpMcpArguments Parse(string[] args, string? sessionDirectory)
+    {
         var positional = new List<string>();
         var json = false;
         double timeout = 120;
@@ -39,148 +240,6 @@ public static class AcpMcpCli
             }
         }
 
-        var action = positional.Count > 0 ? positional[0] : "list";
-        sessionDirectory ??= Environment.GetEnvironmentVariable("FREEHAND_SESSION");
-        if (action == "list")
-        {
-            if (string.IsNullOrEmpty(sessionDirectory))
-            {
-                output.WriteLine("No MCP servers.");
-                return 0;
-            }
-
-            AcpMcpBinding? binding;
-            try
-            {
-                binding = AcpMcp.Binding(sessionDirectory);
-            }
-            catch (AcpMcpException ex)
-            {
-                error.WriteLine(ex.Message);
-                return 1;
-            }
-
-            if (binding is not null)
-            {
-                foreach (var name in binding.Names)
-                {
-                    output.WriteLine($"{name}  ACP session server");
-                }
-            }
-
-            if (binding is null || binding.Names.Count == 0)
-            {
-                output.WriteLine("No MCP servers.");
-            }
-
-            return 0;
-        }
-
-        if (action is not ("tools" or "call") || positional.Count < 2)
-        {
-            error.WriteLine("Usage: mcp tools <server> [tool] | mcp call <server> <tool> [JSON|-]");
-            return 2;
-        }
-
-        var server = positional[1];
-        if (string.IsNullOrEmpty(sessionDirectory))
-        {
-            error.WriteLine($"No MCP server is called '{server}'.");
-            return 2;
-        }
-
-        try
-        {
-            if (action == "tools")
-            {
-                var toolsResult = await AcpMcpBridge.ToolsAsync(sessionDirectory, server, timeout, cancellationToken);
-                if (toolsResult is not JsonArray tools)
-                {
-                    throw new AcpMcpException("Session MCP request failed.");
-                }
-
-                if (json)
-                {
-                    output.WriteLine(toolsResult.ToJsonString(AcpFiles.IndentedJsonOptions));
-                    return 0;
-                }
-
-                if (positional.Count > 2)
-                {
-                    var wanted = positional[2];
-                    var tool = tools.OfType<JsonObject>().FirstOrDefault(t =>
-                        t["name"] is JsonValue nameValue && nameValue.TryGetValue<string>(out var n) && n == wanted);
-                    if (tool is null)
-                    {
-                        var names = string.Join(", ", tools.OfType<JsonObject>()
-                            .Select(t => t["name"]?.GetValue<string>() ?? string.Empty));
-                        error.WriteLine($"{server} has no tool '{wanted}'; it has: {names}.");
-                        return 1;
-                    }
-
-                    output.WriteLine(tool["name"]?.GetValue<string>() ?? wanted);
-                    output.WriteLine(tool["description"]?.GetValue<string>()?.Trim() ?? string.Empty);
-                    output.WriteLine();
-                    output.WriteLine("Input schema:");
-                    output.WriteLine((tool["inputSchema"] ?? new JsonObject()).ToJsonString(AcpFiles.IndentedJsonOptions));
-                    return 0;
-                }
-
-                foreach (var tool in tools.OfType<JsonObject>())
-                {
-                    var name = tool["name"]?.GetValue<string>() ?? string.Empty;
-                    var description = tool["description"]?.GetValue<string>()?.Trim() ?? string.Empty;
-                    var firstLine = description.Split('\n').FirstOrDefault() ?? string.Empty;
-                    output.WriteLine($"{name}  {(firstLine.Length > 160 ? firstLine[..160] : firstLine)}");
-                }
-
-                if (tools.Count == 0)
-                {
-                    output.WriteLine($"{server} offers no tools.");
-                }
-
-                return 0;
-            }
-
-            if (positional.Count < 3)
-            {
-                error.WriteLine("Usage: mcp call <server> <tool> [JSON|-]");
-                return 2;
-            }
-
-            var toolName = positional[2];
-            var rawArguments = positional.Count > 3 ? positional[3] : "{}";
-            if (rawArguments == "-")
-            {
-                rawArguments = await input.ReadToEndAsync(cancellationToken);
-            }
-
-            JsonObject arguments;
-            try
-            {
-                arguments = JsonNode.Parse(string.IsNullOrWhiteSpace(rawArguments) ? "{}" : rawArguments) as JsonObject
-                            ?? throw new JsonException("Not a JSON object.");
-            }
-            catch (JsonException ex)
-            {
-                error.WriteLine($"The arguments are not valid JSON ({ex.Message}).");
-                return 2;
-            }
-
-            var reply = await AcpMcpBridge.CallAsync(sessionDirectory, server, toolName, arguments, timeout, cancellationToken);
-            if (reply is not JsonObject callResult)
-            {
-                throw new AcpMcpException("Session MCP request failed.");
-            }
-
-            output.WriteLine(AcpMcpBridge.ResultText(callResult));
-            var isError = callResult["isError"] is JsonValue errorValue && errorValue.TryGetValue<bool>(out var flag) && flag;
-            return isError ? 1 : 0;
-        }
-        catch (AcpMcpException ex)
-        {
-            error.WriteLine($"{server}: {ex.Message}");
-            return 1;
-        }
+        return new AcpMcpArguments(positional, json, sessionDirectory, timeout);
     }
 }
