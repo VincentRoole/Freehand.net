@@ -140,32 +140,10 @@ public static class StatusBar
     /// <summary>生成底部快捷键提示行。</summary>
     public static string FormatHintsPlain(int width) => TextWidth.Fit(HintText, width);
 
-    /// <summary>生成快捷键提示的 ANSI 字符串。</summary>
-    /// <param name="width">终端宽度。</param>
-    /// <param name="palette">终端调色板；<see langword="null"/> 表示深色。</param>
-    public static string FormatHintsAnsi(int width, ThemePalette? palette = null)
-    {
-        var p = palette ?? ThemePalette.Dark;
-        return p.Background("band") + p.Ansi("dim") + FormatHintsPlain(width) + Reset;
-    }
-
     /// <summary>在指定宽度的底栏中，上下文条占用多少单元格（0 表示没有空间；移植自 <c>meter.bar_width</c>）。</summary>
     /// <param name="columns">以列数表示的终端宽度。</param>
     /// <param name="kind">样式：<c>line</c>（细线）、<c>wide</c>（更长）或 <c>block</c>（实心块）。</param>
-    public static int ContextBarWidth(int columns, string kind = "line")
-    {
-        if (columns < 72)
-        {
-            return 0;
-        }
-
-        if (kind == "wide")
-        {
-            return columns < 90 ? 16 : columns < 100 ? 24 : columns < 140 ? 40 : 48;
-        }
-
-        return columns < 90 ? 12 : columns < 100 ? 16 : columns < 140 ? 24 : 32;
-    }
+    public static int ContextBarWidth(int columns, string kind = "line") => Meter.BarWidth(columns, kind);
 
     /// <summary>
     /// 以文本形式表示的上下文窗口填充条：<c>line</c>/<c>wide</c> 使用整单元格 <c>━</c> 和 <c>─</c>，

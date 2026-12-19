@@ -82,7 +82,7 @@ public static class MaintenanceCommands
             var attributes = File.Exists(path) || Directory.Exists(path) ? File.GetAttributes(path) : (FileAttributes?)null;
             var size = attributes is { } a && (a & FileAttributes.ReparsePoint) != 0 ? 0 : SafePath.DirBytes(path);
             freed += size;
-            actions.Add($"  {(dry ? "would remove" : "removed")} {label} ({SafePath.FormatBytes(size)})");
+            actions.Add($"  {(dry ? "would remove" : "removed")} {label} ({CliSubcommands.FormatBytes(size)})");
             if (!dry)
             {
                 try
@@ -244,7 +244,7 @@ public static class MaintenanceCommands
                 context.Out.WriteLine(action);
             }
 
-            context.Out.WriteLine($"{(dry ? "Would free" : "Freed")} {SafePath.FormatBytes(freed)}.");
+            context.Out.WriteLine($"{(dry ? "Would free" : "Freed")} {CliSubcommands.FormatBytes(freed)}.");
         }
         else
         {
@@ -342,8 +342,8 @@ public static class MaintenanceCommands
             ("web.log", SafePath.DirBytes(Path.Combine(context.Home, "web.log"))),
         };
         var total = sizes.Sum(s => s.Bytes);
-        var parts = string.Join(", ", sizes.Where(s => s.Bytes > 0).Select(s => $"{s.Name} {SafePath.FormatBytes(s.Bytes)}"));
-        var detail = total > 0 ? $"{SafePath.FormatBytes(total)} ({parts})" : "0 B (empty)";
+        var parts = string.Join(", ", sizes.Where(s => s.Bytes > 0).Select(s => $"{s.Name} {CliSubcommands.FormatBytes(s.Bytes)}"));
+        var detail = total > 0 ? $"{CliSubcommands.FormatBytes(total)} ({parts})" : "0 B (empty)";
         Row(total > 1_000_000_000 ? null : true, "disk", detail + (total > 1_000_000_000 ? " — run `freehand gc`" : string.Empty));
         return ok ? 0 : 1;
     }

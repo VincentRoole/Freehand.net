@@ -209,22 +209,7 @@ public sealed partial class McpManager : IAsyncDisposable
                     var serper = new SerperSearch(providerCfg.ApiKey, providerCfg.BaseUrl);
                     this.builtInDisposables.Add(serper);
                     var tool = serper.CreateTool();
-                    AIFunction exposed = tool;
-                    var finalName = tool.Name;
-                    if (!usedNames.Add(finalName))
-                    {
-                        var prefixed = $"{SanitizePrefix(providerName)}__{tool.Name}";
-                        var candidate = prefixed;
-                        var suffix = 2;
-                        while (!usedNames.Add(candidate))
-                        {
-                            candidate = $"{prefixed}_{suffix++}";
-                        }
-
-                        finalName = candidate;
-                        exposed = new RenamedAIFunction(tool, finalName);
-                    }
-
+                    var (exposed, finalName) = ExposeUnique(usedNames, providerName, tool);
                     this.tools.Add(exposed);
                     this.statuses.Add(new McpServerStatus(providerName, "builtin", true, [finalName]));
                 }
@@ -254,22 +239,7 @@ public sealed partial class McpManager : IAsyncDisposable
                     var registeredNames = new List<string>(providerTools.Count);
                     foreach (var tool in providerTools)
                     {
-                        AIFunction exposed = tool;
-                        var finalName = tool.Name;
-                        if (!usedNames.Add(finalName))
-                        {
-                            var prefixed = $"{SanitizePrefix(providerName)}__{tool.Name}";
-                            var candidate = prefixed;
-                            var suffix = 2;
-                            while (!usedNames.Add(candidate))
-                            {
-                                candidate = $"{prefixed}_{suffix++}";
-                            }
-
-                            finalName = candidate;
-                            exposed = new RenamedAIFunction(tool, finalName);
-                        }
-
+                        var (exposed, finalName) = ExposeUnique(usedNames, providerName, tool);
                         this.tools.Add(exposed);
                         registeredNames.Add(finalName);
                     }
@@ -489,6 +459,25 @@ public sealed partial class McpManager : IAsyncDisposable
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")]
     private static partial System.Text.RegularExpressions.Regex EnvironmentPattern();
+
+    /// <summary>以唯一名称暴露工具：名称已被占用时加「提供者__」前缀，再冲突则追加 _2、_3……</summary>
+    private static (AIFunction Exposed, string Name) ExposeUnique(HashSet<string> usedNames, string providerName, AIFunction tool)
+    {
+        if (usedNames.Add(tool.Name))
+        {
+            return (tool, tool.Name);
+        }
+
+        var prefixed = $"{SanitizePrefix(providerName)}__{tool.Name}";
+        var candidate = prefixed;
+        var suffix = 2;
+        while (!usedNames.Add(candidate))
+        {
+            candidate = $"{prefixed}_{suffix++}";
+        }
+
+        return (new RenamedAIFunction(tool, candidate), candidate);
+    }
 
     private static string SanitizePrefix(string serverName)
     {

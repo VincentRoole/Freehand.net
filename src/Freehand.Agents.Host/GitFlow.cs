@@ -422,15 +422,6 @@ public static class GitFlow
         return RunGit(root, args, 120);
     }
 
-    /// <summary>切换到已存在的分支。</summary>
-    /// <param name="root">仓库根目录。</param>
-    /// <param name="name">分支名称。</param>
-    public static string SwitchBranch(string root, string name)
-    {
-        var branch = BranchName(name);
-        return RunGit(root, ["switch", branch], 120);
-    }
-
     /// <summary>按提交的新旧程度列出本地分支。</summary>
     /// <param name="root">仓库根目录。</param>
     public static IReadOnlyList<string> ListBranches(string root) =>

@@ -354,59 +354,6 @@ public static class Meter
         return (L, Math.Sqrt((a * a) + (bb * bb)), Math.Atan2(bb, a));
     }
 
-    private static string? OklchHex(double L, double C, double h)
-    {
-        var a = C * Math.Cos(h);
-        var b = C * Math.Sin(h);
-        var l = Math.Pow(L + (0.3963377774 * a) + (0.2158037573 * b), 3);
-        var m = Math.Pow(L - (0.1055613458 * a) - (0.0638541728 * b), 3);
-        var s = Math.Pow(L - (0.0894841775 * a) - (1.2914855480 * b), 3);
-        double[] rgb =
-        [
-            (4.0767416621 * l) - (3.3077115913 * m) + (0.2309699292 * s),
-            (-1.2684380046 * l) + (2.6097574011 * m) - (0.3413193965 * s),
-            (-0.0041960863 * l) - (0.7034186147 * m) + (1.7076147010 * s),
-        ];
-        if (rgb.Any(v => v < -1e-4 || v > 1 + 1e-4))
-        {
-            return null;
-        }
-
-        var sb = new StringBuilder(7);
-        sb.Append('#');
-        foreach (var raw in rgb)
-        {
-            var v = Math.Clamp(raw, 0.0, 1.0);
-            var gamma = v <= 0.0031308 ? 12.92 * v : (1.055 * Math.Pow(v, 1 / 2.4)) - 0.055;
-            sb.Append(((int)Math.Round(255 * gamma)).ToString("x2", CultureInfo.InvariantCulture));
-        }
-
-        return sb.ToString();
-    }
-
-    /// <summary>
-    /// 根据灰色的明度和颜色的色调从灰色过渡到颜色（移植自 <c>meter.tint</c>）：中间的步骤是同一
-    /// 颜色，只是更灰，不会像 RGB 混合那样偏黄或偏蓝。
-    /// </summary>
-    /// <param name="grey">灰色（取其明度）。</param>
-    /// <param name="colour">目标颜色。</param>
-    /// <param name="t">路径比例 0..1。</param>
-    /// <param name="lift">远端明度的偏移。</param>
-    public static string Tint(string grey, string colour, double t, double lift = 0.0)
-    {
-        t = Math.Clamp(t, 0.0, 1.0);
-        var l0 = Oklch(grey).L;
-        var (l1, c1, h) = Oklch(colour);
-        var L = l0 + ((l1 + lift - l0) * t);
-        var C = c1 * t;
-        while (C > 0 && OklchHex(L, C, h) is null)
-        {
-            C -= 0.005;
-        }
-
-        return OklchHex(L, Math.Max(C, 0.0), h) ?? Blend(grey, colour, t);
-    }
-
     /// <summary>
     /// 一次上下文修正：从修正前的窗口比例到修正后的比例（0..1）。<paramref name="note"/> 显示在
     /// 文字之后，例如「48.2K → ≈9.6K tokens (-80%)」；<paramref name="byModel"/> = false 表示修正由人工完成。

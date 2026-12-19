@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Freehand.Cli;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Freehand.Core;
@@ -24,7 +23,6 @@ public sealed record SessionRecord(
 /// <summary><c>sessions</c>、<c>trace</c> 和 <c>skills</c> 命令（移植自 <c>cli.py: cmd_sessions, cmd_trace, cmd_skills</c>）。</summary>
 public static class SessionsCommands
 {
-    private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>目录 <c>&lt;home&gt;/sessions</c> 下的所有会话，最新的排在前面。</summary>
     /// <param name="home">Freehand 的主目录。</param>

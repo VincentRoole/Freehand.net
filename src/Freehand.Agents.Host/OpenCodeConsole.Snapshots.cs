@@ -169,11 +169,7 @@ public sealed partial class OpenCodeConsole
             return;
         }
 
-        var files = string.Join(", ", done.Take(20).Select(c => c.Path))
-                    + (done.Count > 20 ? $" и ещё {done.Count - 20}" : string.Empty);
-        var note = $"[harness] the user undid the file changes made since their message “{last.Label}”; "
-                   + $"these files are back to their earlier state: {files}.";
-        this.pendingContext = this.pendingContext.Length == 0 ? note : this.pendingContext + "\n\n" + note;
+        this.pendingContext = UndoNote.AppendTo(this.pendingContext, last.Label, done);
         this.WriteTranscript(
             $"{Green}Отменено: файлов восстановлено — {done.Count}. Модель узнает об этом со следующим сообщением.{Reset}");
     }

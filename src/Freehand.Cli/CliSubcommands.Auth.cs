@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json.Nodes;
 
 namespace Freehand.Cli;
@@ -64,43 +63,6 @@ public static partial class CliSubcommands
         return signedIn || found.Count > 0 ? 0 : 1;
     }
 
-    private static string ReadSecret(CliCommandContext context, string prompt)
-    {
-        if (context.Interactive && ReferenceEquals(context.In, Console.In))
-        {
-            context.Out.Write(prompt);
-            var password = new StringBuilder();
-            while (true)
-            {
-                var key = Console.ReadKey(intercept: true);
-                if (key.Key == ConsoleKey.Enter)
-                {
-                    break;
-                }
-
-                if (key.Key == ConsoleKey.Backspace)
-                {
-                    if (password.Length > 0)
-                    {
-                        password.Length--;
-                    }
-
-                    continue;
-                }
-
-                if (key.KeyChar >= ' ')
-                {
-                    password.Append(key.KeyChar);
-                }
-            }
-
-            context.Out.WriteLine();
-            return password.ToString().Trim();
-        }
-
-        return context.In.ReadLine()?.Trim() ?? string.Empty;
-    }
-
     private static int Login(IReadOnlyList<string> args, CliCommandContext context)
     {
         var parsed = CliArguments.Login(args, "freehand");
@@ -143,7 +105,7 @@ public static partial class CliSubcommands
         CliCommandContext context, string label, string? provider, string name, bool makeDefault,
         (string Label, string Provider, string Env, string? BaseUrl, string? Model)? preset)
     {
-        var key = ReadSecret(context, $"{label} API key (not shown): ").Trim();
+        var key = SecretPrompt.Read(context.In, context.Out, context.Interactive, $"{label} API key (not shown): ").Trim();
         if (key.Length == 0)
         {
             context.Error.WriteLine("No key given; nothing was saved.");

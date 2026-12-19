@@ -189,6 +189,15 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
     /// <summary>为后续请求启用或禁用推理（thinking）模式。</summary>
     public void SetReasoning(ReasoningOptions? reasoning) => this.chatClient.SetReasoning(reasoning);
 
+    /// <summary>开始一次带钩子的运行；没有钩子时为 <see langword="null"/>。会话 ID 对同一会话保持稳定。</summary>
+    private HookRun? BeginRun(AgentSession? session) =>
+        this.hooks?.Begin(
+            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+
+    /// <summary>任务文本：输入消息的非空文本以换行连接。</summary>
+    private static string TaskText(IReadOnlyCollection<ChatMessage> messages) =>
+        string.Join("\n", messages.Select(m => m.Text).Where(t => t.Length > 0));
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -222,8 +231,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         AgentRunOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var run = this.hooks?.Begin(
-            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+        var run = this.BeginRun(session);
         if (run is null)
         {
             return await this.harness.RunAsync(messages, session, options, cancellationToken);
@@ -235,7 +243,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         try
         {
             await run.StartupAsync(this.toolNames, cancellationToken);
-            await run.InputAsync(string.Join("\n", list.Select(m => m.Text).Where(t => t.Length > 0)), cancellationToken);
+            await run.InputAsync(TaskText(list), cancellationToken);
             var response = await this.runner.RunAsync(list, session, options, cancellationToken);
             await run.OutputAsync(response.Text, cancellationToken);
             reason = "completed";
@@ -260,8 +268,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         AgentRunOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var run = this.hooks?.Begin(
-            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+        var run = this.BeginRun(session);
         if (run is null)
         {
             await foreach (var update in this.harness.RunStreamingAsync(messages, session, options, cancellationToken))
@@ -280,7 +287,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         try
         {
             await run.StartupAsync(this.toolNames, cancellationToken);
-            await run.InputAsync(string.Join("\n", list.Select(m => m.Text).Where(t => t.Length > 0)), cancellationToken);
+            await run.InputAsync(TaskText(list), cancellationToken);
             var text = new StringBuilder();
             await foreach (var update in this.runner.RunStreamingAsync(list, session, options, cancellationToken))
             {
