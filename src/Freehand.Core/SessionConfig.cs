@@ -369,7 +369,10 @@ public sealed class SessionConfig
         JsonFile.Write(Path.Combine(sessionDirectory, "config.json"), this.root, WriteOptions);
     }
 
-    /// <summary>来自 <c>pricing_per_token</c> 的价格（美元/token），换算为每百万 token 的价格。</summary>
+    /// <summary>
+    /// 来自 <c>pricing_per_token</c> 的价格（美元/token），换算为每百万 token 的价格；
+    /// 没有 <c>input</c>、<c>output</c> 和 <c>long</c> 时为 <see langword="null"/>（未定价）。
+    /// </summary>
     internal ModelPricing? ResolvePricing()
     {
         if (this.root["pricing_per_token"] is not JsonObject price)
@@ -377,44 +380,39 @@ public sealed class SessionConfig
             return null;
         }
 
-        static decimal? Number(JsonNode? node, string name)
-        {
-            if (node is not JsonObject obj || obj[name] is not JsonValue value)
-            {
-                return null;
-            }
-
-            if (value.TryGetValue<decimal>(out var exact))
-            {
-                return exact;
-            }
-
-            return value.TryGetValue<double>(out var approximate) ? (decimal)approximate : null;
-        }
-
         var input = Number(price, "input");
         var output = Number(price, "output");
-        if (input is null && output is null && price["long"] is not JsonObject)
+        var cached = Number(price, "cached_input");
+        var write = Number(price, "cache_write");
+        var longTier = price["long"] as JsonObject;
+        if (input is null && output is null && longTier is null)
         {
             return null;
         }
 
-        static decimal PerMillion(decimal? perToken) => (perToken ?? 0m) * 1_000_000m;
-        var cached = Number(price, "cached_input");
-        var write = Number(price, "cache_write");
-        var longNode = price["long"];
-        var longAbove = Number(price, "long_above");
+        // 基础的输入/输出价格缺失按 0 计；缓存与长上下文费率（请求的输入 token 达到 long_above 时整单改用）缺失就是没有。
         return new ModelPricing(
             PerMillion(input),
             PerMillion(output),
-            cached is null ? null : PerMillion(cached),
-            write is null ? null : PerMillion(write),
-            longNode is JsonObject ? longNode["input"] is JsonValue lv && lv.TryGetValue<decimal>(out var li) ? li * 1_000_000m : Number(longNode, "input") * 1_000_000m : null,
-            longNode is JsonObject ? Number(longNode, "output") * 1_000_000m : null,
-            longNode is JsonObject ? Number(longNode, "cached_input") * 1_000_000m : null,
-            longNode is JsonObject ? Number(longNode, "cache_write") * 1_000_000m : null,
-            longAbove is { } above ? (long)above : 272_000);
+            Scale(cached),
+            Scale(write),
+            longTier is null ? null : Scale(Number(longTier, "input")),
+            longTier is null ? null : Scale(Number(longTier, "output")),
+            longTier is null ? null : Scale(Number(longTier, "cached_input")),
+            longTier is null ? null : Scale(Number(longTier, "cache_write")),
+            Number(price, "long_above") is { } above ? (long)above : 272_000);
     }
+
+    /// <summary>价格对象里的数字：先按 decimal、再按 double 读取；缺失或不是数字为 <see langword="null"/>。</summary>
+    private static decimal? Number(JsonObject price, string name) =>
+        price[name] is not JsonValue value ? null
+            : value.TryGetValue<decimal>(out var exact) ? exact
+            : value.TryGetValue<double>(out var approximate) ? (decimal)approximate
+            : null;
+
+    private static decimal PerMillion(decimal? perToken) => (perToken ?? 0m) * 1_000_000m;
+
+    private static decimal? Scale(decimal? perToken) => perToken * 1_000_000m;
 
     /// <summary>
     /// 针对特定「提供方/模型」组合的压缩配置：基础值加上
@@ -466,6 +464,15 @@ public sealed class SessionConfig
         ["keep_recent_tokens"] = compaction.KeepRecentTokens,
     };
 
+    private static readonly HashSet<string> CompactionSettings = new(StringComparer.Ordinal)
+    {
+        "enabled", "threshold_tokens", "reserve_tokens", "keep_recent_tokens", "model_overrides",
+    };
+
+    /// <summary>
+    /// 校验 <c>compaction</c>：只接受已知的键；<c>enabled</c> 必须是布尔值；预算必须是指定范围内的安全整数；
+    /// <c>model_overrides</c> 以 <c>provider/model</c> 为键、只接受预算键。显式 null 等同于没有设置。
+    /// </summary>
     private static void ValidateCompaction(JsonNode? node)
     {
         if (node is null)
@@ -478,39 +485,17 @@ public sealed class SessionConfig
             throw new InvalidOperationException("compaction must be a JSON object");
         }
 
-        var allowed = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "enabled", "threshold_tokens", "reserve_tokens", "keep_recent_tokens", "model_overrides",
-        };
-        if (obj.Any(pair => !allowed.Contains(pair.Key)))
+        if (obj.Any(pair => !CompactionSettings.Contains(pair.Key)))
         {
             throw new InvalidOperationException("unknown compaction setting");
         }
 
-        if (obj["enabled"] is { } enabled && !(enabled is JsonValue ev && ev.TryGetValue<bool>(out _)))
+        if (obj["enabled"] is { } enabled && !(enabled is JsonValue enabledValue && enabledValue.TryGetValue<bool>(out _)))
         {
             throw new InvalidOperationException("compaction.enabled must be true or false");
         }
 
-        void Budgets(JsonObject target)
-        {
-            foreach (var key in new[] { "threshold_tokens", "reserve_tokens", "keep_recent_tokens" })
-            {
-                if (!target.TryGetPropertyValue(key, out var value) || (key == "threshold_tokens" && value is null))
-                {
-                    continue;
-                }
-
-                if (value is not JsonValue number || !number.TryGetValue<long>(out var n) ||
-                    n < (key == "threshold_tokens" ? 1 : 0) || n > 9_007_199_254_740_991L)
-                {
-                    var label = key == "threshold_tokens" ? "positive" : "non-negative";
-                    throw new InvalidOperationException($"compaction.{key} must be a {label} safe integer");
-                }
-            }
-        }
-
-        Budgets(obj);
+        ValidateBudgets(obj);
         if (obj["model_overrides"] is { } overrides)
         {
             if (overrides is not JsonObject map)
@@ -518,19 +503,39 @@ public sealed class SessionConfig
                 throw new InvalidOperationException("compaction.model_overrides must be an object");
             }
 
-            foreach (var pair in map)
+            foreach (var (key, entry) in map)
             {
-                if (!pair.Key.Contains('/') || pair.Value is not JsonObject entry)
+                if (!key.Contains('/') || entry is not JsonObject entryObject)
                 {
                     throw new InvalidOperationException("compaction.model_overrides uses provider/model keys and object values");
                 }
 
-                if (entry.Any(item => item.Key is not ("threshold_tokens" or "reserve_tokens" or "keep_recent_tokens")))
+                if (entryObject.Any(item => item.Key is not ("threshold_tokens" or "reserve_tokens" or "keep_recent_tokens")))
                 {
                     throw new InvalidOperationException("model compaction overrides only accept token budgets");
                 }
 
-                Budgets(entry);
+                ValidateBudgets(entryObject);
+            }
+        }
+    }
+
+    /// <summary>token 预算：<c>threshold_tokens</c> 必须是正的安全整数（显式 null 表示不设阈值），其余必须是非负的安全整数。</summary>
+    private static void ValidateBudgets(JsonObject target)
+    {
+        foreach (var key in new[] { "threshold_tokens", "reserve_tokens", "keep_recent_tokens" })
+        {
+            if (!target.TryGetPropertyValue(key, out var value) || (key == "threshold_tokens" && value is null))
+            {
+                continue;
+            }
+
+            var minimum = key == "threshold_tokens" ? 1 : 0;
+            if (value is not JsonValue number || !number.TryGetValue<long>(out var n)
+                || n < minimum || n > 9_007_199_254_740_991L)
+            {
+                var label = key == "threshold_tokens" ? "positive" : "non-negative";
+                throw new InvalidOperationException($"compaction.{key} must be a {label} safe integer");
             }
         }
     }
