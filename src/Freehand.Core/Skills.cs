@@ -466,10 +466,7 @@ public sealed class SkillRegistry
             .ToList();
 
         var indexPath = Path.Combine(fullRoot, "index.json");
-        var tempPath = indexPath + ".tmp";
-        var json = JsonSerializer.Serialize(entries, IndexJsonOptions);
-        File.WriteAllText(tempPath, json, new UTF8Encoding(false));
-        File.Move(tempPath, indexPath, overwrite: true);
+        AtomicFile.Write(indexPath, new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(entries, IndexJsonOptions)));
         return indexPath;
     }
 

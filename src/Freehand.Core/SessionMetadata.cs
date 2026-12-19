@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -127,39 +126,10 @@ public sealed class SessionMetadata
     }
 
     /// <summary>读取 <c>&lt;会话目录&gt;/session.json</c>；文件不存在时返回空元数据。</summary>
-    public static SessionMetadata Load(string sessionDirectory)
-    {
-        var path = Path.Combine(sessionDirectory, "session.json");
-        if (!File.Exists(path))
-        {
-            return new SessionMetadata();
-        }
-
-        string text;
-        try
-        {
-            text = File.ReadAllText(path, Encoding.UTF8);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException($"{path} cannot be read ({ex.Message}).", ex);
-        }
-
-        try
-        {
-            var node = JsonNode.Parse(text);
-            if (node is not JsonObject obj)
-            {
-                throw new InvalidOperationException($"{path} must hold a JSON object ({{...}}).");
-            }
-
-            return new SessionMetadata((JsonObject)obj.DeepClone());
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidOperationException($"{path} is not valid JSON ({ex.Message}).", ex);
-        }
-    }
+    public static SessionMetadata Load(string sessionDirectory) =>
+        JsonFile.ReadObject(Path.Combine(sessionDirectory, "session.json")) is { } obj
+            ? new SessionMetadata(obj)
+            : new SessionMetadata();
 
     /// <summary>JSON 元数据的副本（保留未知键）。</summary>
     public JsonObject ToJson() => (JsonObject)this.root.DeepClone();
@@ -168,11 +138,7 @@ public sealed class SessionMetadata
     public void Save(string sessionDirectory)
     {
         Directory.CreateDirectory(sessionDirectory);
-        var path = Path.Combine(sessionDirectory, "session.json");
-        var raw = new UTF8Encoding(false).GetBytes(this.root.ToJsonString(WriteOptions) + "\n");
-        var temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
-        File.WriteAllBytes(temp, raw);
-        File.Move(temp, path, overwrite: true);
+        JsonFile.Write(Path.Combine(sessionDirectory, "session.json"), this.root, WriteOptions);
     }
 
     private static string? AsString(JsonNode? node) =>

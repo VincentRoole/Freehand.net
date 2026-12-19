@@ -200,7 +200,7 @@ public sealed partial class Agent
             archive = Path.Combine(this.outputsDirectory, $"compaction-{this.turn:0000}-{Guid.NewGuid().ToString("N")[..8]}.json");
             var raw = new UTF8Encoding(false).GetBytes(
                 new JsonObject { ["items"] = JsonSerializer.SerializeToNode(original, JsonOptions) }.ToJsonString(JsonOptions));
-            WriteFileAtomic(archive, raw);
+            AtomicFile.Write(archive, raw);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

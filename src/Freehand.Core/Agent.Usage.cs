@@ -116,7 +116,7 @@ public sealed partial class Agent
             ["elapsed_s"] = Math.Round((elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed).TotalSeconds, 1),
         };
         var raw = new UTF8Encoding(false).GetBytes(meta.ToJsonString(JsonOptions) + "\n");
-        WriteFileAtomic(this.metaPath, raw);
+        AtomicFile.Write(this.metaPath, raw);
     }
 
     private void LoadMeta()

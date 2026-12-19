@@ -102,30 +102,19 @@ internal sealed class SessionLog
         this.Append(this.harnessPath, line + "\n");
     }
 
-    /// <summary>将回合结果写入 <c>log/result.md</c>。</summary>
+    /// <summary>将回合结果写入 <c>log/result.md</c>；写入失败不影响回合。</summary>
     public void WriteResult(string status, string summary)
     {
-        var path = this.resultPath;
-        var raw = new UTF8Encoding(false).GetBytes($"# {status}\n\n{summary}\n");
-        var temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
         try
         {
             lock (this.gate)
             {
-                File.WriteAllBytes(temp, raw);
-                File.Move(temp, path, overwrite: true);
+                AtomicFile.Write(this.resultPath, new UTF8Encoding(false).GetBytes($"# {status}\n\n{summary}\n"));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try
-            {
-                File.Delete(temp);
-            }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
-            {
-                // 临时文件——不是中断回合的理由
-            }
+            // 结果文件——不是中断回合的理由
         }
     }
 

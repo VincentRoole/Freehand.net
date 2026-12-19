@@ -115,8 +115,14 @@ internal static class ContextCompaction
         }
     }
 
-    /// <summary>估算消息的令牌数（字符数 / 4；图片按 4800 字符计算）。</summary>
-    internal static int EstimateMessage(ChatMessage item)
+    /// <summary>估算单条消息的令牌数（字符数 / 4；图片按 4800 字符计算），每条消息单独取整。</summary>
+    internal static int EstimateMessage(ChatMessage item) => (Chars(item) + 3) / 4;
+
+    /// <summary>估算消息列表的令牌数（字符数 / 4）：先求总和再取整。</summary>
+    internal static int EstimateItems(IReadOnlyList<ChatMessage> items) => (items.Sum(Chars) + 3) / 4;
+
+    /// <summary>消息的字符数：文本与推理按长度，工具调用按名称加参数 JSON，图片与 URI 按 4800。</summary>
+    private static int Chars(ChatMessage item)
     {
         var chars = 0;
         foreach (var content in item.Contents)
@@ -144,42 +150,7 @@ internal static class ContextCompaction
             }
         }
 
-        return (chars + 3) / 4;
-    }
-
-    /// <summary>估算消息列表的令牌数。</summary>
-    internal static int EstimateItems(IReadOnlyList<ChatMessage> items)
-    {
-        var total = 0;
-        foreach (var item in items)
-        {
-            foreach (var content in item.Contents)
-            {
-                switch (content)
-                {
-                    case TextContent text:
-                        total += text.Text?.Length ?? 0;
-                        break;
-                    case TextReasoningContent reasoning:
-                        total += reasoning.Text?.Length ?? 0;
-                        break;
-                    case FunctionCallContent call:
-                        total += (call.Name?.Length ?? 0) + ArgumentsJson(call).Length;
-                        break;
-                    case FunctionResultContent result:
-                        total += ResultText(result.Result).Length;
-                        break;
-                    case DataContent or UriContent:
-                        total += 4800;
-                        break;
-                    default:
-                        total += content.ToString()?.Length ?? 0;
-                        break;
-                }
-            }
-        }
-
-        return (total + 3) / 4;
+        return chars;
     }
 
     /// <summary>估算文本的令牌数。</summary>

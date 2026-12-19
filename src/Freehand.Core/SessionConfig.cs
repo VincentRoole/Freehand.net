@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -297,43 +295,14 @@ public sealed class SessionConfig
     public static SessionConfig Load(string sessionDirectory)
     {
         var path = Path.Combine(sessionDirectory, "config.json");
-        if (!File.Exists(path))
+        var obj = JsonFile.ReadObject(path);
+        if (obj is null)
         {
             return new SessionConfig();
         }
 
-        string text;
-        try
-        {
-            text = File.ReadAllText(path, Encoding.UTF8);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidOperationException($"{path} cannot be read ({ex.Message}).", ex);
-        }
-
-        JsonNode? node;
-        try
-        {
-            node = JsonNode.Parse(text);
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidOperationException($"{path} is not valid JSON ({ex.Message}).", ex);
-        }
-
-        if (node is not JsonObject obj)
-        {
-            throw new InvalidOperationException($"{path} must hold a JSON object ({{...}}).");
-        }
-
-        if (obj["progress_updates"] is JsonValue progress &&
-            !(progress.TryGetValue<bool>(out _) || progress.TryGetValue<string>(out _)))
-        {
-            throw new InvalidOperationException("progress_updates must be true or false");
-        }
-
-        if (obj["progress_updates"] is JsonValue progressValue && progressValue.TryGetValue<string>(out _))
+        // 外部数据只在这里校验一次：非法值直接报错，而不是悄悄退回默认值。
+        if (obj["progress_updates"] is { } progress && !(progress is JsonValue flag && flag.TryGetValue<bool>(out _)))
         {
             throw new InvalidOperationException("progress_updates must be true or false");
         }
@@ -345,7 +314,7 @@ public sealed class SessionConfig
             throw new InvalidOperationException("sandbox must be true or false");
         }
 
-        return new SessionConfig((JsonObject)obj.DeepClone());
+        return new SessionConfig(obj);
     }
 
     /// <summary>带有会话所创建的默认键和值的配置（原始 <c>DEFAULT_CONFIG</c>）。</summary>
@@ -397,11 +366,7 @@ public sealed class SessionConfig
     public void Save(string sessionDirectory)
     {
         Directory.CreateDirectory(sessionDirectory);
-        var path = Path.Combine(sessionDirectory, "config.json");
-        var raw = new UTF8Encoding(false).GetBytes(this.root.ToJsonString(WriteOptions) + "\n");
-        var temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
-        File.WriteAllBytes(temp, raw);
-        File.Move(temp, path, overwrite: true);
+        JsonFile.Write(Path.Combine(sessionDirectory, "config.json"), this.root, WriteOptions);
     }
 
     /// <summary>来自 <c>pricing_per_token</c> 的价格（美元/token），换算为每百万 token 的价格。</summary>
@@ -651,39 +616,8 @@ public sealed class SessionConfig
         return null;
     }
 
-    private void Set(string key, JsonNode? value)
-    {
-        if (value is null)
-        {
-            this.root[key] = null;
-        }
-        else
-        {
-            this.root[key] = value;
-        }
-    }
-
-    private void Set(string key, string? value)
-    {
-        if (value is null)
-        {
-            this.root[key] = null;
-        }
-        else
-        {
-            this.root[key] = value;
-        }
-    }
-
-    private void Set(string key, bool value) => this.root[key] = value;
-
-    private void Set(string key, int value) => this.root[key] = value;
-
-    private void Set(string key, int? value) => this.root[key] = value;
-
-    private void Set(string key, decimal? value) => this.root[key] = value;
-
-    private void Set(string key, double? value) => this.root[key] = value;
+    // 字符串、数字、布尔和 JsonNode 都隐式转换为 JsonNode?：null 写入显式的 JSON null，而不是删掉键。
+    private void Set(string key, JsonNode? value) => this.root[key] = value;
 
     private void SetNode(string key, JsonNode? value) => this.root[key] = value?.DeepClone();
 }
