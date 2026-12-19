@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -104,6 +103,9 @@ public sealed class Snapshots
     /// <summary>超过此大小的文件不会进入快照。</summary>
     public const int MaxFileBytes = 1024 * 1024;
 
+    private static StringComparer PathComparer =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     private static readonly string[] AlwaysLeftOut =
     [
         "node_modules/", ".venv/", "venv/", "__pycache__/", "*.pyc", ".mypy_cache/", ".pytest_cache/",
@@ -160,9 +162,8 @@ public sealed class Snapshots
 
         var resolvedHome = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         var root = Path.GetPathRoot(this.workdir);
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (string.Equals(this.workdir, freehandHome, comparison)
-            || string.Equals(this.workdir, resolvedHome, comparison)
+        if (PathComparer.Equals(this.workdir, freehandHome)
+            || PathComparer.Equals(this.workdir, resolvedHome)
             || string.Equals(this.workdir.TrimEnd('/', '\\') + Path.DirectorySeparatorChar, root, StringComparison.Ordinal))
         {
             this.Disabled = $"undo is off when working directly in {this.workdir}";
@@ -330,8 +331,7 @@ public sealed class Snapshots
 
         var objects = Path.GetFullPath(Path.Combine(this.workdir, common, "objects"));
         var ownObjects = Path.GetFullPath(Path.Combine(this.gitDir, "objects"));
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (Directory.Exists(objects) && !string.Equals(objects, ownObjects, comparison))
+        if (Directory.Exists(objects) && !PathComparer.Equals(objects, ownObjects))
         {
             Directory.CreateDirectory(Path.Combine(this.gitDir, "objects", "info"));
             File.WriteAllText(
@@ -393,7 +393,7 @@ public sealed class Snapshots
         return nested;
     }
 
-    private static string LiteralIgnorePattern(string path)
+    internal static string LiteralIgnorePattern(string path)
     {
         var builder = new StringBuilder(path.Length);
         foreach (var ch in path)
@@ -416,14 +416,7 @@ public sealed class Snapshots
     {
         var now = this.Commit("now");
         var output = this.Git(["diff", "--name-status", "--no-renames", "-z", commit, now]);
-        var parts = output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        var changes = new List<SnapshotChange>();
-        for (var i = 0; i + 1 < parts.Length; i += 2)
-        {
-            changes.Add(new SnapshotChange(parts[i], parts[i + 1]));
-        }
-
-        return changes;
+        return SnapshotGitOutput.ParseNameStatus(output);
     }
 
     /// <summary><paramref name="commit"/> 与 <paramref name="to"/>（为空则为当前）之间的变更。</summary>
@@ -448,39 +441,15 @@ public sealed class Snapshots
             spec.AddRange(paths.Select(p => $":(literal){p}"));
         }
 
-        var statusParts = this.Git(["diff", "--name-status", "--no-renames", "-z", commit, to, .. spec])
-            .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var statusParts = this.Git(["diff", "--name-status", "--no-renames", "-z", commit, to, .. spec]);
         var status = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (var i = 0; i + 1 < statusParts.Length; i += 2)
+        foreach (var change in SnapshotGitOutput.ParseNameStatus(statusParts))
         {
-            status[statusParts[i + 1]] = statusParts[i];
+            status[change.Path] = change.Status;
         }
 
-        var files = new List<SnapshotFileStatus>();
-        foreach (var row in this.Git(["diff", "--numstat", "--no-renames", "-z", commit, to, .. spec]).Split('\0'))
-        {
-            var first = row.IndexOf('\t');
-            var second = first < 0 ? -1 : row.IndexOf('\t', first + 1);
-            if (first < 0 || second < 0)
-            {
-                continue;
-            }
-
-            var added = row[..first];
-            var deleted = row[(first + 1)..second];
-            var filePath = row[(second + 1)..];
-            if (filePath.Length == 0)
-            {
-                continue;
-            }
-
-            files.Add(new SnapshotFileStatus(
-                filePath,
-                status.GetValueOrDefault(filePath, "M"),
-                added == "-",
-                added != "-" && int.TryParse(added, NumberStyles.Integer, CultureInfo.InvariantCulture, out var a) ? a : 0,
-                deleted != "-" && int.TryParse(deleted, NumberStyles.Integer, CultureInfo.InvariantCulture, out var d) ? d : 0));
-        }
+        var numstat = this.Git(["diff", "--numstat", "--no-renames", "-z", commit, to, .. spec]);
+        var files = SnapshotGitOutput.ParseNumStat(numstat, status);
 
         var patch = maxChars > 0
             ? this.Git(["diff", "--no-renames", "--no-color", "--no-ext-diff", "--unified=3", commit, to, .. spec], check: false)
@@ -537,7 +506,7 @@ public sealed class Snapshots
             var row = new SnapshotPreviewFile(step.Path, status, step.How == "kept", step.How == "conflict", false, 0, 0);
             if (step.Result is byte[] bytes)
             {
-                var old = this.Text(current.TryGetValue(step.Path, out var found) ? found : (GitVersion?)null)
+                var old = this.Text(current.TryGetValue(step.Path, out var found) ? found : (SnapshotGitVersion?)null)
                           ?? Array.Empty<byte>();
                 var (added, deleted) = this.CountLines(old, bytes);
                 row = row with { Added = added, Deleted = deleted };
@@ -568,15 +537,7 @@ public sealed class Snapshots
                 temp,
                 TimeoutSeconds * 1000,
                 cleanGitEnv: true);
-            var line = Encoding.UTF8.GetString(result.Stdout).Split('\n')[0];
-            var parts = line.Split('\t');
-            if (parts.Length >= 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var added)
-                && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var deleted))
-            {
-                return (added, deleted);
-            }
-
-            return (0, 0);
+            return SnapshotGitOutput.ParseCounts(Encoding.UTF8.GetString(result.Stdout));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -675,11 +636,10 @@ public sealed class Snapshots
         var owned = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
-            var parts = this.Git(["diff", "--name-status", "--no-renames", "-z", entry.Commit, entry.End!])
-                .Split('\0', StringSplitOptions.RemoveEmptyEntries);
-            for (var i = 0; i + 1 < parts.Length; i += 2)
+            var names = this.Git(["diff", "--name-status", "--no-renames", "-z", entry.Commit, entry.End!]);
+            foreach (var change in SnapshotGitOutput.ParseNameStatus(names))
             {
-                owned.Add(parts[i + 1]);
+                owned.Add(change.Path);
             }
         }
 
@@ -691,7 +651,7 @@ public sealed class Snapshots
         }
 
         var pathList = owned.ToList();
-        var trees = new Dictionary<string, Dictionary<string, GitVersion>>(StringComparer.Ordinal);
+        var trees = new Dictionary<string, IReadOnlyDictionary<string, SnapshotGitVersion>>(StringComparer.Ordinal);
         foreach (var commit in commits)
         {
             trees[commit] = this.Tree(commit, pathList);
@@ -700,78 +660,26 @@ public sealed class Snapshots
         var steps = new List<(string Path, string How, object? Result, string Source)>();
         foreach (var path in pathList)
         {
-            object? result = trees[now].TryGetValue(path, out var currentVersion) ? currentVersion : null;
-            var how = "restore";
-            var source = now;
-            for (var index = entries.Count - 1; index >= 0; index--)
+            if (SnapshotUndoPlan.Plan(path, now, entries, trees, this.Merge, this.Text) is { } step)
             {
-                var entry = entries[index];
-                var before = trees[entry.Commit].TryGetValue(path, out var b) ? b : (GitVersion?)null;
-                var after = trees[entry.End!].TryGetValue(path, out var a) ? a : (GitVersion?)null;
-                if (before == after)
-                {
-                    continue;
-                }
-
-                if (Equals(result, after))
-                {
-                    result = before;
-                    source = entry.Commit;
-                    continue;
-                }
-
-                var merged = this.Merge(result, after, before);
-                if (merged is null)
-                {
-                    how = "conflict";
-                    source = first.Commit;
-                    result = trees[source].TryGetValue(path, out var original) ? original : null;
-                    break;
-                }
-
-                result = merged;
-                how = "kept";
-            }
-
-            var nowVersion = trees[now].TryGetValue(path, out var foundNow) ? foundNow : (GitVersion?)null;
-            var unchanged = Equals(result, nowVersion)
-                            || (result is byte[] bytes && bytes.AsSpan().SequenceEqual(this.Text(nowVersion) ?? Array.Empty<byte>()));
-            if (!unchanged)
-            {
-                steps.Add((path, how, result, source));
+                steps.Add((path, step.How, step.Result, step.Source));
             }
         }
 
         return (now, steps);
     }
 
-    private Dictionary<string, GitVersion> Tree(string commit, IReadOnlyList<string> paths)
+    private Dictionary<string, SnapshotGitVersion> Tree(string commit, IReadOnlyList<string> paths)
     {
-        var wanted = new HashSet<string>(paths, StringComparer.Ordinal);
-        var found = new Dictionary<string, GitVersion>(StringComparer.Ordinal);
+        var wanted = paths.ToHashSet(StringComparer.Ordinal);
+        var found = new Dictionary<string, SnapshotGitVersion>(StringComparer.Ordinal);
         for (var i = 0; i < paths.Count; i += 200)
         {
             var chunk = paths.Skip(i).Take(200).ToArray();
             var output = this.Git(["ls-tree", "-r", "-z", "--full-tree", commit, "--", .. chunk]);
-            foreach (var row in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var (path, version) in SnapshotGitOutput.ParseLsTree(output, wanted))
             {
-                var tab = row.IndexOf('\t');
-                if (tab < 0)
-                {
-                    continue;
-                }
-
-                var path = row[(tab + 1)..];
-                if (!wanted.Contains(path))
-                {
-                    continue;
-                }
-
-                var meta = row[..tab].Split(' ');
-                if (meta.Length >= 3)
-                {
-                    found[path] = new GitVersion(meta[0], meta[2]);
-                }
+                found[path] = version;
             }
         }
 
@@ -795,7 +703,7 @@ public sealed class Snapshots
         return result.Stdout;
     }
 
-    private byte[]? Text(GitVersion? version)
+    private byte[]? Text(SnapshotGitVersion? version)
     {
         if (version is null)
         {
@@ -813,7 +721,7 @@ public sealed class Snapshots
 
     private byte[]? Text(object? version) => version switch
     {
-        GitVersion v => this.Text(v),
+        SnapshotGitVersion v => this.Text(v),
         byte[] bytes when Array.IndexOf(bytes, (byte)0) < 0 => bytes,
         _ => null,
     };
@@ -945,95 +853,105 @@ public sealed class Snapshots
         return changes;
     }
 
+    // 恢复前的安全检查，在任何更改之前进行：路径不能经链接或越出工作目录，也不能触及嵌套的 git 仓库。
     private void CheckRestore(IReadOnlyList<SnapshotChange> changes)
     {
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        var checkedDirectories = new HashSet<string>(pathComparer);
-        var separator = Path.DirectorySeparatorChar;
-
-        void CheckDirectory(string directory)
-        {
-            if (!checkedDirectories.Add(directory) || string.Equals(directory, this.workdir, comparison))
-            {
-                return;
-            }
-
-            if (File.Exists(Path.Combine(directory, ".git")) || Directory.Exists(Path.Combine(directory, ".git")))
-            {
-                var relative = Path.GetRelativePath(this.workdir, directory).Replace('\\', '/');
-                throw new SnapshotException(
-                    $"Cannot restore files: nested Git repository at {relative}. The checkpoint does not contain its files or "
-                    + "history. No files were changed; checkpoints were kept. Restore other files individually or use Git for this repository.");
-            }
-        }
-
+        var checkedDirectories = new HashSet<string>(PathComparer);
         foreach (var change in changes)
         {
-            var target = this.Resolve(change.Path);
-            var relative = Path.GetRelativePath(this.workdir, target);
+            this.CheckRestoreTarget(change, checkedDirectories);
+        }
+    }
 
-            // 路径在任何更改之前就检查：对路径的符号链接会让恢复操作越出目录之外。
-            if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) || relative == ".")
+    private void CheckRestoreTarget(SnapshotChange change, HashSet<string> checkedDirectories)
+    {
+        var target = this.Resolve(change.Path);
+        var relative = Path.GetRelativePath(this.workdir, target);
+
+        // 对路径中任一组成部分的符号链接都会让恢复操作越出目录之外。
+        if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) || relative == ".")
+        {
+            throw this.OutsideWorkdir(change.Path);
+        }
+
+        var parts = relative.Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var current = this.workdir;
+        for (var i = 0; i < parts.Length - 1; i++)
+        {
+            current = Path.Combine(current, parts[i]);
+            if (!Directory.Exists(current) && !File.Exists(current))
             {
-                throw new SnapshotException(
-                    $"Cannot restore files: {change.Path} is reached through a link or lies outside {this.workdir}. "
-                    + "No files were changed; checkpoints were kept.");
+                break;
             }
 
-            var current = this.workdir;
-            var parts = relative.Split(separator, StringSplitOptions.RemoveEmptyEntries);
-            for (var i = 0; i < parts.Length - 1; i++)
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0 || !Directory.Exists(current))
             {
-                current = Path.Combine(current, parts[i]);
-                if (!Directory.Exists(current) && !File.Exists(current))
-                {
-                    break;
-                }
-
-                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0 || !Directory.Exists(current))
-                {
-                    throw new SnapshotException(
-                        $"Cannot restore files: {change.Path} is reached through a link or lies outside {this.workdir}. "
-                        + "No files were changed; checkpoints were kept.");
-                }
-
-                CheckDirectory(current);
+                throw this.OutsideWorkdir(change.Path);
             }
 
-            if (Directory.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) == 0)
-            {
-                // 不遍历符号链接：删除链接不会删除它所指向的仓库。
-                var pending = new Stack<string>();
-                pending.Push(target);
-                while (pending.Count > 0)
-                {
-                    var directory = pending.Pop();
-                    CheckDirectory(directory);
-                    string[] children;
-                    try
-                    {
-                        children = Directory.GetDirectories(directory);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        throw new SnapshotException($"Cannot check restore paths: {ex.Message}. No files were changed; checkpoints were kept.");
-                    }
+            this.CheckDirectory(current, checkedDirectories);
+        }
 
-                    foreach (var child in children)
+        if (Directory.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) == 0)
+        {
+            this.CheckSubtree(target, checkedDirectories);
+        }
+    }
+
+    private SnapshotException OutsideWorkdir(string path) => new(
+        $"Cannot restore files: {path} is reached through a link or lies outside {this.workdir}. "
+        + "No files were changed; checkpoints were kept.");
+
+    private SnapshotException CannotCheck(Exception ex) => new(
+        $"Cannot check restore paths: {ex.Message}. No files were changed; checkpoints were kept.");
+
+    private void CheckDirectory(string directory, HashSet<string> checkedDirectories)
+    {
+        if (!checkedDirectories.Add(directory) || PathComparer.Equals(directory, this.workdir))
+        {
+            return;
+        }
+
+        if (File.Exists(Path.Combine(directory, ".git")) || Directory.Exists(Path.Combine(directory, ".git")))
+        {
+            var relative = Path.GetRelativePath(this.workdir, directory).Replace('\\', '/');
+            throw new SnapshotException(
+                $"Cannot restore files: nested Git repository at {relative}. The checkpoint does not contain its files or "
+                + "history. No files were changed; checkpoints were kept. Restore other files individually or use Git for this repository.");
+        }
+    }
+
+    // 不遍历符号链接：删除链接不会删除它所指向的仓库。
+    private void CheckSubtree(string target, HashSet<string> checkedDirectories)
+    {
+        var pending = new Stack<string>();
+        pending.Push(target);
+        while (pending.Count > 0)
+        {
+            var directory = pending.Pop();
+            this.CheckDirectory(directory, checkedDirectories);
+            string[] children;
+            try
+            {
+                children = Directory.GetDirectories(directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw this.CannotCheck(ex);
+            }
+
+            foreach (var child in children)
+            {
+                try
+                {
+                    if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0)
                     {
-                        try
-                        {
-                            if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) == 0)
-                            {
-                                pending.Push(child);
-                            }
-                        }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                        {
-                            throw new SnapshotException($"Cannot check restore paths: {ex.Message}. No files were changed; checkpoints were kept.");
-                        }
+                        pending.Push(child);
                     }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw this.CannotCheck(ex);
                 }
             }
         }
@@ -1059,8 +977,7 @@ public sealed class Snapshots
         }
 
         var parent = Path.GetDirectoryName(target);
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        while (parent is not null && !string.Equals(parent, this.workdir, comparison) && Directory.Exists(parent))
+        while (parent is not null && !PathComparer.Equals(parent, this.workdir) && Directory.Exists(parent))
         {
             if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0 || Directory.EnumerateFileSystemEntries(parent).Any())
             {
@@ -1220,8 +1137,6 @@ public sealed class Snapshots
     {
         public void Dispose() => owner.Release();
     }
-
-    private readonly record struct GitVersion(string Mode, string Oid);
 
     private readonly record struct ProcessResult(int Code, byte[] Stdout, byte[] Stderr, bool TimedOut, bool NotFound);
 
