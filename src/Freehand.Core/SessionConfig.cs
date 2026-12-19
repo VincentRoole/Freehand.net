@@ -553,22 +553,13 @@ public sealed class SessionConfig
             return null;
         }
 
+        // 整数直接读；小数（含 2e3 这样的写法）截断。
         if (value.TryGetValue<int>(out var number))
         {
             return number;
         }
 
-        if (value.TryGetValue<long>(out var longNumber) && longNumber is >= int.MinValue and <= int.MaxValue)
-        {
-            return (int)longNumber;
-        }
-
-        if (value.TryGetValue<double>(out var real))
-        {
-            return (int)real;
-        }
-
-        return null;
+        return value.TryGetValue<double>(out var real) ? (int)real : null;
     }
 
     private double? GetDouble(string key)
@@ -578,22 +569,8 @@ public sealed class SessionConfig
             return null;
         }
 
-        if (value.TryGetValue<double>(out var real))
-        {
-            return real;
-        }
-
-        if (value.TryGetValue<decimal>(out var exact))
-        {
-            return (double)exact;
-        }
-
-        if (value.TryGetValue<long>(out var whole))
-        {
-            return whole;
-        }
-
-        return null;
+        // JSON 文本的任何数字都能读成 double（超出范围的读成无穷大）。
+        return value.TryGetValue<double>(out var real) ? real : null;
     }
 
     private decimal? GetDecimal(string key)
@@ -603,22 +580,13 @@ public sealed class SessionConfig
             return null;
         }
 
+        // 有效数字超过 28 位的数字读不成 decimal：按 double 的精度读。
         if (value.TryGetValue<decimal>(out var exact))
         {
             return exact;
         }
 
-        if (value.TryGetValue<double>(out var real))
-        {
-            return (decimal)real;
-        }
-
-        if (value.TryGetValue<long>(out var whole))
-        {
-            return whole;
-        }
-
-        return null;
+        return value.TryGetValue<double>(out var real) ? (decimal)real : null;
     }
 
     // 字符串、数字、布尔和 JsonNode 都隐式转换为 JsonNode?：null 写入显式的 JSON null，而不是删掉键。

@@ -101,6 +101,17 @@ public sealed class SessionConfigTests : IDisposable
     }
 
     [Fact]
+    public void Default_HasTheDocumentedValues()
+    {
+        Assert.Equal(
+            """{"model":"gpt-6-astra","api_base":"https://api.openai.com/v1","provider":"openai-responses","api_key_env":"OPENAI_API_KEY","auth":"auto","stream":true,"prompt_cache_key":true,"reasoning_effort":"high","reasoning_summary":null,"service_tier":null,"progress_updates":false,"max_output_tokens":null,"parallel_tool_calls":true,"keep_reasoning_items":true,"compaction":{"enabled":false,"threshold_tokens":null,"reserve_tokens":16384,"keep_recent_tokens":20000},"workdir":"C:/work","bash_timeout_s":120,"cache_keepalive_s":240,"cache_keepalive_max":null,"tool_output_max_chars":40000,"image_max_bytes":4000000,"status_line":true,"max_turns":1000,"max_cost_usd":null,"pricing_per_token":null,"context_window":null,"shell_environment_policy":null,"send_reasoning":"auto","request_extra":null,"accounts":null,"retry_budget_s":null,"request_max_retries":4,"stream_max_retries":5,"unbounded_connection_retries":true,"stream_idle_timeout_ms":300000}""",
+            SessionConfig.Default("C:/work").ToJson().ToJsonString());
+
+        // 有效数字超过 28 位的数字读不成 decimal，按 double 的精度读。
+        Assert.Equal(0.1m, this.Load("""{"max_cost_usd": 0.10000000000000000000000000000001}""").MaxCostUsd);
+    }
+
+    [Fact]
     public void Numbers_AcceptIntegersAndFractions_RejectStringsAndOutOfRange()
     {
         var config = this.Load("""
@@ -206,7 +217,10 @@ public sealed class SessionConfigTests : IDisposable
         missing.Model = "saved";
         missing.Save(Path.Combine(this.root, "missing", "deeper"));
         Assert.Equal("saved", SessionConfig.Load(Path.Combine(this.root, "missing", "deeper")).Model);
-        Assert.EndsWith("}\n", File.ReadAllText(Path.Combine(this.root, "missing", "deeper", "config.json")));
+        // 保存的文件是缩进 JSON，以换行结尾。
+        var saved = File.ReadAllText(Path.Combine(this.root, "missing", "deeper", "config.json"));
+        Assert.Matches("\n {2}\"model\"", saved);
+        Assert.EndsWith("}\n", saved);
     }
 
     [Theory]
