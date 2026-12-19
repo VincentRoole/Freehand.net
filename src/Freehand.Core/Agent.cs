@@ -87,94 +87,167 @@ public sealed partial class Agent
     {
         this.client = client;
         this.time = options.TimeProvider ?? TimeProvider.System;
-        // 上下文中包含命令输出，其中可能含有机密信息：在 Unix 上，会话目录仅所有者可访问。
+        this.sessionDirectory = Path.GetFullPath(options.SessionDirectory);
+        CreatePrivateDirectory(options.SessionDirectory);
+        var homeDirectory = Path.GetFullPath(options.HomeDirectory ?? FreehandPaths.Home());
+        var config = this.LoadSessionConfig();
+        var homeConfig = ReadHomeConfig(homeDirectory);
+        this.options = WithSessionConfig(options, config, homeConfig, homeDirectory);
+        this.preBashHook = this.options.PreBashHook;
+        this.postBashHook = this.options.PostBashHook;
+        this.streamEnabled = this.options.Streaming;
+        this.streamIdleTimeout = this.options.StreamIdleTimeout <= TimeSpan.Zero
+            ? TimeSpan.FromMilliseconds(1)
+            : this.options.StreamIdleTimeout;
+        this.unboundedConnectionRetries = this.options.UnboundedConnectionRetries;
+        this.connectionRetryDelay = this.options.ConnectionRetryDelay;
+        this.retryBudgetSeconds = this.options.RetryBudgetSeconds;
+        this.imageMaxBytes = this.options.ImageMaxBytes > 0 ? this.options.ImageMaxBytes : 4_000_000;
+        this.statusLine = this.options.StatusLine;
+        this.keepReasoningItems = this.options.KeepReasoningItems;
+        this.contextWindow = this.options.ContextWindow;
+        this.configuredContextWindow = this.options.ContextWindow;
+        this.pricing = this.options.Pricing ?? ModelPricingTable.Lookup(this.options.Model ?? this.options.ChatOptions?.ModelId);
+        this.progressEnabled = this.options.ProgressUpdates ?? this.options.Interactive;
+        this.Shell = this.options.Shell ?? Shell.Detect();
+
+        // 写沙箱是显式开启的：命令行参数、会话 config.json 或主目录 config.json 任一为 true 即开启。
+        // 主目录里的值总是检查：非法的 sandbox 不因为别处已经开启而被忽略。
+        var sandbox = options.Sandbox || (config.Contains("sandbox") && config.Sandbox) || ReadHomeSandbox(homeConfig);
+        this.Sandbox = sandbox ? ShellSandbox.Create(this.options.WorkingDirectory, this.sessionDirectory) : null;
+        this.ContextPath = Path.GetFullPath(Path.Combine(this.sessionDirectory, "context.json"));
+        this.lastGoodPath = Path.GetFullPath(Path.Combine(this.sessionDirectory, "context.last_good.json"));
+        this.metaPath = Path.GetFullPath(Path.Combine(this.sessionDirectory, "meta.json"));
+        this.outputsDirectory = Path.GetFullPath(Path.Combine(this.sessionDirectory, "log", "outputs"));
+        Directory.CreateDirectory(this.outputsDirectory);
+        this.log = new SessionLog(this.sessionDirectory, this.time);
+        this.TraceDirectory = CallTrace.TraceDirectory(this.sessionDirectory, this.options.TraceDirectory);
+        this.trace = new CallTrace(this.TraceDirectory, this.time);
+        this.sessionId = Guid.NewGuid().ToString("N");
+        this.startedAt = this.time.GetUtcNow();
+        this.LoadMeta();
+
+        // 全局记忆目录——与会话目录相同：在 Unix 上仅所有者可访问。文件本身由模型写入。
+        if (this.options.GlobalMemoryPath is { } globalMemory
+            && Path.GetDirectoryName(Path.GetFullPath(globalMemory)) is { } globalDirectory)
+        {
+            CreatePrivateDirectory(globalDirectory);
+        }
+
+        this.systemPrompt = AgentPrompt.Build(this.options, this.Shell, this.ContextPath, this.progressEnabled);
+        this.chatOptions = this.options.ChatOptions?.Clone() ?? new ChatOptions();
+        if (this.chatOptions.Reasoning is null)
+        {
+            this.chatOptions.Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High };
+        }
+
+        this.chatOptions.AllowMultipleToolCalls ??= true;
+        this.chatOptions.AdditionalProperties ??= new AdditionalPropertiesDictionary();
+        this.ApplyRequestOptions(config, this.chatOptions.AdditionalProperties);
+        this.toolTokensEstimate = this.DeclareTools();
+    }
+
+    /// <summary>会话目录或全局记忆目录：上下文中含有机密信息，在 Unix 上仅所有者可访问。</summary>
+    private static void CreatePrivateDirectory(string directory)
+    {
         if (OperatingSystem.IsWindows())
         {
-            Directory.CreateDirectory(options.SessionDirectory);
+            Directory.CreateDirectory(directory);
         }
         else
         {
-            Directory.CreateDirectory(
-                options.SessionDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
+    }
 
-        this.sessionDirectory = Path.GetFullPath(options.SessionDirectory);
-        var homeDirectory = Path.GetFullPath(options.HomeDirectory ?? FreehandPaths.Home());
-        SessionConfig config;
+    /// <summary>会话 <c>config.json</c>；无法读取或非法时记一条备注并沿用调用方的设置。</summary>
+    private SessionConfig LoadSessionConfig()
+    {
         try
         {
-            config = SessionConfig.Load(this.sessionDirectory);
+            return SessionConfig.Load(this.sessionDirectory);
         }
         catch (InvalidOperationException ex)
         {
             this.notes.Add($"[harness] config.json is not valid JSON ({ex.Message}); the previous settings stay in effect.");
-            config = new SessionConfig();
+            return new SessionConfig();
         }
+    }
 
-        JsonObject? homeConfig = null;
+    /// <summary>主目录 <c>config.json</c> 的共享设置；文件不存在、无法读取或不是对象时为 <see langword="null"/>。</summary>
+    private static JsonObject? ReadHomeConfig(string homeDirectory)
+    {
         try
         {
-            var homePath = Path.Combine(homeDirectory, "config.json");
-            if (File.Exists(homePath) && JsonNode.Parse(File.ReadAllText(homePath, Encoding.UTF8)) is JsonObject homeObject)
-            {
-                homeConfig = homeObject;
-            }
+            var path = Path.Combine(homeDirectory, "config.json");
+            return File.Exists(path) && JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) is JsonObject home
+                ? home
+                : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            // 不读取全局用户设置——保持默认值
+            return null;
+        }
+    }
+
+    /// <summary>主目录配置里的 <c>sandbox</c>；存在但不是布尔值时报错，而不是悄悄忽略。</summary>
+    private static bool ReadHomeSandbox(JsonObject? homeConfig)
+    {
+        if (homeConfig?["sandbox"] is not { } node)
+        {
+            return false;
         }
 
-        // 环境策略只在这里决定一次：调用方给定 → 会话 config.json → 主目录 config.json → 默认
-        // （继承全部，但不把名字像密钥的变量交给模型）。之后所有替模型启动的进程都用它。
+        if (node is not JsonValue value || !value.TryGetValue<bool>(out var enabled))
+        {
+            throw new InvalidOperationException("sandbox must be true or false");
+        }
+
+        return enabled;
+    }
+
+    /// <summary>主目录配置里的 <c>trace_dir</c>（非空时），否则为 <see langword="null"/>。</summary>
+    private static string? ReadHomeTraceDirectory(JsonObject? homeConfig) =>
+        homeConfig?["trace_dir"] is JsonValue value && value.TryGetValue<string>(out var trace) && !string.IsNullOrWhiteSpace(trace)
+            ? trace
+            : null;
+
+    /// <summary>
+    /// 生效的设置：会话 <c>config.json</c> 明确写出的键覆盖调用方给出的值，其余沿用调用方的；
+    /// 环境策略、沙箱和跟踪目录按「调用方 → 会话 config.json → 主目录 config.json」的顺序决定。
+    /// </summary>
+    private static AgentOptions WithSessionConfig(AgentOptions options, SessionConfig config, JsonObject? homeConfig, string homeDirectory)
+    {
+        // 环境策略只在这里决定一次；之后所有替模型启动的进程都用它。
         var environmentPolicy = options.EnvironmentPolicy
-                                ?? (config.Contains("shell_environment_policy") ? config.ShellEnvironmentPolicy : null)
-                                ?? (homeConfig is not null ? ShellEnvironmentPolicy.Parse(homeConfig["shell_environment_policy"]) : null)
+                                ?? Pick(config, "shell_environment_policy", config.ShellEnvironmentPolicy, null)
+                                ?? ShellEnvironmentPolicy.Parse(homeConfig?["shell_environment_policy"])
                                 ?? new ShellEnvironmentPolicy();
-        // 写沙箱是显式开启的：命令行参数、会话 config.json 或主目录 config.json 任一为 true 即开启。
-        var homeSandbox = false;
-        if (homeConfig?["sandbox"] is { } homeSandboxNode)
+        var trace = new[] { options.TraceDirectory, config.TraceDirectory, ReadHomeTraceDirectory(homeConfig) }
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+        return new AgentOptions
         {
-            if (homeSandboxNode is not JsonValue homeSandboxValue || !homeSandboxValue.TryGetValue<bool>(out homeSandbox))
-            {
-                throw new InvalidOperationException("sandbox must be true or false");
-            }
-        }
-
-        var sandboxEnabled = options.Sandbox || (config.Contains("sandbox") && config.Sandbox) || homeSandbox;
-        var configuredTrace = options.TraceDirectory ?? config.TraceDirectory;
-        if (string.IsNullOrWhiteSpace(configuredTrace) && homeConfig?["trace_dir"] is JsonValue traceValue &&
-            traceValue.TryGetValue<string>(out var homeTrace) && !string.IsNullOrWhiteSpace(homeTrace))
-        {
-            configuredTrace = homeTrace;
-        }
-
-        var workingDirectory = config.Contains("workdir") && !string.IsNullOrWhiteSpace(config.Workdir)
-            ? Path.GetFullPath(config.Workdir!)
-            : options.WorkingDirectory;
-        var effective = new AgentOptions
-        {
-            WorkingDirectory = workingDirectory,
+            WorkingDirectory = config.Contains("workdir") && !string.IsNullOrWhiteSpace(config.Workdir)
+                ? Path.GetFullPath(config.Workdir!)
+                : options.WorkingDirectory,
             SessionDirectory = options.SessionDirectory,
             Shell = options.Shell,
             DefaultTimeoutSeconds = config.Contains("bash_timeout_s") && config.BashTimeoutSeconds > 0
                 ? config.BashTimeoutSeconds
                 : options.DefaultTimeoutSeconds,
-            ToolOutputMaxChars = config.Contains("tool_output_max_chars")
-                ? config.ToolOutputMaxChars
-                : options.ToolOutputMaxChars,
+            ToolOutputMaxChars = Pick(config, "tool_output_max_chars", config.ToolOutputMaxChars, options.ToolOutputMaxChars),
             Pricing = (config.Contains("pricing_per_token") ? config.ResolvePricing() : null) ?? options.Pricing,
-            ContextWindow = config.Contains("context_window") ? config.ContextWindow : options.ContextWindow,
+            ContextWindow = Pick(config, "context_window", config.ContextWindow, options.ContextWindow),
             ChatOptions = options.ChatOptions,
             AdditionalTools = options.AdditionalTools,
             AdditionalSystemPrompt = options.AdditionalSystemPrompt,
             GlobalMemoryPath = options.GlobalMemoryPath,
             ProjectMemoryPath = options.ProjectMemoryPath,
             MemoryMaxChars = options.MemoryMaxChars,
-            MaxTurns = config.Contains("max_turns") ? config.MaxTurns ?? int.MaxValue : options.MaxTurns,
-            MaxCostUsd = config.Contains("max_cost_usd") ? config.MaxCostUsd : options.MaxCostUsd,
+            MaxTurns = Pick(config, "max_turns", config.MaxTurns ?? int.MaxValue, options.MaxTurns),
+            MaxCostUsd = Pick(config, "max_cost_usd", config.MaxCostUsd, options.MaxCostUsd),
             Interactive = options.Interactive,
-            ProgressUpdates = config.Contains("progress_updates") ? config.ProgressUpdates : options.ProgressUpdates,
+            ProgressUpdates = Pick(config, "progress_updates", config.ProgressUpdates, options.ProgressUpdates),
             Compaction = config.Contains("compaction")
                 ? config.ResolveCompaction(
                     config.Contains("provider") ? config.Provider : "openai-responses",
@@ -196,97 +269,49 @@ public sealed partial class Agent
             ApiBase = config.Contains("api_base") && Uri.TryCreate(config.ApiBase, UriKind.Absolute, out var configuredBase)
                 ? configuredBase
                 : options.ApiBase,
-            Streaming = config.Contains("stream") ? config.Stream : options.Streaming,
+            Streaming = Pick(config, "stream", config.Stream, options.Streaming),
             StreamIdleTimeout = config.Contains("stream_idle_timeout_ms")
                 ? TimeSpan.FromMilliseconds(Math.Max(1, config.StreamIdleTimeoutMs))
                 : options.StreamIdleTimeout,
-            UnboundedConnectionRetries = config.Contains("unbounded_connection_retries")
-                ? config.UnboundedConnectionRetries
-                : options.UnboundedConnectionRetries,
+            UnboundedConnectionRetries = Pick(config, "unbounded_connection_retries", config.UnboundedConnectionRetries, options.UnboundedConnectionRetries),
             ConnectionRetryDelay = options.ConnectionRetryDelay,
-            RetryBudgetSeconds = config.Contains("retry_budget_s") ? config.RetryBudgetSeconds : options.RetryBudgetSeconds,
-            ImageMaxBytes = config.Contains("image_max_bytes") ? config.ImageMaxBytes : options.ImageMaxBytes,
-            StatusLine = config.Contains("status_line") ? config.StatusLine : options.StatusLine,
+            RetryBudgetSeconds = Pick(config, "retry_budget_s", config.RetryBudgetSeconds, options.RetryBudgetSeconds),
+            ImageMaxBytes = Pick(config, "image_max_bytes", config.ImageMaxBytes, options.ImageMaxBytes),
+            StatusLine = Pick(config, "status_line", config.StatusLine, options.StatusLine),
             HomeDirectory = homeDirectory,
-            TraceDirectory = configuredTrace,
+            TraceDirectory = trace,
             EnvironmentPolicy = environmentPolicy,
             PreBashHook = options.PreBashHook,
             PostBashHook = options.PostBashHook,
-            KeepReasoningItems = config.Contains("keep_reasoning_items")
-                ? config.KeepReasoningItems
-                : options.KeepReasoningItems,
+            KeepReasoningItems = Pick(config, "keep_reasoning_items", config.KeepReasoningItems, options.KeepReasoningItems),
         };
-        this.options = effective;
-        this.preBashHook = effective.PreBashHook;
-        this.postBashHook = effective.PostBashHook;
-        this.streamEnabled = effective.Streaming;
-        this.streamIdleTimeout = effective.StreamIdleTimeout <= TimeSpan.Zero
-            ? TimeSpan.FromMilliseconds(1)
-            : effective.StreamIdleTimeout;
-        this.unboundedConnectionRetries = effective.UnboundedConnectionRetries;
-        this.connectionRetryDelay = effective.ConnectionRetryDelay;
-        this.retryBudgetSeconds = effective.RetryBudgetSeconds;
-        this.imageMaxBytes = effective.ImageMaxBytes > 0 ? effective.ImageMaxBytes : 4_000_000;
-        this.statusLine = effective.StatusLine;
-        this.keepReasoningItems = effective.KeepReasoningItems;
-        this.contextWindow = effective.ContextWindow;
-        this.configuredContextWindow = effective.ContextWindow;
-        this.pricing = effective.Pricing ?? ModelPricingTable.Lookup(effective.Model ?? effective.ChatOptions?.ModelId);
-        this.progressEnabled = effective.ProgressUpdates ?? effective.Interactive;
-        this.Shell = effective.Shell ?? Shell.Detect();
-        this.Sandbox = sandboxEnabled ? ShellSandbox.Create(effective.WorkingDirectory, this.sessionDirectory) : null;
+    }
 
-        this.ContextPath = Path.GetFullPath(Path.Combine(this.sessionDirectory, "context.json"));
-        this.lastGoodPath = Path.GetFullPath(Path.Combine(this.sessionDirectory, "context.last_good.json"));
-        this.metaPath = Path.GetFullPath(Path.Combine(this.sessionDirectory, "meta.json"));
-        this.outputsDirectory = Path.GetFullPath(Path.Combine(this.sessionDirectory, "log", "outputs"));
-        Directory.CreateDirectory(this.outputsDirectory);
-        this.log = new SessionLog(this.sessionDirectory, this.time);
-        this.TraceDirectory = CallTrace.TraceDirectory(this.sessionDirectory, configuredTrace);
-        this.trace = new CallTrace(this.TraceDirectory, this.time);
-        this.sessionId = Guid.NewGuid().ToString("N");
-        this.startedAt = this.time.GetUtcNow();
-        this.LoadMeta();
+    /// <summary>会话 <c>config.json</c> 明确写出了 <paramref name="key"/> 就取它的值，否则沿用调用方的值。</summary>
+    private static T Pick<T>(SessionConfig config, string key, T fromConfig, T fromOptions) =>
+        config.Contains(key) ? fromConfig : fromOptions;
 
-        // 全局记忆目录——与会话目录相同：在 Unix 上仅所有者可访问。文件本身由模型写入。
-        if (!OperatingSystem.IsWindows() && effective.GlobalMemoryPath is { } globalMemory
-            && Path.GetDirectoryName(Path.GetFullPath(globalMemory)) is { } globalDirectory)
-        {
-            Directory.CreateDirectory(
-                globalDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-
-        this.systemPrompt = AgentPrompt.Build(effective, this.Shell, this.ContextPath, this.progressEnabled);
-
-        this.chatOptions = effective.ChatOptions?.Clone() ?? new ChatOptions();
-        if (this.chatOptions.Reasoning is null)
-        {
-            this.chatOptions.Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High };
-        }
-
-        this.chatOptions.AllowMultipleToolCalls ??= true;
-        this.chatOptions.AdditionalProperties ??= new AdditionalPropertiesDictionary();
-        this.ApplyRequestOptions(config, this.chatOptions.AdditionalProperties);
-
+    /// <summary>
+    /// 向模型声明工具：shell 工具（名称即 shell 名）加上调用方的附加工具；同名或无名的附加工具被忽略。
+    /// 返回工具定义占用的 token 估算数。
+    /// </summary>
+    private int DeclareTools()
+    {
         var schema = ShellToolSchema();
-        var toolDescription = ShellToolDescription(this.Shell, effective.WorkingDirectory, effective.DefaultTimeoutSeconds);
-        var tool = AIFunctionFactory.CreateDeclaration(this.Shell.Name, toolDescription, schema);
-        var tools = new List<AITool> { tool };
-        var toolChars = schema.GetRawText().Length + toolDescription.Length + 200;
-        if (effective.AdditionalTools is { Count: > 0 })
+        var description = ShellToolDescription(this.Shell, this.options.WorkingDirectory, this.options.DefaultTimeoutSeconds);
+        var tools = new List<AITool> { AIFunctionFactory.CreateDeclaration(this.Shell.Name, description, schema) };
+        var toolChars = schema.GetRawText().Length + description.Length + 200;
+        foreach (var extra in this.options.AdditionalTools ?? [])
         {
-            foreach (var extra in effective.AdditionalTools)
+            if (extra.Name is { } name && name != this.Shell.Name && this.additionalTools.TryAdd(name, extra))
             {
-                if (extra.Name is { } extraName && extraName != this.Shell.Name && this.additionalTools.TryAdd(extraName, extra))
-                {
-                    tools.Add(extra);
-                    toolChars += (extra.Name?.Length ?? 0) + (extra.Description?.Length ?? 0) + 100;
-                }
+                tools.Add(extra);
+                toolChars += name.Length + (extra.Description?.Length ?? 0) + 100;
             }
         }
 
-        this.toolTokensEstimate = (toolChars + 3) / 4;
         this.chatOptions.Tools = tools;
+        return (toolChars + 3) / 4;
     }
 
     /// <summary>回合事件：模型文本、命令、其输出、计数器行。</summary>
