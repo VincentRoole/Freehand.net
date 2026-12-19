@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,6 +15,25 @@ internal static class AuthHelpers
 
     /// <summary>将 UTF-8 字符串编码为 base64url。</summary>
     public static string Base64Url(string text) => Base64Url(Encoding.UTF8.GetBytes(text));
+
+    /// <summary>用于 state 和 nonce 的随机 32 字节 base64url 令牌。</summary>
+    public static string RandomToken() => Base64Url(RandomNumberGenerator.GetBytes(32));
+
+    /// <summary>OAuth PKCE（S256）的验证者及其挑战。</summary>
+    /// <param name="Verifier">授权请求后保留在本地、代码交换时带上的随机串。</param>
+    /// <param name="Challenge">授权请求中发送的 <c>code_challenge</c>：验证者的 SHA-256，base64url。</param>
+    public readonly record struct PkcePair(string Verifier, string Challenge);
+
+    /// <summary>生成一对 PKCE 验证者/挑战。</summary>
+    public static PkcePair Pkce()
+    {
+        var verifier = RandomToken();
+        return new PkcePair(verifier, Base64Url(SHA256.HashData(Encoding.UTF8.GetBytes(verifier))));
+    }
+
+    /// <summary>把键值对编码为 URL 查询串（键和值都按 <c>Uri.EscapeDataString</c> 转义）。</summary>
+    public static string Query(IEnumerable<(string Key, string Value)> parameters) =>
+        string.Join("&", parameters.Select(p => $"{Uri.EscapeDataString(p.Key)}={Uri.EscapeDataString(p.Value)}"));
 
     /// <summary>解析 base64url 并恢复填充。</summary>
     public static byte[] FromBase64Url(string text)

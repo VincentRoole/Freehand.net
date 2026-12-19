@@ -101,43 +101,12 @@ public static class Copilot
     /// <summary>仅记录用于展示的登录迹象；凭据仍由官方 runtime 保存。</summary>
     public static void Remember(AuthStore store, bool authenticated, string login)
     {
-        var root = store.Root;
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(root);
-        }
-        else
-        {
-            Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-
-        var path = Path.Combine(root, "copilot-status.json");
-        var temp = Path.Combine(
-            root, $"copilot-status.{Environment.ProcessId}.{Environment.CurrentManagedThreadId}.tmp");
         var json = new JsonObject
         {
             ["authenticated"] = authenticated,
             ["login"] = login ?? string.Empty,
         }.ToJsonString();
-        try
-        {
-            File.WriteAllText(temp, json, new UTF8Encoding(false));
-            File.Move(temp, path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                try
-                {
-                    File.Delete(temp);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // 临时文件已被重命名或不可访问。
-                }
-            }
-        }
+        PrivateFile.Write(Path.Combine(store.Root, "copilot-status.json"), json);
     }
 
     /// <summary>从桥接操作结果中记录登录迹象（包含 <c>authenticated</c> 和 <c>login</c> 的对象）。</summary>

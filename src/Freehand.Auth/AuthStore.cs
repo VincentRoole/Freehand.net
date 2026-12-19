@@ -159,7 +159,7 @@ public sealed class AuthStore
     }
 
     /// <summary>以 0600 权限在 Unix 上原子性地保存 <c>auth.json</c>。</summary>
-    public void Save(JsonObject data) => this.WritePrivate(this.Path, data.ToJsonString(SaveJsonOptions) + "\n");
+    public void Save(JsonObject data) => PrivateFile.Write(this.Path, data.ToJsonString(SaveJsonOptions) + "\n");
 
     /// <summary>来自 <c>host_id</c> 文件的持久安装标识符 <c>urn:uuid:…</c>。</summary>
     public string HostId()
@@ -179,7 +179,7 @@ public sealed class AuthStore
         }
 
         var created = $"urn:uuid:{Guid.NewGuid()}";
-        this.WritePrivate(path, created + "\n");
+        PrivateFile.Write(path, created + "\n");
         return created;
     }
 
@@ -537,55 +537,6 @@ public sealed class AuthStore
         else
         {
             Directory.CreateDirectory(this.Root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-    }
-
-    private void WritePrivate(string path, string text)
-    {
-        this.EnsureRoot();
-        var temp = System.IO.Path.Combine(this.Root, $".{System.IO.Path.GetFileName(path)}.{Environment.ProcessId}.tmp");
-        try
-        {
-            var bytes = new UTF8Encoding(false).GetBytes(text);
-            if (OperatingSystem.IsWindows())
-            {
-                using var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None);
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-            else
-            {
-                var options = new FileStreamOptions
-                {
-                    Mode = FileMode.Create,
-                    Access = FileAccess.Write,
-                    Share = FileShare.None,
-                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-                };
-                using var stream = new FileStream(temp, options);
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-
-            File.Move(temp, path, overwrite: true);
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                try
-                {
-                    File.Delete(temp);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // 临时文件已被重命名或不可访问。
-                }
-            }
         }
     }
 }
