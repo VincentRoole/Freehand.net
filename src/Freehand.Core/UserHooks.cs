@@ -107,46 +107,7 @@ public sealed class UserHooks
                 continue;
             }
 
-            var list = new List<JsonNode?>();
-            if (entries is JsonArray array)
-            {
-                list.AddRange(array);
-            }
-            else if (entries is JsonValue or JsonObject)
-            {
-                list.Add(entries);
-            }
-
-            var specs = new List<HookSpec>();
-            foreach (var item in list)
-            {
-                if (item is JsonValue textValue && textValue.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
-                {
-                    specs.Add(new HookSpec(text.Trim(), DefaultTimeoutSeconds));
-                }
-                else if (item is JsonObject entry
-                         && entry["command"] is JsonValue commandElement
-                         && commandElement.TryGetValue<string>(out var command)
-                         && !string.IsNullOrWhiteSpace(command))
-                {
-                    var timeout = DefaultTimeoutSeconds;
-                    if (entry["timeout_s"] is JsonValue timeoutElement)
-                    {
-                        var seconds = timeoutElement.TryGetValue<double>(out var number) ? number
-                            : timeoutElement.TryGetValue<string>(out var timeoutText)
-                              && double.TryParse(timeoutText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-                                ? parsed
-                                : double.NaN;
-                        if (!double.IsNaN(seconds))
-                        {
-                            timeout = Math.Clamp(seconds, 1.0, MaxTimeoutSeconds);
-                        }
-                    }
-
-                    specs.Add(new HookSpec(command.Trim(), timeout));
-                }
-            }
-
+            var specs = ReadSpecs(entries);
             if (specs.Count > 0)
             {
                 hooks.configured[eventName] = specs;
@@ -154,6 +115,57 @@ public sealed class UserHooks
         }
 
         return hooks;
+    }
+
+    /// <summary>一个事件下的条目：单条（字符串或对象）或它们的数组；读不出命令的条目被忽略。</summary>
+    private static List<HookSpec> ReadSpecs(JsonNode entries)
+    {
+        List<JsonNode?> items = entries is JsonArray array ? [.. array] : [entries];
+        var specs = new List<HookSpec>();
+        foreach (var item in items)
+        {
+            if (ReadSpec(item) is { } spec)
+            {
+                specs.Add(spec);
+            }
+        }
+
+        return specs;
+    }
+
+    /// <summary><c>"command"</c> 或 <c>{"command": …, "timeout_s": …}</c>；其余形态为 <see langword="null"/>。</summary>
+    private static HookSpec? ReadSpec(JsonNode? item)
+    {
+        if (item is JsonValue textValue && textValue.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+        {
+            return new HookSpec(text.Trim(), DefaultTimeoutSeconds);
+        }
+
+        if (item is not JsonObject entry
+            || entry["command"] is not JsonValue commandElement
+            || !commandElement.TryGetValue<string>(out var command)
+            || string.IsNullOrWhiteSpace(command))
+        {
+            return null;
+        }
+
+        return new HookSpec(command.Trim(), ReadTimeout(entry));
+    }
+
+    /// <summary><c>timeout_s</c>（数字或数字文本）夹在 1 到 <see cref="MaxTimeoutSeconds"/> 之间；缺失或读不出来时用默认值。</summary>
+    private static double ReadTimeout(JsonObject entry)
+    {
+        if (entry["timeout_s"] is not JsonValue timeoutElement)
+        {
+            return DefaultTimeoutSeconds;
+        }
+
+        var seconds = timeoutElement.TryGetValue<double>(out var number) ? number
+            : timeoutElement.TryGetValue<string>(out var timeoutText)
+              && double.TryParse(timeoutText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : double.NaN;
+        return double.IsNaN(seconds) ? DefaultTimeoutSeconds : Math.Clamp(seconds, 1.0, MaxTimeoutSeconds);
     }
 
     /// <summary>
@@ -308,7 +320,7 @@ public sealed class UserHooks
     }
 
     /// <summary>钩子进程的启动参数：shell、工作目录（存在时）和按策略过滤的环境——与模型命令拿到的是同一份规则。</summary>
-    private ProcessStartInfo StartInfo(string command, string? cwd)
+    internal ProcessStartInfo StartInfo(string command, string? cwd)
     {
         var info = new ProcessStartInfo
         {
@@ -381,7 +393,7 @@ public sealed class UserHooks
     }
 
     // Windows 上的 cmd.exe shell 不展开「~」：开头的「~/」由我们自己替换为主目录。
-    private static string ExpandTilde(string command)
+    internal static string ExpandTilde(string command)
     {
         if (!command.StartsWith("~", StringComparison.Ordinal))
         {
