@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Freehand.Agents.Host;
 using Freehand.Core;
+using Freehand.Web;
 using Xunit;
 
 namespace Freehand.Tests;
@@ -103,6 +104,33 @@ public sealed class UserConfigTests : IDisposable
         Assert.Throws<SettingsFileException>(() => RuntimeSettings.Parse(JsonNode.Parse("""{ "compaction": { "threshold_tokens": 0 } }""")!.AsObject()));
         Assert.Throws<SettingsFileException>(() => RuntimeSettings.Parse(JsonNode.Parse("""{ "theme": "blue" }""")!.AsObject()));
         Assert.Throws<SettingsFileException>(() => RuntimeSettings.Parse(JsonNode.Parse("""{ "request_max_retries": 101 }""")!.AsObject()));
+    }
+
+    [Fact]
+    public void RuntimeSettings_RejectsInvalidShellEnvironmentPolicy_AndReadsAllow()
+    {
+        var error = Assert.Throws<SettingsFileException>(() => RuntimeSettings.Parse(
+            JsonNode.Parse("""{"shell_environment_policy":{"inherit":"everything"}}""")!.AsObject(), "config.json"));
+        Assert.Equal("config.json: shell_environment_policy.inherit must be all, core or none.", error.Message);
+
+        var policy = RuntimeSettings.Parse(
+            JsonNode.Parse("""{"shell_environment_policy":{"allow":["MY_KEY"]}}""")!.AsObject()).ShellEnvironmentPolicy!;
+        Assert.Equal(["MY_KEY"], policy.Allow);
+        Assert.False(policy.IgnoreDefaultExcludes);
+    }
+
+    [Fact]
+    public void Web_AdvancedSettings_RejectInvalidShellEnvironmentPolicy()
+    {
+        var error = Assert.Throws<WorkbenchException>(() => Connections.ValidateAdvanced(new JsonObject
+        {
+            ["shell_environment_policy"] = JsonNode.Parse("""{"ignore_default_excludes":"maybe"}"""),
+        }));
+        Assert.Contains("shell_environment_policy.ignore_default_excludes", error.Message);
+
+        var valid = new JsonObject { ["shell_environment_policy"] = JsonNode.Parse("""{"allow":["MY_KEY"]}""") };
+        Connections.ValidateAdvanced(valid);
+        Assert.Single(valid);
     }
 
     [Fact]

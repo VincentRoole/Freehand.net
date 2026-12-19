@@ -71,6 +71,10 @@ benchmark runner (`Freehand.Harbor`).
 - **Hooks** — AGENT-HOOKS-0.1 interception points through `Microsoft.Agents.AI.AgentHooks` (observe by default,
   enforce on demand), plus user shell hooks in `~/.freehand/config.json` (`on_session_start`, `pre_bash`, `post_bash`,
   `post_turn`).
+- **Environment policy** — model commands and user hooks do not receive key-like variables by default (`*KEY*`,
+  `*SECRET*`, `*TOKEN*`, `*PASSWORD*`, `*CREDENTIAL*`); `shell_environment_policy` passes named ones back on purpose
+  (`allow`) or restores full inheritance (`ignore_default_excludes: true`), and invalid policy values are reported
+  when the file is read.
 - **Snapshots, export, stats, Git** — per-turn file snapshots for `/undo`/`/rewind`, HTML/Markdown export, token
   statistics across Freehand/Codex/Claude Code, and Git actions with confirmation and push-target checks.
 - **Valkey (optional)** — memory, skills, the model's own key/value space (`kv`), and `--harness` chat history stored

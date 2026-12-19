@@ -269,7 +269,7 @@ public sealed class SessionConfig
         set => this.SetNode("pricing_per_token", value);
     }
 
-    /// <summary>Shell 命令的环境变量策略。</summary>
+    /// <summary>模型命令及其用户钩子的环境变量策略；<see langword="null"/>——未配置（默认策略）。</summary>
     public ShellEnvironmentPolicy? ShellEnvironmentPolicy
     {
         get => Core.ShellEnvironmentPolicy.Parse(this.root["shell_environment_policy"]);
@@ -332,6 +332,7 @@ public sealed class SessionConfig
         }
 
         ValidateCompaction(obj["compaction"]);
+        _ = ShellEnvironmentPolicy.Parse(obj["shell_environment_policy"]);
         return new SessionConfig((JsonObject)obj.DeepClone());
     }
 

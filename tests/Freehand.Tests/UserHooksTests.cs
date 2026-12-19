@@ -292,6 +292,54 @@ public sealed class UserHooksTests : IDisposable
         Assert.True(toolResults[0]!.Length > $"{Shell.Detect().Name}: blocked by hook: ".Length);
     }
 
+    [Fact]
+    public void Hooks_GetTheFilteredEnvironment_ByDefault_AndAllowHandsAVariableBack()
+    {
+        // 钩子与模型命令共用同一份环境策略（来自同一个 ~/.freehand/config.json）：
+        // 默认不把名字像密钥的变量交给钩子，allow 按确切名字放行，PATH 等基础变量保留。
+        var home = Directory.CreateDirectory(Path.Combine(this.root, "home")).FullName;
+        var windows = OperatingSystem.IsWindows();
+        var probe = this.Script("probe-env",
+            windows
+                ? "if defined FREEHAND_TEST_HOOK_KEY (echo key=%FREEHAND_TEST_HOOK_KEY%) else (echo key=unset)"
+                : "echo \"key=${FREEHAND_TEST_HOOK_KEY:-unset}\"",
+            windows ? "if defined PATH (echo path=set) else (echo path=unset)" : "echo \"path=${PATH:+set}\"",
+            windows ? "exit /b 3" : "exit 3");
+        var config = Path.Combine(home, "config.json");
+        File.WriteAllText(config, JsonSerializer.Serialize(new { hooks = new { pre_bash = probe } }));
+        Environment.SetEnvironmentVariable("FREEHAND_TEST_HOOK_KEY", "hook-secret");
+        try
+        {
+            var reason = UserHooks.Load(home)!.RunBlocking(UserHooks.PreBash, [], this.work);
+            Assert.Contains("key=unset", reason);
+            Assert.Contains("path=set", reason);
+
+            File.WriteAllText(config, JsonSerializer.Serialize(new
+            {
+                hooks = new { pre_bash = probe },
+                shell_environment_policy = new { allow = new[] { "freehand_test_hook_key" } },
+            }));
+            var allowed = UserHooks.Load(home)!.RunBlocking(UserHooks.PreBash, [], this.work);
+            Assert.Contains("key=hook-secret", allowed);
+            Assert.Contains("path=set", allowed);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FREEHAND_TEST_HOOK_KEY", null);
+        }
+    }
+
+    [Fact]
+    public void Load_InvalidShellEnvironmentPolicy_ThrowsInsteadOfPassingEverything()
+    {
+        var home = Directory.CreateDirectory(Path.Combine(this.root, "home-policy")).FullName;
+        File.WriteAllText(Path.Combine(home, "config.json"),
+            """{"hooks":{"pre_bash":["check"]},"shell_environment_policy":{"inherit":"everything"}}""");
+
+        var error = Assert.Throws<InvalidOperationException>(() => UserHooks.Load(home));
+        Assert.Contains("shell_environment_policy.inherit", error.Message);
+    }
+
     private FreehandAgent AgentWithHooks(
         IChatClient model,
         UserHooks hooks,

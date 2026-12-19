@@ -37,6 +37,7 @@ Freehand.NET 是 [microsoft/FreeHand](https://github.com/microsoft/FreeHand) 的
 - **记忆（`MEMORY.md`）** —— 两个普通 Markdown 文件（全局与项目），新会话第一条消息中以随机边界的资料块载入；可选 Valkey 同步。
 - **项目上下文** —— 会话第一条消息带 `<context>` 块，包含环境、受信任的 `AGENTS.md`/`CLAUDE.md` 指令与技能目录。
 - **钩子** —— 通过 `Microsoft.Agents.AI.AgentHooks` 的 AGENT-HOOKS-0.1 拦截点（默认观察，按需强制执行），以及 `~/.freehand/config.json` 中的用户 shell 钩子（`on_session_start`、`pre_bash`、`post_bash`、`post_turn`）。
+- **环境策略** —— 模型命令与用户钩子默认拿不到名字像密钥的变量（`*KEY*`、`*SECRET*`、`*TOKEN*`、`*PASSWORD*`、`*CREDENTIAL*`）；`shell_environment_policy` 可按确切名字放行（`allow`）或退回继承全部（`ignore_default_excludes: true`），非法的策略值在读取配置时报错。
 - **快照、导出、统计、Git** —— 供 `/undo`/`/rewind` 使用的按回合文件快照、HTML/Markdown 导出、跨 Freehand/Codex/Claude Code 的 token 统计，以及带确认与推送目标校验的 Git 操作。
 - **Valkey（可选）** —— 记忆、技能、模型自有键值空间（`kv`）与 `--harness` 对话历史存储在 Valkey/Redis OSS 中，文件作为工作副本。
 - **语音、目录、预览与登录** —— 本地 ONNX 语音转文字（`Freehand.Voice`）、内置模型元数据与品牌图标（`Freehand.Catalog`）、回环 HTML 预览库（`Freehand.Preview`，已接入 Web API），以及 Provider 登录与凭据：ChatGPT 套餐（Codex app-server RPC 与用量限额）、GitHub Copilot（官方 Copilot CLI runtime）、Google Cloud ADC 与 Vertex AI（`Freehand.Auth`）。

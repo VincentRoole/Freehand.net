@@ -29,7 +29,7 @@ public sealed record RuntimeSettings
     /// <summary>终端主题：<c>dark</c>、<c>light</c> 或 <c>auto</c>；<see langword="null"/>——等同 <c>auto</c>。</summary>
     public string? Theme { get; init; }
 
-    /// <summary>命令环境策略；<see langword="null"/>——继承全部。</summary>
+    /// <summary>模型命令的环境策略；<see langword="null"/>——未配置，内核使用默认策略（不把名字像密钥的变量交给模型）。</summary>
     public ShellEnvironmentPolicy? ShellEnvironmentPolicy { get; init; }
 
     /// <summary>上下文压缩（<c>compaction</c>，旧键 <c>auto_compact</c>）。</summary>
@@ -112,7 +112,7 @@ public sealed record RuntimeSettings
         return new RuntimeSettings
         {
             Theme = theme,
-            ShellEnvironmentPolicy = Freehand.Core.ShellEnvironmentPolicy.Parse(data["shell_environment_policy"]),
+            ShellEnvironmentPolicy = ParseEnvironmentPolicy(data, path),
             Compaction = compaction,
             MaxTurns = maxTurns,
             MaxCostUsd = maxCost,
@@ -126,6 +126,18 @@ public sealed record RuntimeSettings
             EditorMode = editorMode,
             Mouse = ConfigNode.ReadBool(data, "mouse") ?? true,
         };
+    }
+
+    private static ShellEnvironmentPolicy? ParseEnvironmentPolicy(JsonObject data, string path)
+    {
+        try
+        {
+            return Freehand.Core.ShellEnvironmentPolicy.Parse(data["shell_environment_policy"]);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new SettingsFileException($"{path}: {ex.Message}.");
+        }
     }
 
     private static int? ReadRetry(JsonObject data, string key, string path)

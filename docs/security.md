@@ -34,12 +34,19 @@ in FreeHand); below is what the port does and where it still differs from the or
   `snapshots.git` in the session), does not write the project index or branches, does not read or write links
   outside the directory, skips `.gitignore`d files, files over 1 MB and service directories (`node_modules`,
   `.venv`, caches); rollback is disabled when the working directory is the home directory or a drive root.
-- **Environment is inherited by default, with an optional policy.** Commands receive the process environment,
-  including API keys, unless `shell_environment_policy` filters it (`inherit`/`exclude`/`include_only`/`set`, read
-  by the core from the session `config.json` or the home `config.json`); `FREEHAND_SESSION` is always added to the
-  command environment. The policy is a filter, not a sandbox — a command can still read any file the process can.
-  If keys must not be visible to model commands, set the policy, run Freehand with a reduced environment or in a
-  container. See [parity-report.md](parity-report.md) and [config.md](config.md).
+- **Environment is filtered by default, with an optional policy.** Model commands and user hooks (`pre_bash` and the
+  other hooks from `~/.freehand/config.json`) get the process environment minus the variables whose names contain
+  `KEY`, `SECRET`, `TOKEN`, `PASSWORD` or `CREDENTIAL` (case-insensitive): API keys do not reach the model's shell
+  by accident, while `PATH`, `HOME`, `TEMP`/`TMPDIR`, `SystemRoot`, `COMSPEC`, `PATHEXT` and everything else stay.
+  `shell_environment_policy` (`inherit`/`ignore_default_excludes`/`exclude`/`include_only`/`allow`/`set`, read by
+  the core from the session `config.json` or the home `config.json` and validated when the file is read — an invalid
+  value is an error, not a silent pass-through) changes that: `allow` hands named variables back on purpose,
+  `ignore_default_excludes: true` restores the original's full inheritance. `FREEHAND_SESSION` is always added to
+  the command environment; hooks use the policy from the same home `config.json` they are configured in. This is
+  a deliberate deviation from the original FreeHand, which inherits everything unless asked otherwise. The policy
+  is a filter, not a sandbox — a command can still read any file the process can (a key stored in a file, or the
+  value of an allowed variable in a log). MCP servers are configured by you and keep their own environment rules
+  (above). See [parity-report.md](parity-report.md) and [config.md](config.md).
 - **`/undo` is a convenience, not a backup** (and in Web/`/undo`/`/rewind` it is limited to the snapshot rules
   above): it does not cover `.gitignore`d files, files over 1 MB, dependencies and caches, anything outside the
   working directory, or network changes.
@@ -91,6 +98,6 @@ in FreeHand); below is what the port does and where it still differs from the or
 ## What to check on a shared computer
 
 On Unix, Freehand sets `~/.freehand` to 0700 and `auth.json`/`web.json` to 0600 itself (see above); on Windows the
-files use the user profile's ACLs. If you keep keys outside Freehand, pass them as environment variables or through
-`shell_environment_policy` exclusions. Review `~/.freehand/config.json` hooks (`pre_bash`) and trusted `projects`
-before letting someone else use the same account.
+files use the user profile's ACLs. Keys passed as environment variables stay out of the model's commands unless their
+names are allowed through `shell_environment_policy`. Review `~/.freehand/config.json` hooks (`pre_bash`) and
+trusted `projects` before letting someone else use the same account.

@@ -22,7 +22,8 @@ providers and interfaces now cover those areas.
   the skill catalog, user hooks (`on_session_start`, `pre_bash`, `post_bash`, `post_turn`), empty-reply retries,
   refusal classification (`stopped_refusal`), pricing with cache-write and long-context rates.
 - **Session configuration** is read by `Agent` directly from `config.json`: `shell_environment_policy`
-  (`inherit`/`exclude`/`include_only`/`set`; `FREEHAND_SESSION` is always passed to the shell), `retry_budget_s`,
+  (`inherit`/`ignore_default_excludes`/`exclude`/`include_only`/`allow`/`set`; key-like variables are hidden by
+  default — a deliberate deviation, see *Security model*; `FREEHAND_SESSION` is always passed to the shell), `retry_budget_s`,
   `request_max_retries`, `stream_max_retries`, `unbounded_connection_retries`, `stream_idle_timeout_ms`, `stream`
   (streaming is off by default), `keep_reasoning_items`, `parallel_tool_calls`, `prompt_cache_key: false`,
   `image_max_bytes`, `progress_updates`, `compaction`, `pricing_per_token`, `service_tier`, `send_reasoning`,
@@ -57,7 +58,7 @@ providers and interfaces now cover those areas.
 |---|---|---|
 | Agent loop, context file, meter | aligned | rollback, repair, retries, compaction, limits, outputs, status line |
 | Memory (`MEMORY.md`), context block, skills | aligned | two levels, `<context>` with env/instructions/skills |
-| Shell and environment | aligned (Windows/.NET differences) | `bash`/`pwsh` detection, process-tree kill, `shell_environment_policy`, `FREEHAND_SESSION` |
+| Shell and environment | aligned / deliberately different | `bash`/`pwsh` detection, process-tree kill, `shell_environment_policy` (key-like variables hidden by default, `allow` hands named ones back, same policy for user hooks), `FREEHAND_SESSION` |
 | User hooks and AGENT-HOOKS | aligned / deliberately different | observe-by-default AGENT-HOOKS stubs, user `pre_bash` blocks commands |
 | Providers (Chat Completions, Responses, Anthropic) | aligned | prompt cache, reasoning round-trip, `service_tier`, `max_output_tokens`, `request_extra`, `accounts` |
 | ChatGPT plan sign-in and limits | aligned in Host and Web; still behind in `freehand` CLI | Codex app-server RPC, usage windows cache; CLI `login chatgpt`/`limits` are stubs |
@@ -87,7 +88,12 @@ providers and interfaces now cover those areas.
 - Streaming: the core supports streaming responses and idle timeouts; `stream` defaults to `false`.
 - Hooks: AGENT-HOOKS-0.1 points (observe by default, `Enforce` applies verdicts); `pre_bash` from
   `~/.freehand/config.json` blocks a command before it runs and gives the model `bash: blocked by hook: …`.
-- `shell_environment_policy` filters the child environment; `FREEHAND_SESSION` is added for the command.
+- `shell_environment_policy` filters the environment of model commands and user hooks; `FREEHAND_SESSION` is added
+  for the command. **Deliberately different from the original:** the original inherits everything unless
+  `ignore_default_excludes: false` is set; here variables whose names contain `KEY`, `SECRET`, `TOKEN`, `PASSWORD`
+  or `CREDENTIAL` are removed by default (as in Neo), `allow` passes named variables back on purpose,
+  `ignore_default_excludes: true` restores the original behaviour, and invalid policy values are rejected when the
+  file is read instead of silently disabling the filter.
 
 ### 2. Providers (`Freehand.OpenAI`, `Freehand.Anthropic`, `Freehand.Auth`)
 

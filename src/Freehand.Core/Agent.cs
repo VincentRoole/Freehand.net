@@ -172,7 +172,10 @@ public sealed class AgentOptions
     /// <summary>请求跟踪目录（会话之外）；<see langword="null"/> 表示按会话所在位置。</summary>
     public string? TraceDirectory { get; init; }
 
-    /// <summary>Shell 命令的环境变量策略；<see langword="null"/> 表示从 config.json 读取。</summary>
+    /// <summary>
+    /// 模型命令的环境变量策略；<see langword="null"/>——依次读取会话 <c>config.json</c>、主目录 <c>config.json</c>，
+    /// 都没有则用默认策略（继承全部，但不把名字像密钥的变量交给模型）。
+    /// </summary>
     public ShellEnvironmentPolicy? EnvironmentPolicy { get; init; }
 
     /// <summary>在 shell 命令前的检查：禁止原因或 <see langword="null"/>（原 <c>pre_bash_hook</c>）。</summary>
@@ -469,9 +472,12 @@ public sealed class Agent
             // 不读取全局用户设置——保持默认值
         }
 
+        // 环境策略只在这里决定一次：调用方给定 → 会话 config.json → 主目录 config.json → 默认
+        // （继承全部，但不把名字像密钥的变量交给模型）。之后所有替模型启动的进程都用它。
         var environmentPolicy = options.EnvironmentPolicy
                                 ?? (config.Contains("shell_environment_policy") ? config.ShellEnvironmentPolicy : null)
-                                ?? (homeConfig is not null ? ShellEnvironmentPolicy.Parse(homeConfig["shell_environment_policy"]) : null);
+                                ?? (homeConfig is not null ? ShellEnvironmentPolicy.Parse(homeConfig["shell_environment_policy"]) : null)
+                                ?? new ShellEnvironmentPolicy();
         var configuredTrace = options.TraceDirectory ?? config.TraceDirectory;
         if (string.IsNullOrWhiteSpace(configuredTrace) && homeConfig?["trace_dir"] is JsonValue traceValue &&
             traceValue.TryGetValue<string>(out var homeTrace) && !string.IsNullOrWhiteSpace(homeTrace))

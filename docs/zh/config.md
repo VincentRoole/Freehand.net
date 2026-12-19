@@ -100,7 +100,7 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
 | `max_output_tokens` | 整数 | 复制到会话配置；核心设置 `ChatOptions.MaxOutputTokens` 与 Provider 覆盖字段 |
 | `request_extra`、`service_tier`、`compaction`、`retry_budget_s`、`request_max_retries`、`stream_max_retries`、`unbounded_connection_retries`、`stream_idle_timeout_ms`、`keep_reasoning_items`、`parallel_tool_calls`、`prompt_cache_key`、`image_max_bytes` | — | Web 设置会保存；新会话复制到 `config.json`，由 `Agent` 应用（`request_extra`、`service_tier`、`max_output_tokens`、压缩、重试、空闲超时、推理保留、`prompt_cache_key: false`、图片预算） |
 | `model_options` | `{ "<model>": { "context_window", "max_output_tokens", "image_max_bytes", "reasoning_effort", "request_extra", "service_tier" } }` | 选择该模型时覆盖写入会话配置 |
-| `shell_environment_policy` | `{ "inherit", "exclude", "include_only", "set" }` | 核心从主目录 `config.json` 读取并过滤 Shell 命令环境 |
+| `shell_environment_policy` | `{ "inherit", "ignore_default_excludes", "exclude", "include_only", "allow", "set" }` | 核心先从会话 `config.json`、再从主目录 `config.json` 读取，并过滤模型命令与用户钩子的环境。未配置或 `ignore_default_excludes: false`（默认）时，名字含 `KEY`、`SECRET`、`TOKEN`、`PASSWORD`、`CREDENTIAL`（不区分大小写）的变量不会传出；`allow` 按确切名字有意放行，`ignore_default_excludes: true` 退回完整继承；`inherit` 为 `all`（默认）、`core` 或 `none`。非法值在读取文件时即报错 |
 | `gateway` | 含 `api_base` 的对象 | 构建端点时使用 `gateway.api_base` |
 | `progress_updates` | 布尔 | 进度更新；缺省时 `Agent` 使用 `Interactive` |
 | `next_question` | 布尔 | 开启 `/api/sessions/{id}/suggestion`；否则返回 `disabled`；新会话默认 `false` |

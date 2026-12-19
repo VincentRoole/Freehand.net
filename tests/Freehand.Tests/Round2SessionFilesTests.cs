@@ -224,6 +224,11 @@ public sealed class Round2SessionFilesTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => SessionConfig.Load(dir));
         File.WriteAllText(path, """{"compaction":{"unknown":1}}""");
         Assert.Throws<InvalidOperationException>(() => SessionConfig.Load(dir));
+        File.WriteAllText(path, """{"shell_environment_policy":[]}""");
+        Assert.Throws<InvalidOperationException>(() => SessionConfig.Load(dir));
+        File.WriteAllText(path, """{"shell_environment_policy":{"ignore_default_excludes":"maybe"}}""");
+        var policyError = Assert.Throws<InvalidOperationException>(() => SessionConfig.Load(dir));
+        Assert.Contains("shell_environment_policy.ignore_default_excludes", policyError.Message);
     }
 
     [Fact]

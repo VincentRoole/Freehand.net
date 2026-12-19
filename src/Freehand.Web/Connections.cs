@@ -460,8 +460,20 @@ public static class Connections
 
                     break;
                 case "request_extra":
+                    RequireObject(value, $"{key} must be a JSON object.");
+                    break;
                 case "shell_environment_policy":
                     RequireObject(value, $"{key} must be a JSON object.");
+                    try
+                    {
+                        _ = Freehand.Core.ShellEnvironmentPolicy.Parse(value);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        // 与内核同一份校验：非法的策略在这里报错，而不是在会话启动时才失败。
+                        throw new WorkbenchException(ex.Message);
+                    }
+
                     break;
                 case "bash_timeout_s":
                 case "retry_budget_s":

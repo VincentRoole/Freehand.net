@@ -95,6 +95,7 @@ public sealed partial class Shell
     /// <summary>
     /// 按环境策略（<c>shell_environment_policy</c>）和附加变量执行命令
     /// （例如 <c>FREEHAND_SESSION</c>）。环境在进程启动前进行过滤；变量值不会被记录到日志。
+    /// 不给策略的重载供人自己发起的命令使用：进程继承完整环境。
     /// </summary>
     public async Task<ShellResult> RunAsync(
         string command, int timeoutSeconds, string workingDirectory,
@@ -136,17 +137,7 @@ public sealed partial class Shell
         };
         if (environmentPolicy is not null || environmentAdditions is not null)
         {
-            var current = new Dictionary<string, string>(OperatingSystem.IsWindows()
-                ? StringComparer.OrdinalIgnoreCase
-                : StringComparer.Ordinal);
-            foreach (var pair in info.Environment)
-            {
-                if (pair.Value is not null)
-                {
-                    current[pair.Key] = pair.Value;
-                }
-            }
-
+            var current = ShellEnvironmentPolicy.Capture(info);
             var filtered = environmentPolicy?.Apply(current) ?? current;
             if (environmentAdditions is not null)
             {
@@ -156,11 +147,7 @@ public sealed partial class Shell
                 }
             }
 
-            info.Environment.Clear();
-            foreach (var (name, value) in filtered)
-            {
-                info.Environment[name] = value;
-            }
+            ShellEnvironmentPolicy.Replace(info, filtered);
         }
 
         if (bash)

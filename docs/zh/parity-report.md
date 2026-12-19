@@ -14,7 +14,7 @@
 ## 概要
 
 - **核心（`Freehand.Core`）** 基本补齐了第一版报告的缺口：`context.last_good.json` 回滚、工具调用/结果配对修复、带 `Retry-After` 的 HTTP/流重试、上下文压缩（阈值、窗口边缘、溢出并产生 `context_full`）、`max_turns`/`max_cost_usd`、`<session>/meta.json` 中的状态行、`log/outputs/` 中的完整命令输出、两级 `MEMORY.md`、包含环境、`AGENTS.md`/`CLAUDE.md` 与技能目录的 `<context>` 块、用户钩子（`on_session_start`、`pre_bash`、`post_bash`、`post_turn`）、空回复重试、分类器拒绝（`stopped_refusal`）、含缓存写入与长上下文费率的计价。
-- **会话配置** 由 `Agent` 直接从 `config.json` 读取：`shell_environment_policy`（`inherit`/`exclude`/`include_only`/`set`，且始终向 shell 传入 `FREEHAND_SESSION`）、`retry_budget_s`、`request_max_retries`、`stream_max_retries`、`unbounded_connection_retries`、`stream_idle_timeout_ms`、`stream`（流式默认关闭）、`keep_reasoning_items`、`parallel_tool_calls`、`prompt_cache_key: false`、`image_max_bytes`、`progress_updates`、`compaction`、`pricing_per_token`、`service_tier`、`send_reasoning`、`max_output_tokens`、`request_extra`、`accounts`、`reasoning_effort`、`reasoning_summary`、`workdir`、`bash_timeout_s`、`tool_output_max_chars`、`context_window`、`status_line`、`trace_dir`。
+- **会话配置** 由 `Agent` 直接从 `config.json` 读取：`shell_environment_policy`（`inherit`/`ignore_default_excludes`/`exclude`/`include_only`/`allow`/`set`；默认隐藏名字像密钥的变量——有意偏离，见「安全模型」；且始终向 shell 传入 `FREEHAND_SESSION`）、`retry_budget_s`、`request_max_retries`、`stream_max_retries`、`unbounded_connection_retries`、`stream_idle_timeout_ms`、`stream`（流式默认关闭）、`keep_reasoning_items`、`parallel_tool_calls`、`prompt_cache_key: false`、`image_max_bytes`、`progress_updates`、`compaction`、`pricing_per_token`、`service_tier`、`send_reasoning`、`max_output_tokens`、`request_extra`、`accounts`、`reasoning_effort`、`reasoning_summary`、`workdir`、`bash_timeout_s`、`tool_output_max_chars`、`context_window`、`status_line`、`trace_dir`。
 - **Provider（`Freehand.OpenAI`、`Freehand.Anthropic`、`Freehand.Auth`）** 发送提示缓存键与会话头（Responses 中的 `prompt_cache_key`，Chat Completions 的 `x-session-id`；现在 `prompt_cache_key: false` 会同时关闭两者）、缓存断点、默认 `high` 的推理强度（含 `off`/`xhigh`/`max`）、推理回传与保存（加密推理项、带签名的 thinking 块、`reasoning_content`/`reasoning_details`）、`service_tier`、`max_output_tokens`、`request_extra`、`accounts` 部署映射。
 - **使用登录的界面**：Web UI（`/api/login`）与 Host TUI/CLI（`freehand-agents login`）支持 ChatGPT 套餐、GitHub Copilot、Google Cloud/Vertex AI；独立 `freehand` CLI 对上述登录和 `limits` 仍输出未接入提示。
 - **Web（`Freehand.Web`）** 现已集成终端（Windows 为 ConPTY，Unix 为 `pty`，最多 12 个）、文件快照与回滚、下一问题建议（`next_question`）、MCP 工具发现、`/api/workbench/limits` 与 `limits-install`、ChatGPT/Copilot/Google 登录、回环 HTML 预览（`Freehand.Preview` 提供 `preview_url`）、后台模式（`freehand-web --daemon`、`web.json`、空闲退出、`web --background`/ensure 结果中的 `stale`；`freehand-agents web --background` 复用或启动它），以及按需分页的会话历史索引（官方 #780：`GET /api/sessions/{id}?history=recent|sent&before=`）。
@@ -27,7 +27,7 @@
 |---|---|---|
 | Agent 循环、上下文文件、计数器 | 一致 | 回滚、配对修复、重试、压缩、限额、输出、状态行 |
 | 记忆（`MEMORY.md`）、上下文块、技能 | 一致 | 两级记忆，`<context>` 含环境/指令/技能 |
-| Shell 与环境 | 一致（Windows/.NET 差异） | `bash`/`pwsh` 探测、进程树终止、`shell_environment_policy`、`FREEHAND_SESSION` |
+| Shell 与环境 | 一致 / 有意不同 | `bash`/`pwsh` 探测、进程树终止、`shell_environment_policy`（默认隐藏名字像密钥的变量，`allow` 按名放行，用户钩子用同一份策略）、`FREEHAND_SESSION` |
 | 用户钩子与 AGENT-HOOKS | 一致 / 有意不同 | AGENT-HOOKS 默认观察并带桩；用户 `pre_bash` 可阻止命令 |
 | Provider（Chat Completions、Responses、Anthropic） | 一致 | 提示缓存、推理回传、`service_tier`、`max_output_tokens`、`request_extra`、`accounts` |
 | ChatGPT 套餐登录与限额 | Host/Web 一致；`freehand` CLI 仍落后 | Codex app-server RPC，用量窗口缓存；CLI `login chatgpt`/`limits` 仍是桩 |
@@ -52,7 +52,7 @@
 - 上下文压缩沿用原版策略（`compaction.enabled`、`threshold_tokens`、`reserve_tokens`、`keep_recent_tokens`、Provider/模型窗口、溢出）。
 - 流式：核心支持流式响应与空闲超时；`stream` 默认为 `false`。
 - 钩子：AGENT-HOOKS-0.1 八个点（默认观察，`Enforce` 时应用裁决）；`~/.freehand/config.json` 的 `pre_bash` 在命令执行前阻止，并向模型返回 `bash: blocked by hook: …`。
-- `shell_environment_policy` 过滤子进程环境；`FREEHAND_SESSION` 始终加入命令环境。
+- `shell_environment_policy` 过滤模型命令与用户钩子的环境；`FREEHAND_SESSION` 始终加入命令环境。**有意偏离原版**：原版在未设置 `ignore_default_excludes: false` 时继承全部；这里默认移除名字含 `KEY`、`SECRET`、`TOKEN`、`PASSWORD`、`CREDENTIAL` 的变量（与 Neo 一致），`allow` 按确切名字有意放行，`ignore_default_excludes: true` 退回原版行为，非法的策略值在读取文件时报错而不是悄悄关闭过滤。
 
 ### 2. Provider（`Freehand.OpenAI`、`Freehand.Anthropic`、`Freehand.Auth`）
 

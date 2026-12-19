@@ -24,7 +24,8 @@ public sealed record HookSpec(string Command, double TimeoutSeconds);
 /// </code>
 /// 每个钩子通过 stdin 接收 JSON 事件。<c>pre_bash</c> 返回非零代码将禁止该命令，并以其 stderr
 /// （或 stdout）作为原因返回；其余钩子仅作观察，绝不会导致回合失败。Freehand 只等待钩子命令本身；
-/// 由它启动的后台进程将继续运行。
+/// 由它启动的后台进程将继续运行。钩子进程的环境按同一个文件中的 <c>shell_environment_policy</c>
+/// 过滤：与模型命令拿到的是同一份规则（见 <see cref="ShellEnvironmentPolicy"/>）。
 /// </summary>
 public sealed class UserHooks
 {
@@ -52,13 +53,18 @@ public sealed class UserHooks
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly Dictionary<string, List<HookSpec>> configured = new(StringComparer.Ordinal);
+    private readonly ShellEnvironmentPolicy environmentPolicy;
 
-    private UserHooks()
+    private UserHooks(ShellEnvironmentPolicy environmentPolicy)
     {
+        this.environmentPolicy = environmentPolicy;
     }
 
     /// <summary>是否至少配置了一个钩子。</summary>
     public bool IsEmpty => this.configured.Values.All(list => list.Count == 0);
+
+    /// <summary>钩子进程拿到的环境策略：与模型命令同一份规则。</summary>
+    public ShellEnvironmentPolicy EnvironmentPolicy => this.environmentPolicy;
 
     /// <summary>针对某事件配置的钩子，按配置顺序排列。</summary>
     /// <param name="eventName">事件名称。</param>
@@ -66,7 +72,8 @@ public sealed class UserHooks
         this.configured.TryGetValue(eventName, out var list) ? list : [];
 
     /// <summary>
-    /// 从 <c>&lt;home&gt;/config.json</c>（<c>hooks</c> 部分）读取钩子。文件不存在或已损坏时返回 <see langword="null"/>。
+    /// 从 <c>&lt;home&gt;/config.json</c>（<c>hooks</c> 和 <c>shell_environment_policy</c> 部分）读取钩子。
+    /// 文件不存在或已损坏时返回 <see langword="null"/>；策略非法时抛出 <see cref="InvalidOperationException"/>。
     /// </summary>
     /// <param name="home">Freehand 主目录；<see langword="null"/> 表示使用 <see cref="FreehandPaths.Home"/>。</param>
     public static UserHooks? Load(string? home = null)
@@ -86,28 +93,26 @@ public sealed class UserHooks
     /// <param name="json">config.json 文本（或仅包含 <c>hooks</c> 的对象）。</param>
     public static UserHooks Parse(string json)
     {
-        var hooks = new UserHooks();
-        using var doc = JsonDocument.Parse(json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object
-            || !doc.RootElement.TryGetProperty("hooks", out var section)
-            || section.ValueKind != JsonValueKind.Object)
+        var root = JsonNode.Parse(json) as JsonObject;
+        var hooks = new UserHooks(ShellEnvironmentPolicy.Parse(root?["shell_environment_policy"]) ?? new ShellEnvironmentPolicy());
+        if (root?["hooks"] is not JsonObject section)
         {
             return hooks;
         }
 
         foreach (var eventName in Events)
         {
-            if (!section.TryGetProperty(eventName, out var entries))
+            if (section[eventName] is not JsonNode entries)
             {
                 continue;
             }
 
-            var list = new List<JsonElement>();
-            if (entries.ValueKind == JsonValueKind.Array)
+            var list = new List<JsonNode?>();
+            if (entries is JsonArray array)
             {
-                list.AddRange(entries.EnumerateArray());
+                list.AddRange(array);
             }
-            else if (entries.ValueKind is JsonValueKind.String or JsonValueKind.Object)
+            else if (entries is JsonValue or JsonObject)
             {
                 list.Add(entries);
             }
@@ -115,28 +120,27 @@ public sealed class UserHooks
             var specs = new List<HookSpec>();
             foreach (var item in list)
             {
-                if (item.ValueKind == JsonValueKind.String && item.GetString() is { } text && !string.IsNullOrWhiteSpace(text))
+                if (item is JsonValue textValue && textValue.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
                 {
                     specs.Add(new HookSpec(text.Trim(), DefaultTimeoutSeconds));
                 }
-                else if (item.ValueKind == JsonValueKind.Object
-                         && item.TryGetProperty("command", out var commandElement)
-                         && commandElement.ValueKind == JsonValueKind.String
-                         && commandElement.GetString() is { } command
+                else if (item is JsonObject entry
+                         && entry["command"] is JsonValue commandElement
+                         && commandElement.TryGetValue<string>(out var command)
                          && !string.IsNullOrWhiteSpace(command))
                 {
                     var timeout = DefaultTimeoutSeconds;
-                    if (item.TryGetProperty("timeout_s", out var timeoutElement)
-                        && timeoutElement.ValueKind is JsonValueKind.Number or JsonValueKind.String
-                        && double.TryParse(
-                            timeoutElement.ValueKind == JsonValueKind.Number
-                                ? timeoutElement.GetDouble().ToString(CultureInfo.InvariantCulture)
-                                : timeoutElement.GetString(),
-                            NumberStyles.Float,
-                            CultureInfo.InvariantCulture,
-                            out var parsed))
+                    if (entry["timeout_s"] is JsonValue timeoutElement)
                     {
-                        timeout = Math.Clamp(parsed, 1.0, MaxTimeoutSeconds);
+                        var seconds = timeoutElement.TryGetValue<double>(out var number) ? number
+                            : timeoutElement.TryGetValue<string>(out var timeoutText)
+                              && double.TryParse(timeoutText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                                ? parsed
+                                : double.NaN;
+                        if (!double.IsNaN(seconds))
+                        {
+                            timeout = Math.Clamp(seconds, 1.0, MaxTimeoutSeconds);
+                        }
                     }
 
                     specs.Add(new HookSpec(command.Trim(), timeout));
@@ -293,6 +297,9 @@ public sealed class UserHooks
         {
             info.WorkingDirectory = cwd;
         }
+
+        // 钩子与模型命令拿到同一份环境：按策略过滤，而不是继承进程的全部变量（其中可能有 API 密钥）。
+        ShellEnvironmentPolicy.Replace(info, this.environmentPolicy.Apply(ShellEnvironmentPolicy.Capture(info)));
 
         Process? process = null;
         try
