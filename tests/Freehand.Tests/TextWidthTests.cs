@@ -23,6 +23,22 @@ public sealed class TextWidthTests
     [InlineData("\x1b[1m中\x1b[0m", 2)]
     [InlineData("\x1b[38;5;123mabc\x1b[0m", 3)]
     [InlineData("\x1b]8;;http://x\x1b\\link\x1b]8;;\x1b\\", 4)]
+    // 宽字符区间的端点：起点与终点都是 2 列，紧挨着的非宽码位不是
+    [InlineData("\u1100", 2)]
+    [InlineData("\u3041", 2)]
+    [InlineData("\u4E00", 2)]
+    [InlineData("\u9FFF", 2)]
+    [InlineData("\uA000", 2)]
+    [InlineData("\uAC00", 2)]
+    [InlineData("\uFF00", 2)]
+    [InlineData("\uFF60", 2)]
+    [InlineData("\uFFE0", 2)]
+    [InlineData("\uFFE6", 2)]
+    [InlineData("\u20000", 2)]
+    [InlineData("\u10FF", 1)]
+    [InlineData("\u4DC0", 1)]
+    [InlineData("\uFF61", 1)]
+    [InlineData("\uFFE7", 1)]
     public void Of_CountsColumnsNotCharacters(string text, int columns)
     {
         Assert.Equal(columns, TextWidth.Of(text));
@@ -61,6 +77,9 @@ public sealed class TextWidthTests
     public void Fit_AlwaysOccupiesExactlyWidthColumns()
     {
         Assert.Equal("abc  ", TextWidth.Fit("abc", 5));
+        // 恰好等宽：既不截断也不补齐
+        Assert.Equal("abc", TextWidth.Fit("abc", 3));
+        Assert.Equal("中文", TextWidth.Fit("中文", 4));
         Assert.Equal("中文  ", TextWidth.Fit("中文", 6));
         Assert.Equal("中文中…", TextWidth.Fit("中文中文中文", 7));
         // 中文 4 列 + 省略号 1 列 = 5 列，不足部分补空格到 6 列。
