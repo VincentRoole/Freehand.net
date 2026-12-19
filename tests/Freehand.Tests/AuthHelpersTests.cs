@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -110,5 +112,36 @@ public sealed class AuthHelpersTests
         Assert.Equal("Google sign-in failed (invalid_grant: Bad Request).", failed.Message);
         var bare = Assert.Throws<InvalidOperationException>(() => GoogleOAuth.ReadTokenResponse(new JsonObject(), success: false));
         Assert.Equal("Google sign-in failed (error).", bare.Message);
+    }
+
+    [Fact]
+    public void RetryAfter_ReadsDeltaDateOrMillisecondsHeader_AndNeverGoesNegative()
+    {
+        var now = new DateTimeOffset(2026, 12, 20, 10, 0, 0, TimeSpan.Zero);
+        using var delta = new HttpResponseMessage();
+        delta.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(7));
+        Assert.Equal(TimeSpan.FromSeconds(7), AuthCallState.RetryAfterOf(delta, now));
+
+        using var date = new HttpResponseMessage();
+        date.Headers.RetryAfter = new RetryConditionHeaderValue(now.AddSeconds(30));
+        Assert.Equal(TimeSpan.FromSeconds(30), AuthCallState.RetryAfterOf(date, now));
+        Assert.Equal(TimeSpan.Zero, AuthCallState.RetryAfterOf(date, now.AddMinutes(1)));
+
+        using var negative = new HttpResponseMessage();
+        negative.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(-5));
+        Assert.Equal(TimeSpan.Zero, AuthCallState.RetryAfterOf(negative, now));
+
+        using var milliseconds = new HttpResponseMessage();
+        milliseconds.Headers.TryAddWithoutValidation("retry-after-ms", "1500.5");
+        Assert.Equal(TimeSpan.FromMilliseconds(1500.5), AuthCallState.RetryAfterOf(milliseconds, now));
+        milliseconds.Headers.Remove("retry-after-ms");
+        milliseconds.Headers.TryAddWithoutValidation("retry-after-ms", "-1");
+        Assert.Null(AuthCallState.RetryAfterOf(milliseconds, now));
+        milliseconds.Headers.Remove("retry-after-ms");
+        milliseconds.Headers.TryAddWithoutValidation("retry-after-ms", "soon");
+        Assert.Null(AuthCallState.RetryAfterOf(milliseconds, now));
+
+        using var none = new HttpResponseMessage();
+        Assert.Null(AuthCallState.RetryAfterOf(none, now));
     }
 }
