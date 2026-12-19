@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -43,7 +44,9 @@ public sealed class CoreAgentPinTests : IDisposable
         TimeSpan? retryDelay = null,
         CompactionOptions? compaction = null,
         int requestRetries = 0,
-        int streamRetries = 0) => new()
+        int streamRetries = 0,
+        Uri? apiBase = null,
+        TimeSpan? connectionDelay = null) => new()
     {
         WorkingDirectory = this.Work,
         SessionDirectory = this.Session,
@@ -57,6 +60,8 @@ public sealed class CoreAgentPinTests : IDisposable
         RequestMaxRetries = requestRetries,
         StreamMaxRetries = streamRetries,
         Compaction = compaction ?? new CompactionOptions(),
+        ApiBase = apiBase,
+        ConnectionRetryDelay = connectionDelay ?? TimeSpan.Zero,
         Model = "pin-model",
     };
 
@@ -426,6 +431,36 @@ public sealed class CoreAgentPinTests : IDisposable
 
         Assert.Equal("error", result.Status);
         Assert.Contains("No answer from the service: the connection failed (IOException: connection reset by peer)", result.Summary, StringComparison.Ordinal);
+        Assert.Single(this.model.Requests);
+    }
+
+    [Fact]
+    public async Task RetryBudget_TooSmallForALocalRefusalRetry_ReportsTheRefusedAddress()
+    {
+        var agent = new Agent(this.model, this.Options(
+            apiBase: new Uri("http://127.0.0.1:9/v1"), retryBudget: 0.5, retryDelay: TimeSpan.FromSeconds(1)));
+        this.model.Script.Enqueue(_ => throw new HttpRequestException(
+            "Connection refused", new SocketException((int)SocketError.ConnectionRefused)));
+
+        var result = await agent.RunTurnAsync("задача", this.Token);
+
+        Assert.Equal("error", result.Status);
+        Assert.Contains("No answer from 127.0.0.1: the connection was refused (is the service running at that address?)", result.Summary, StringComparison.Ordinal);
+        Assert.Single(this.model.Requests);
+    }
+
+    [Fact]
+    public async Task RetryBudget_TooSmallForAConnectionRetry_ReportsTheConnectionProblem()
+    {
+        var agent = new Agent(this.model, this.Options(
+            apiBase: new Uri("https://api.example.test/v1"), retryBudget: 0.5, connectionDelay: TimeSpan.FromSeconds(1)));
+        this.model.Script.Enqueue(_ => throw new HttpRequestException(
+            "name resolution", new SocketException((int)SocketError.HostNotFound)));
+
+        var result = await agent.RunTurnAsync("задача", this.Token);
+
+        Assert.Equal("error", result.Status);
+        Assert.Contains("No answer from api.example.test: the service's address could not be found (DNS); check the network or api_base", result.Summary, StringComparison.Ordinal);
         Assert.Single(this.model.Requests);
     }
 
