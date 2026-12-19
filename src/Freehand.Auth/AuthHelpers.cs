@@ -256,6 +256,9 @@ internal static class AuthHelpers
         _ => exception.GetType().Name,
     };
 
+    /// <summary>截断到 <paramref name="max"/> 个字符的文本（用于错误说明）。</summary>
+    public static string Truncate(string text, int max) => text.Length <= max ? text : text[..max];
+
     /// <summary>格式为 <c>YYYY-MM-DDTHH:MM:SSZ</c> 的 UTC 时间戳。</summary>
     public static string Timestamp(DateTimeOffset time) =>
         time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
