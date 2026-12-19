@@ -70,19 +70,19 @@ for (const name of jsFiles) {
   for (const m of source.matchAll(/(["'`])(\/(?!api\/)[A-Za-z0-9_./-]+\.(?:svg|css|js|html|png|jpe?g|gif|ico|webp|woff2?))\1/g)) {
     if (!insideWeb(m[2])) fail(`${name}：引用了资源 ${m[2]} —— wwwroot 中没有这个文件`);
   }
-  // шаблон `/logo-on-${theme}.svg` проверяем по конкретным темам
+  // 模板 `/logo-on-${theme}.svg` 按具体主题逐个检查
   if (source.includes("/logo-on-${theme}.svg")) {
     for (const theme of ["light", "dark"]) {
       if (!insideWeb(`/logo-on-${theme}.svg`)) fail(`${name}：没有 /logo-on-${theme}.svg`);
     }
   }
-  // относительные ссылки на файлы wwwroot (например "splash.svg" без ведущего слэша)
+  // 指向 wwwroot 文件的相对链接（例如不带前导斜杠的 "splash.svg"）
   for (const asset of knownAssets) {
     const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`(["'\`])${escaped}\\1`);
     if (re.test(source)) fail(`${name}：相对链接 "${asset}"（应为 "/${asset}"）`);
   }
-  // пути, характерные для Python-сервера
+  // Python 服务器特有的路径
   for (const m of source.matchAll(/(["'`])(\/(?:static|web|src)\/[^"'`]*)\1/g)) {
     fail(`${name}：Python 服务器的路径 ${m[2]}`);
   }
@@ -99,7 +99,7 @@ for (const name of files.filter((f) => f.endsWith(".css"))) {
   }
 }
 
-// ---- инвентарь /api -----------------------------------------------------------------------------------------------
+// ---- /api 清单 -----------------------------------------------------------------------------------------------
 const api = new Map();
 for (const name of jsFiles) {
   const source = readFileSync(join(web, name), "utf8");
@@ -115,7 +115,7 @@ if (listApi) {
   for (const path of [...api.keys()].sort()) console.log(`  ${path}  [${[...api.get(path)].sort().join(", ")}]`);
 }
 
-// ---- итог ---------------------------------------------------------------------------------------------------------
+// ---- 汇总 ---------------------------------------------------------------------------------------------------------
 console.log(`\nwwwroot：${files.length} 个文件（${jsFiles.length} 个 .js、${sheets.length} 个 .css、`
   + `index.html 中 ${scripts.length} 个 <script>）`);
 console.log(`index.html 中的资源引用：${refs.length}；/api 路径：${api.size}`);
