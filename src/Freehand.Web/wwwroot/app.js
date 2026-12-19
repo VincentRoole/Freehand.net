@@ -288,7 +288,8 @@ function toast(text, action = null, mark = null) {
 function announce(text) {
   const box = $("announce");
   box.textContent = "";
-  setTimeout(() => { box.textContent = text; }, 50);
+  // 不经过 DOM 的文字（通知正文、读屏播报）由 i18n.js 的同一张表按当前语言取词
+  setTimeout(() => { box.textContent = window.freehandTranslate?.(text) ?? text; }, 50);
 }
 
 function recordDiag(where, detail) {
@@ -2046,8 +2047,10 @@ function ended(id, title, body) {
     }
     return;
   }
+  const done = body === "The model is done.";
+  body = window.freehandTranslate?.(body) ?? body;    // 通知正文不经过 DOM：按页面语言取词（见 i18n.js）
   if (desktop && desktop.notify) {                    // 应用自己的卡片（desktop/notice.js），采用页面自身的外观
-    desktop.notify(title || "Freehand", body, id, { ok: body === "The model is done.",
+    desktop.notify(title || "Freehand", body, id, { ok: done,
       dark: getComputedStyle(document.documentElement).colorScheme === "dark", lang: document.documentElement.lang });
     return;
   }

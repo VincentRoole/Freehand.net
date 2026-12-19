@@ -259,6 +259,11 @@
     const key = source.trim();
     if (zh[key]) return zh[key];
     for (const [re, to] of patterns) if (re.test(key)) return key.replace(re, to);
+    // 多行的提示框（模型名、来源、说明各占一行）：逐行按整句查找，查不到的行（模型名、账户）原样保留
+    if (key.includes("\n")) {
+      const lines = key.split("\n"), done = lines.map((line) => zh[line.trim()]);
+      if (done.some(Boolean)) return lines.map((line, i) => done[i] || line).join("\n");
+    }
     return null;
   };
   Object.assign(zh, { "No conversations yet": "还没有会话", "No sessions yet": "还没有会话", "High": "高",
@@ -521,6 +526,163 @@
     [/^Not written yet\. Write (.+) and the model reads it at the start of every conversation\.$/,
       "尚未创建。写好 $1 后，模型会在每个会话开始时读取。"],
   );
+  // 用中文把页面再走一遍（欢迎页、会话、设置各页、菜单、改动与回退、附件、终端、上下文）后
+  // 仍能看到的英文：通知、状态行、提示框、快捷键与命令说明、附件错误、改动与回退对话框
+  Object.assign(zh, {
+    "Something went wrong.": "出了点问题。", "The request failed.": "请求失败。",
+    "Freehand's server cannot be reached. Is `freehand web` still running? What you typed is kept.":
+      "无法连接 Freehand 的服务器。`freehand web` 还在运行吗？你输入的内容已保留。",
+    ["This page is from a server that has since restarted. Open the address `freehand web` printed "
+    + "(running it again prints it); what you typed is kept."]:
+      "此页面来自已经重启过的服务器。请打开 `freehand web` 打印的地址（重新运行它会再次打印）；你输入的内容已保留。",
+    "This conversation has no asset ticket; reopen it.": "这个会话没有资源票据，请重新打开它。",
+    "This page is from a server that does not issue session tickets; reload it.":
+      "此页面来自不签发会话票据的服务器，请重新加载。",
+    "That session is not here: deleted, or from another machine.": "那个会话不在这里：已被删除，或来自另一台电脑。",
+    "Desktop recovery backup could not be saved. Check disk space.": "无法保存桌面端的恢复备份，请检查磁盘空间。",
+    "Draft storage unavailable": "草稿存储不可用",
+    ["Changes have not synced to the local service: the local service did not respond. Retrying automatically; "
+    + "keep this window open or export your draft."]:
+      "改动尚未同步到本地服务：本地服务没有响应。正在自动重试；请保持此窗口打开，或导出草稿。",
+    ["Changes have not synced to the local service: Draft storage unavailable. Retrying automatically; "
+    + "keep this window open or export your draft."]:
+      "改动尚未同步到本地服务：草稿存储不可用。正在自动重试；请保持此窗口打开，或导出草稿。",
+    "New content · Back to latest ↓": "有新内容 · 回到最新 ↓",
+    "Work details": "工作详情",
+    "The provider's safety classifier stopped this response; nothing from it was kept.":
+      "服务商的安全分类器中止了这条回复，其中的内容没有保留。",
+    "The conversation no longer fits the model's context window.": "对话已超出模型的上下文窗口。",
+    "Usage limit reached.": "已达到用量上限。",
+    "Stopped at the limit of model calls for one turn.": "已达到单轮模型调用次数上限，已停止。",
+    "Stopped at this session's cost limit.": "已达到此会话的费用上限，已停止。",
+    "Go back to before this message": "回到这条消息之前", "Branch in new chat": "分支为新会话",
+    "The model sees this with your next message": "模型会在你的下一条消息中看到它",
+    "Not shared with the model": "未分享给模型",
+    "The model is editing its context": "模型正在编辑它的上下文", "Compacting context…": "正在压缩上下文…",
+    "You edited the context": "你编辑了上下文", "The model edited its context": "模型编辑了它的上下文",
+    "The model is done.": "模型已完成。",
+    "Stopped mid-reply: the model has what it wrote so far.": "回复中途停止：模型保留了它到目前为止写下的内容。",
+    "Stopped mid-reply: the model does not keep this part, and it is gone on a reload.":
+      "回复中途停止：模型没有保留这部分内容，重新加载后它会消失。",
+    "The turn failed.": "本轮失败。",
+    "Rewind the conversation to before your last message and send it again": "把对话回退到上一条消息之前并重新发送",
+    "File actions": "文件操作", "More rows available in the downloaded file.": "更多行请在下载后的文件中查看。",
+    "Wrap lines": "自动换行", "Unwrap lines": "取消自动换行", "Copy code": "复制代码",
+    "Reading contents…": "正在读取内容…", "Could not read this image": "无法读取此图片",
+    "Too many pixels · limit 40 MP": "像素过多 · 上限 4000 万", "Could not resize this image": "无法调整此图片的尺寸",
+    "Too large after resizing": "调整尺寸后仍然过大", "Eight images at most": "最多八张图片",
+    "Not a text file": "不是文本文件", "Could not read this file": "无法读取此文件",
+    "This image could not be read back": "无法读回这张图片",
+    "Back into the input, before the model reads it": "放回输入框，赶在模型读取之前", "take back": "收回",
+    "Write a command after ! to run it in your shell (!! keeps its output from the model).":
+      "在 ! 后面写一条命令，即可在你的 shell 中运行（!! 不会把输出交给模型）。",
+    "Set by the model": "由模型决定",
+    "Restart local service?": "重启本地服务？",
+    "Running agent tasks block restart. Local terminals will be closed. Conversations and saved drafts are kept.":
+      "运行中的 Agent 任务会阻止重启。本地终端将被关闭。会话和已保存的草稿会保留。",
+    "Restart": "重启", "Discard": "丢弃", "Commit": "提交", "Revert": "还原",
+    "No matches": "没有匹配项", "Searching conversations…": "正在搜索会话…", "Searching…": "正在搜索…",
+    "No session matches.": "没有匹配的会话。", "none": "无",
+    "The service this conversation uses": "此会话使用的服务",
+    "Set when the model is done, for your next message": "模型完成后生效，用于你的下一条消息",
+    "For the session your message starts": "用于你这条消息将开启的会话",
+    "Project menu": "项目菜单",
+    "Open one, then Unarchive it from its menu to list it again.":
+      "打开其中一个，然后在它的菜单里选择“取消归档”，它就会重新出现在列表中。",
+    "Only archived conversations": "只有已归档的会话",
+    "working": "工作中", "finished since you last looked": "你上次查看后已完成", "draft in its input": "输入框中有草稿",
+    "Limit": "限额", "Attached image": "图片消息",
+    "What that turn changed": "这一轮改动了什么", "in that turn": "（本轮）",
+    "No file has changed in that turn.": "这一轮没有文件改动。",
+    "No file has changed since your last message. What the model edits shows up here, to review before you keep it.":
+      "自你上一条消息以来没有文件改动。模型编辑的内容会显示在这里，供你检查后保留。",
+    "Changes since your last message": "自上一条消息以来的改动",
+    "Put every file back as it was since your last message": "把所有文件恢复到上一条消息之前",
+    "Removed from the sidebar; its sessions are kept": "已从侧栏移除；其会话保留",
+    "Message copied": "已复制消息", "Reply copied": "已复制回复", "Code copied": "已复制代码", "Path copied": "已复制路径",
+    "Diagnostics copied": "已复制诊断信息", "Working directory copied": "已复制工作目录",
+    "Undo these changes?": "撤销这些改动？", "Yes, restore these files": "是，恢复这些文件",
+    "This waits until the model is done.": "请等模型完成当前工作。",
+    "There is no such message to go back to.": "没有可以回退到的这条消息。",
+    "Revert anyway": "仍然还原", "Overwrites your changes": "会覆盖你的改动", "Keeps your changes": "保留你的改动",
+    "Put them back": "把它们放回来",
+    "You": "你", "The model": "模型", "Thinking": "思考", "Commands": "命令", "Output": "输出", "Notes": "备注",
+    "The model's context": "模型的上下文",
+    "A folder on this machine to work in, as a path.": "在这台电脑上用哪个文件夹工作，请填写路径。",
+    // “快捷键与命令”对话框和 "/" 命令菜单里的说明
+    "a new line": "换行", "what you sent before": "翻看你之前发过的内容",
+    "stop the model; close a menu or panel": "停止模型；关闭菜单或面板",
+    "new session": "新建会话", "sessions, projects and actions": "会话、项目与操作",
+    "show or hide the sidebar": "显示或隐藏侧栏", "settings": "设置", "this list": "此列表",
+    "rename this session": "重命名此会话", "find in this conversation": "在此会话中查找", "mention a file": "提及文件",
+    "run in your own shell and share it": "在你自己的 shell 中运行并分享给模型", "run without sharing": "运行但不分享",
+    "start a new session in this folder": "在此文件夹中新建会话", "switch the model": "切换模型",
+    "reasoning effort": "推理强度", "what the files changed since your last message": "自上一条消息以来文件改了什么",
+    "put the files back as they were before your last message": "把文件恢复到上一条消息之前的状态",
+    "go back to before one of your messages": "回到某条消息之前", "look inside the model's context": "查看模型的上下文",
+    "give this session a title": "为这个会话起个标题", "save this session as a web page": "把这个会话保存为网页",
+    "copy the model's last reply": "复制模型的最后一条回复",
+    "pin this session to the top of its project, or unpin it": "把这个会话置顶到它的项目顶部，或取消置顶",
+    "archive this session (search still finds it)": "归档此会话（搜索仍能找到它）",
+    "MCP servers": "MCP 服务", "the skills a session here is told about": "这里的会话会被告知的技能",
+    "keys and commands": "快捷键与命令",
+    "sign in, or add an API key": "登录，或添加 API 密钥", "theme, notifications and the rest": "主题、通知及其他设置",
+  });
+  patterns.push(
+    // 带参数的整句：参数原样保留在原位
+    [/^Unexpected interface error: (.+)$/, "界面意外出错：$1"], [/^Unexpected error: (.+)$/, "意外出错：$1"],
+    [/^The server answered (\d+)\.$/, "服务器返回了 $1。"],
+    [new RegExp("^Changes have not synced to the local service: (.+)\\. Retrying automatically; keep this window open "
+      + "or export your draft\\.$"), "改动尚未同步到本地服务：$1。正在自动重试；请保持此窗口打开，或导出草稿。"],
+    [/^Shared with the model: ([\s\S]+)$/, "已分享给模型：$1"],
+    [/^Running (.+) in your shell · Esc stops it$/, "正在你的 shell 中运行 $1 · Esc 停止"],
+    [/^The model looked at (.+)$/, "模型查看了 $1"],
+    [/^Not sent: (.+) · back in the input$/, "未发送：$1 · 已放回输入框"], [/^Not sent: (.+)$/, "未发送：$1"],
+    [/^Menu of this session$/, "此会话的菜单"], [/^Menu of (.+)$/, "$1 的菜单"],
+    [/^(.+) \(this folder is gone\)$/, "$1（此文件夹已不存在）"],
+    [/^Archived sessions \((\d+)\)…$/, "已归档会话（$1）…"], [/^Archived in (.+)$/, "$1 中已归档的会话"],
+    [/^Show (\d+) more projects?$/, "再显示 $1 个项目"], [/^(\d+) sessions?$/, "$1 个会话"], [/^(\d+) items?$/, "$1 项"],
+    [/^Close (.+)$/, "关闭 $1"], [/^Preview (.+)$/, "预览 $1"],
+    [/^Show rendered (.+)$/, "显示 $1 渲染结果"], [/^Show (.+) source$/, "显示 $1 源码"],
+    [/^Contents · (.+)$/, "内容 · $1"], [/^(\d+) chars$/, "$1 个字符"],
+    [/^(\d+) characters, sent with the message$/, "$1 个字符，随消息一起发送"],
+    [/^Remove the image (.+)$/, "移除图片 $1"], [/^Remove (.+)$/, "移除 $1"],
+    [new RegExp("^(.+): only images and text files go with a message here\\. Put it in the project and mention it "
+      + "with @, or attach it as a local file in the desktop app$"),
+    "$1：这里只有图片和文本文件能随消息发送。请把它放进项目里并用 @ 提及，或在桌面应用中作为本地文件附加"],
+    [/^Too large · limit (.+)$/, "过大 · 上限 $1"],
+    [/^Use “(.+)”$/, "使用“$1”"], [/^The reasoning effort of (.+) is set by the model$/, "$1 的推理强度由模型决定"],
+    [/^There is a server named (.+) already\. Replace it\?$/, "已经有一个名为 $1 的服务。要替换它吗？"],
+    [new RegExp("^(.+) is not a command here \\((.+)\\?\\)\\. Type / to see them; start with a space to send it to the "
+      + "model as it is\\.$"), "$1 在这里不是命令（是想输入 $2 吗？）。输入 / 查看命令列表；以空格开头则原样发给模型。"],
+    [new RegExp("^(.+) is not a command here\\. Type / to see them; start with a space to send it to the model "
+      + "as it is\\.$"),
+    "$1 在这里不是命令。输入 / 查看命令列表；以空格开头则原样发给模型。"],
+    [/^(.+) \(sent to the model\)$/, "$1（会发给模型）"],
+    [/^Revert (\d+) files?\?$/, "还原这 $1 个文件？"], [/^Revert (.+)\?$/, "还原 $1？"],
+    [new RegExp("^Back as (?:it was|they were) since “(.+)”\\. The other files keep their changes; the model is told "
+      + "with your next message\\.$"), "把它们恢复到“$1”之前的状态。其他文件保留各自的改动；模型会在你的下一条消息中得知。"],
+    [new RegExp("^Back as (?:it was|they were) since your last message\\. The other files keep their changes; the "
+      + "model is told with your next message\\.$"),
+    "把它们恢复到上一条消息之前的状态。其他文件保留各自的改动；模型会在你的下一条消息中得知。"],
+    [/^The files go back to how they were before “(.+)”\. The model is told with your next message\.$/,
+      "文件会恢复到“$1”之前的状态。模型会在你的下一条消息中得知。"],
+    [new RegExp("^(\\d+) files? also changed after the agent edited (?:them|it), in the same places\\. Reverting "
+      + "replaces those changes; you can put them back afterwards\\.$"),
+    "$1 个文件也在 Agent 编辑之后的相同位置被改动。还原会替换这些改动；之后你可以再把它们放回来。"],
+    [/^(\d+) files? put back$/, "已放回 $1 个文件"],
+    [new RegExp("^(\\d+) items?, about (.+) tokens of (.+)\\. This is the transcript the model reads on every step and "
+      + "edits itself: when something is no longer needed, it cuts it out\\. Nothing here changes it\\.$"),
+    "$1 项，约占上下文窗口 $3 中的 $2 tokens。这是模型每一步都会读取并自行编辑的记录：不再需要的内容会被它删掉。"
+    + "这里显示的内容不会改变它。"],
+    [new RegExp("^(\\d+) items?, about (.+) tokens\\. This is the transcript the model reads on every step and edits "
+      + "itself: when something is no longer needed, it cuts it out\\. Nothing here changes it\\.$"),
+    "$1 项，约 $2 tokens。这是模型每一步都会读取并自行编辑的记录：不再需要的内容会被它删掉。这里显示的内容不会改变它。"],
+    [/^(.+) of (.+) tokens in context$/, "上下文已用 $1 / $2 tokens"], [/^(\d+) of (\d+)$/, "$1 / $2"],
+    // 会话轨道（#log 旁的导航）：轮次预览与标记
+    [/^Turn (\d+): (.+)$/, "第 $1 轮：$2"], [/^Turns (\d+)–(\d+): (.+)$/, "第 $1–$2 轮：$3"],
+    [/^(\d+) turns · (\d+)–(\d+) of (\d+)$/, "$1 轮 · 第 $2–$3 轮，共 $4 轮"],
+  );
   const originals = new WeakMap();
   let language = "en", scheduled = false;
   // 对话内容本身绝不翻译，只翻译其周围的界面（欢迎页、折叠工作的
@@ -529,7 +691,7 @@
     + ".palette-option,#title,.terminal-screen,.d-body,.diagnostic,.model-status,#next-question-text,.raw";
   const roots = "#side,#head,#drawer,#dialog,dialog,.pop,#findbar,#dock,#notice,#toasts,.termdock,#log .welcome,"
     + "#log details.work > summary,#log .turn > summary,#log .retry-status,#log .transport-warning,"
-    + "#log .foot,#log .ctx,#log .tag,#log .chip,#latest";
+    + "#log .foot,#log .ctx,#log .tag,#log .chip,#latest,.timeline,.timeline-preview";
   function update() {
     scheduled = false;
     for (const root of document.querySelectorAll(roots)) {
@@ -571,4 +733,6 @@
     document.documentElement.lang = value === "zh" ? "zh-CN" : "en";
     update();
   };
+  // 不经过 DOM 的几句界面文字（桌面通知与系统通知的正文、读屏播报）：按当前语言取同一张表
+  window.freehandTranslate = (source) => (language === "zh" ? translate(String(source)) : null) ?? String(source);
 })();
