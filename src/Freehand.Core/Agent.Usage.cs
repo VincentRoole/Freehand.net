@@ -74,20 +74,7 @@ public sealed partial class Agent
         this.modelCalls++;
         if (this.pricing is { } price)
         {
-            decimal inputRate = price.InputPerMillion;
-            decimal cachedRate = price.CachedInputPerMillion ?? inputRate;
-            decimal writeRate = price.CacheWritePerMillion ?? inputRate;
-            decimal outputRate = price.OutputPerMillion;
-            var hasLong = price.LongInputPerMillion is not null || price.LongOutputPerMillion is not null
-                          || price.LongCachedInputPerMillion is not null || price.LongCacheWritePerMillion is not null;
-            if (hasLong && input > price.LongContextAbove)
-            {
-                inputRate = price.LongInputPerMillion ?? inputRate;
-                cachedRate = price.LongCachedInputPerMillion ?? (price.LongInputPerMillion ?? cachedRate);
-                writeRate = price.LongCacheWritePerMillion ?? price.LongInputPerMillion ?? writeRate;
-                outputRate = price.LongOutputPerMillion ?? outputRate;
-            }
-
+            var (inputRate, cachedRate, writeRate, outputRate) = Rates(price, input);
             var plain = Math.Max(input - cached - written, 0);
             var added = (plain * inputRate + cached * cachedRate + written * writeRate + output * outputRate) / 1_000_000m;
             this.cost = Math.Round(this.cost + added, 6);
@@ -95,6 +82,28 @@ public sealed partial class Agent
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 每百万 token 的单价：缓存读写没有单独定价时按输入价；输入超过 <see cref="ModelPricing.LongContextAbove"/>
+    /// 且价格表有长上下文档时整单改用长上下文档；缓存读写缺的档位先回退到长上下文输入价（没有则保持普通价），输出缺的档位保持普通价。
+    /// </summary>
+    private static (decimal Input, decimal Cached, decimal Write, decimal Output) Rates(ModelPricing price, long input)
+    {
+        var rates = (Input: price.InputPerMillion, Cached: price.CachedInputPerMillion ?? price.InputPerMillion,
+            Write: price.CacheWritePerMillion ?? price.InputPerMillion, Output: price.OutputPerMillion);
+        var hasLong = price.LongInputPerMillion is not null || price.LongOutputPerMillion is not null
+                      || price.LongCachedInputPerMillion is not null || price.LongCacheWritePerMillion is not null;
+        if (!hasLong || input <= price.LongContextAbove)
+        {
+            return rates;
+        }
+
+        var longInput = price.LongInputPerMillion ?? rates.Input;
+        return (longInput,
+            price.LongCachedInputPerMillion ?? price.LongInputPerMillion ?? rates.Cached,
+            price.LongCacheWritePerMillion ?? price.LongInputPerMillion ?? rates.Write,
+            price.LongOutputPerMillion ?? rates.Output);
     }
 
     private void SaveMeta()
@@ -128,51 +137,56 @@ public sealed partial class Agent
 
         try
         {
-            if (JsonNode.Parse(File.ReadAllText(this.metaPath)) is not JsonObject meta)
+            if (JsonNode.Parse(File.ReadAllText(this.metaPath)) is JsonObject meta)
             {
-                return;
+                this.ApplyMeta(meta);
             }
-
-            static double? Number(JsonNode? node) =>
-                node is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
-
-            static decimal ReadDecimal(JsonNode? node)
-            {
-                if (node is not JsonValue value)
-                {
-                    return 0;
-                }
-
-                if (value.TryGetValue<decimal>(out var exact))
-                {
-                    return exact;
-                }
-
-                return value.TryGetValue<double>(out var approximate) ? (decimal)approximate : 0;
-            }
-
-            if (meta["session_id"] is JsonValue session && session.TryGetValue<string>(out var id) && !string.IsNullOrWhiteSpace(id))
-            {
-                this.sessionId = id;
-            }
-
-            if (Number(meta["t0"]) is > 0 and { } t0)
-            {
-                this.startedAt = DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(t0 * 1000));
-            }
-
-            this.turn = (int)Math.Max(0, Number(meta["turn"]) ?? 0);
-            this.modelCalls = (int)Math.Max(0, Number(meta["model_calls"]) ?? 0);
-            this.inputTokens = (long)Math.Max(0, Number(meta["input_tokens"]) ?? 0);
-            this.cachedTokens = (long)Math.Max(0, Number(meta["cached_tokens"]) ?? 0);
-            this.cacheWriteTokens = (long)Math.Max(0, Number(meta["cache_write_tokens"]) ?? 0);
-            this.outputTokens = (long)Math.Max(0, Number(meta["output_tokens"]) ?? 0);
-            this.lastContextTokens = (long)Math.Max(0, Number(meta["last_context_tokens"]) ?? 0);
-            this.cost = Math.Max(0, ReadDecimal(meta["cost_usd"]));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             // 损坏的 meta.json 不妨碍开始会话
         }
+    }
+
+    /// <summary>按 meta.json 恢复会话 id、开始时间与计数器；负数、缺失和读不出的值按 0。</summary>
+    private void ApplyMeta(JsonObject meta)
+    {
+        if (meta["session_id"] is JsonValue session && session.TryGetValue<string>(out var id) && !string.IsNullOrWhiteSpace(id))
+        {
+            this.sessionId = id;
+        }
+
+        if (Number(meta["t0"]) is > 0 and { } t0)
+        {
+            this.startedAt = DateTimeOffset.FromUnixTimeMilliseconds((long)Math.Round(t0 * 1000));
+        }
+
+        this.turn = (int)Math.Max(0, Number(meta["turn"]) ?? 0);
+        this.modelCalls = (int)Math.Max(0, Number(meta["model_calls"]) ?? 0);
+        this.inputTokens = (long)Math.Max(0, Number(meta["input_tokens"]) ?? 0);
+        this.cachedTokens = (long)Math.Max(0, Number(meta["cached_tokens"]) ?? 0);
+        this.cacheWriteTokens = (long)Math.Max(0, Number(meta["cache_write_tokens"]) ?? 0);
+        this.outputTokens = (long)Math.Max(0, Number(meta["output_tokens"]) ?? 0);
+        this.lastContextTokens = (long)Math.Max(0, Number(meta["last_context_tokens"]) ?? 0);
+        this.cost = Math.Max(0, ReadDecimal(meta["cost_usd"]));
+    }
+
+    private static double? Number(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
+
+    /// <summary>费用：JSON 里的数字（含小数形式）；其他类型为 0。</summary>
+    private static decimal ReadDecimal(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+        {
+            return 0;
+        }
+
+        if (value.TryGetValue<decimal>(out var exact))
+        {
+            return exact;
+        }
+
+        return value.TryGetValue<double>(out var approximate) ? (decimal)approximate : 0;
     }
 }
