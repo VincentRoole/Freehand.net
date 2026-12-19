@@ -25,7 +25,7 @@ public sealed partial class WebServer
         if (parts is ["api", "ticket"])
         {
             var scope = query.GetValueOrDefault("scope", string.Empty);
-            if (!(scope == BootstrapScope || SessionScope.IsMatch(scope)))
+            if (!(scope == TicketBook.BootstrapScope || SessionScope.IsMatch(scope)))
             {
                 throw new WebException(400, "That scope cannot receive a ticket.");
             }
