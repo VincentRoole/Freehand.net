@@ -295,6 +295,9 @@ public sealed record ModelSelection(
     int? ContextLimit, int? OutputLimit, bool ModelListed, ModelPricing? Pricing = null,
     ReasoningOptions? Reasoning = null)
 {
+    /// <summary>来自 <c>Freehand:Sandbox</c> / <c>--sandbox</c> 的写沙箱开关，随连接选择一起传递。</summary>
+    public bool Sandbox { get; init; }
+
     /// <summary>内核设置，包含上限、价格、推理、额外工具与系统提示词。</summary>
     public AgentOptions CreateAgentOptions(
         string sessionDirectory,
@@ -307,7 +310,8 @@ public sealed record ModelSelection(
         RuntimeSettings? runtime = null,
         bool interactive = false,
         Func<string, string?>? preBashHook = null,
-        Action<string, int, double>? postBashHook = null) => new()
+        Action<string, int, double>? postBashHook = null,
+        bool sandbox = false) => new()
     {
         SessionDirectory = sessionDirectory,
         GlobalMemoryPath = memory is { Enabled: true } ? memory.GlobalPath : null,
@@ -333,6 +337,7 @@ public sealed record ModelSelection(
         AdditionalSystemPrompt = additionalSystemPrompt,
         PreBashHook = preBashHook,
         PostBashHook = postBashHook,
+        Sandbox = sandbox || this.Sandbox,
     };
 
     /// <summary><see cref="FreehandHarnessAgent"/> 的设置（<c>Microsoft.Agents.AI.Harness</c> + <c>Hyperlight</c> + <c>Mcp</c>）。</summary>
@@ -427,6 +432,12 @@ public sealed class FreehandSettings
 
     /// <summary>两层记忆（<c>Freehand:Memory</c>）。</summary>
     public MemorySettings Memory { get; set; } = new();
+
+    /// <summary>
+    /// 模型命令的操作系统写沙箱（<c>Freehand:Sandbox</c>，<c>--sandbox</c>）：只限制写入，不限制读取；
+    /// Linux 需要 PATH 上有 <c>bwrap</c>，macOS 使用 <c>sandbox-exec</c>，Windows 没有受支持的机制。
+    /// </summary>
+    public bool Sandbox { get; set; }
 
     /// <summary>AGENT-HOOKS-0.1 钩子（<c>Freehand:Hooks</c>）。</summary>
     public HooksSettings Hooks { get; set; } = new();
@@ -709,6 +720,9 @@ public sealed class FreehandSettings
             : model?.ReasoningEffort);
 
         return new ModelSelection(
-            name, provider, new ChatProviderSettings(apiKey, id, endpoint), contextLimit, outputLimit, model is not null, pricing, reasoning);
+            name, provider, new ChatProviderSettings(apiKey, id, endpoint), contextLimit, outputLimit, model is not null, pricing, reasoning)
+        {
+            Sandbox = this.Sandbox,
+        };
     }
 }

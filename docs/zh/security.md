@@ -2,10 +2,11 @@
 
 [English](security.md) | 中文
 
-Freehand 是以你的权限运行的本地工具。它没有沙箱，也没有确认提示：边界由你划定，模型在边界内做决定。这与原版（FreeHand 的 `docs/security.md`）一致；下文说明移植做了什么，以及与原版仍有哪些差异。
+Freehand 是以你的权限运行的本地工具。它默认没有沙箱，也没有确认提示：边界由你划定，模型在边界内做决定。这与原版（FreeHand 的 `docs/security.md`）一致；下文说明移植做了什么，以及与原版仍有哪些差异。
 
 - **命令以你的身份运行。** 模型的任何命令都能读取或修改可访问的文件、访问网络、使用你的凭据（SSH 密钥、git、云 CLI）。没有人预先询问——无论终端、浏览器、桌面壳、无头运行还是 ACP。`~/.freehand/config.json` 的 `pre_bash` 钩子最先看到命令并可阻止它（非零退出码）：它接入核心 `AgentOptions.PreBashHook`，在 `-p`、TUI 与 Web 中于命令执行前触发；命令不会启动，模型会收到原因（`bash: blocked by hook: …`）。用户钩子是独立机制：AGENT-HOOKS 观察模式（`Freehand:Hooks:Enforce=false`）不会禁用它们，只有 `--no-hooks` / `Freehand:Hooks:Enabled=false` 会。
 - **不受信任的代码放进容器或虚拟机。** 隔离依靠在容器中运行 Freehand，只带项目而不带其余主目录。
+- **可选的写沙箱（`sandbox: true` / `--sandbox`）。** 需要显式开启，移植自 Neo 的 `bash.rs`：只限制*写入*（读取、网络与你的凭据不受影响）。模型命令可写工作目录、会话目录及其 `tmp` 子目录（`TMPDIR`/`TEMP`/`TMP` 指向它），工作目录是 `git worktree` 时再加上链接的 Git 目录；其余路径只读。Linux 通过 `bwrap` 运行命令（`--ro-bind / /`、`--dev`、`--proc`、`--tmpfs /tmp`，每个可写根目录一个 `--bind`），macOS 通过 `sandbox-exec` 与生成的 profile；Windows 没有受支持的机制。PATH 上没有 `bwrap`，或在 Windows 上开启沙箱，会在*执行任何命令之前*报错——Freehand 绝不悄悄无沙箱运行。这是相对原版 FreeHand 有意新增的能力。超时、取消与 Windows job object 的行为不变。见 [config.md](config.md)。
 - **仓库内容是未受信任的输入。** 首次在文件夹中运行 `freehand` 时会询问是否信任；Web 在新文件夹中创建会话时返回 `409 needs_trust` 并等待 `POST /api/trust`。`AGENTS.md` / `CLAUDE.md`、项目技能和项目 `MEMORY.md` 只会在受信任的文件夹中接入（`~/.freehand/config.json` 的 `projects` 键）。ACP 会话永不自动信任文件夹。模型仍会读取它要求的任何内容，恶意文件/页面可以操纵它（提示注入）；没有沙箱时，被操纵的模型能做到命令能做的一切。
 - **打开文件夹不会从其中启动任何东西。** 读取文件、Git 面板和快照使用无钩子、无外部 diff 的 Git：`-c core.fsmonitor=false`，读取时另有 `--no-optional-locks` 与指向空设备的 `core.hooksPath`、`core.quotePath=false`；环境中的 `GIT_*` 变量被移除，`GIT_TERMINAL_PROMPT=0`、`GIT_LITERAL_PATHSPECS=1`、`credential.interactive=false`。只有经人确认的操作（commit、push、pull、merge）才会运行钩子与签名。
 - **Push 只发往已确认的位置。** Git 面板与 `/push` 在确认前显示远程分支；Web 传递 `expect`（“remote/branch”），配置变化时不推送；refspec 不允许远程扩大推送范围。

@@ -23,7 +23,7 @@ public sealed partial class Shell
     {
         if (name is not ("bash" or "pwsh"))
         {
-            throw new ArgumentException($"Поддерживаются оболочки bash и pwsh, а не «{name}».", nameof(name));
+            throw new ArgumentException($"只支持 bash 和 pwsh 两种 shell，而不是“{name}”。", nameof(name));
         }
 
         this.Name = name;
@@ -80,7 +80,7 @@ public sealed partial class Shell
         }
 
         throw new InvalidOperationException(
-            "Не найдена оболочка: нужен bash (на Windows — Git Bash) или PowerShell 7 (pwsh) в PATH.");
+            "找不到 shell：PATH 中需要有 bash（Windows 上为 Git Bash）或 PowerShell 7（pwsh）。");
     }
 
     /// <summary>
@@ -90,25 +90,38 @@ public sealed partial class Shell
     /// </summary>
     public Task<ShellResult> RunAsync(
         string command, int timeoutSeconds, string workingDirectory, CancellationToken cancellationToken = default) =>
-        this.RunAsync(command, timeoutSeconds, workingDirectory, null, null, cancellationToken);
+        this.RunAsync(command, timeoutSeconds, workingDirectory, null, null, null, cancellationToken);
 
     /// <summary>
     /// 按环境策略（<c>shell_environment_policy</c>）和附加变量执行命令
     /// （例如 <c>FREEHAND_SESSION</c>）。环境在进程启动前进行过滤；变量值不会被记录到日志。
+    /// 给出 <paramref name="sandbox"/> 时命令通过写沙箱启动器（bwrap / sandbox-exec）运行，
+    /// TMPDIR/TEMP/TMP 指向会话内的临时目录；Windows 没有受支持的机制，启动任何进程之前即报错。
     /// 不给策略的重载供人自己发起的命令使用：进程继承完整环境。
     /// </summary>
     public async Task<ShellResult> RunAsync(
         string command, int timeoutSeconds, string workingDirectory,
         ShellEnvironmentPolicy? environmentPolicy, IReadOnlyDictionary<string, string>? environmentAdditions,
-        CancellationToken cancellationToken = default)
+        ShellSandbox? sandbox = null, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(timeoutSeconds, 1);
+        if (sandbox is not null && OperatingSystem.IsWindows())
+        {
+            // 没有受支持的机制：明确报错，绝不悄悄无沙箱运行。
+            throw new InvalidOperationException(ShellSandbox.UnsupportedOnWindows);
+        }
+
         Directory.CreateDirectory(workingDirectory);
+        if (sandbox is not null)
+        {
+            Directory.CreateDirectory(sandbox.TemporaryDirectory);
+        }
 
         // 命令通过 UTF-8 编码的脚本文件传递：这样西里尔字符和引号才能无损地送达 shell，
-        // 重编码与 Windows 命令行解析。
+        // 重编码与 Windows 命令行解析。沙箱内看不到系统临时目录（bwrap 用空的 tmpfs 盖住 /tmp），
+        // 此时脚本放在会话的临时目录里。
         var bash = this.Name == "bash";
-        var script = Path.Combine(Path.GetTempPath(), $"freehand-{Guid.NewGuid():N}{(bash ? ".sh" : ".ps1")}");
+        var script = Path.Combine(sandbox?.TemporaryDirectory ?? Path.GetTempPath(), $"freehand-{Guid.NewGuid():N}{(bash ? ".sh" : ".ps1")}");
         var body = bash
             ? command.ReplaceLineEndings("\n")
             : "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$OutputEncoding = [System.Text.Encoding]::UTF8\n$PSStyle.OutputRendering = 'PlainText'\n"
@@ -135,7 +148,7 @@ public sealed partial class Shell
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        if (environmentPolicy is not null || environmentAdditions is not null)
+        if (environmentPolicy is not null || environmentAdditions is not null || sandbox is not null)
         {
             var current = ShellEnvironmentPolicy.Capture(info);
             var filtered = environmentPolicy?.Apply(current) ?? current;
@@ -144,6 +157,15 @@ public sealed partial class Shell
                 foreach (var (name, value) in environmentAdditions)
                 {
                     filtered[name] = value;
+                }
+            }
+
+            if (sandbox is not null)
+            {
+                // 命令的临时文件留在会话的 tmp 里：其余位置只读。
+                foreach (var name in new[] { "TMPDIR", "TEMP", "TMP" })
+                {
+                    filtered[name] = sandbox.TemporaryDirectory;
                 }
             }
 
@@ -160,6 +182,18 @@ public sealed partial class Shell
             foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script })
             {
                 info.ArgumentList.Add(arg);
+            }
+        }
+
+        if (sandbox is not null)
+        {
+            // 启动器（bwrap / sandbox-exec）在前，shell 及其参数在后；超时、取消与 job object 的行为不变。
+            var (fileName, arguments) = sandbox.Launch([this.ExecutablePath, .. info.ArgumentList]);
+            info.FileName = fileName;
+            info.ArgumentList.Clear();
+            foreach (var argument in arguments)
+            {
+                info.ArgumentList.Add(argument);
             }
         }
 
@@ -255,7 +289,7 @@ public sealed partial class Shell
                         || !NativeMethods.SetHandleInformation(stderrWrite, 0x1, 0x1))
                     {
                         throw new Win32Exception(
-                            Marshal.GetLastWin32Error(), "Не удалось подготовить каналы ввода-вывода команды.");
+                            Marshal.GetLastWin32Error(), "无法为命令准备输入/输出管道。");
                     }
 
                     NativeMethods.CloseHandle(stdinWrite);
@@ -299,7 +333,7 @@ public sealed partial class Shell
                             environment, workingDirectory, ref startup, out processInfo))
                     {
                         throw new Win32Exception(
-                            Marshal.GetLastWin32Error(), $"Не удалось запустить {this.ExecutablePath}.");
+                            Marshal.GetLastWin32Error(), $"无法启动 {this.ExecutablePath}。");
                     }
 
                     started = true;
@@ -313,7 +347,7 @@ public sealed partial class Shell
                         && !NativeMethods.AssignProcessToJobObject(job, processInfo.hProcess))
                     {
                         throw new Win32Exception(
-                            Marshal.GetLastWin32Error(), "Не удалось поместить команду в job object.");
+                            Marshal.GetLastWin32Error(), "无法把命令进程放入 job object。");
                     }
 
                     processHandle = processInfo.hProcess;
@@ -321,7 +355,7 @@ public sealed partial class Shell
                     if (NativeMethods.ResumeThread(processInfo.hThread) == uint.MaxValue)
                     {
                         throw new Win32Exception(
-                            Marshal.GetLastWin32Error(), "Не удалось возобновить процесс команды.");
+                            Marshal.GetLastWin32Error(), "无法恢复命令进程的运行。");
                     }
 
                     stdoutReader = new StreamReader(
@@ -365,13 +399,13 @@ public sealed partial class Shell
             else
             {
                 process = Process.Start(info)
-                    ?? throw new InvalidOperationException($"Не удалось запустить {this.ExecutablePath}.");
+                    ?? throw new InvalidOperationException($"无法启动 {this.ExecutablePath}。");
                 process.StandardInput.Close();
                 stdoutReader = process.StandardOutput;
                 stderrReader = process.StandardError;
             }
 
-            var running = process ?? throw new InvalidOperationException($"Не удалось запустить {this.ExecutablePath}.");
+            var running = process ?? throw new InvalidOperationException($"无法启动 {this.ExecutablePath}。");
             var reading = Task.WhenAll(Pump(stdoutReader!), Pump(stderrReader!));
             var timedOut = false;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));

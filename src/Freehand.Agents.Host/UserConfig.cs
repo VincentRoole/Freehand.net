@@ -80,6 +80,11 @@ public sealed record RuntimeSettings
         }
 
         var compaction = ParseCompaction(data, path);
+        if (data["sandbox"] is { } sandbox && !(sandbox is JsonValue sandboxValue && sandboxValue.TryGetValue<bool>(out _)))
+        {
+            throw new SettingsFileException($"{path}: sandbox must be true or false.");
+        }
+
         int? maxTurns = null;
         if (data["max_turns"] is JsonValue turns && turns.TryGetValue<int>(out var turnCount))
         {

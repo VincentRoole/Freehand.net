@@ -178,6 +178,13 @@ public sealed class AgentOptions
     /// </summary>
     public ShellEnvironmentPolicy? EnvironmentPolicy { get; init; }
 
+    /// <summary>
+    /// 操作系统写沙箱（<c>--sandbox</c>）：只限制写入，不限制读取；默认关闭。会话或主目录 <c>config.json</c>
+    /// 中的 <c>sandbox: true</c> 同样开启；Linux 需要 PATH 上有 <c>bwrap</c>，macOS 使用 <c>sandbox-exec</c>，
+    /// Windows 没有受支持的机制——开启后在执行任何命令之前报错。
+    /// </summary>
+    public bool Sandbox { get; init; }
+
     /// <summary>在 shell 命令前的检查：禁止原因或 <see langword="null"/>（原 <c>pre_bash_hook</c>）。</summary>
     public Func<string, string?>? PreBashHook { get; init; }
 
@@ -230,6 +237,7 @@ public sealed class AgentOptions
         HomeDirectory = this.HomeDirectory,
         TraceDirectory = this.TraceDirectory,
         EnvironmentPolicy = this.EnvironmentPolicy,
+        Sandbox = this.Sandbox,
         PreBashHook = this.PreBashHook,
         PostBashHook = this.PostBashHook,
         KeepReasoningItems = this.KeepReasoningItems,
@@ -478,6 +486,17 @@ public sealed class Agent
                                 ?? (config.Contains("shell_environment_policy") ? config.ShellEnvironmentPolicy : null)
                                 ?? (homeConfig is not null ? ShellEnvironmentPolicy.Parse(homeConfig["shell_environment_policy"]) : null)
                                 ?? new ShellEnvironmentPolicy();
+        // 写沙箱是显式开启的：命令行参数、会话 config.json 或主目录 config.json 任一为 true 即开启。
+        var homeSandbox = false;
+        if (homeConfig?["sandbox"] is { } homeSandboxNode)
+        {
+            if (homeSandboxNode is not JsonValue homeSandboxValue || !homeSandboxValue.TryGetValue<bool>(out homeSandbox))
+            {
+                throw new InvalidOperationException("sandbox must be true or false");
+            }
+        }
+
+        var sandboxEnabled = options.Sandbox || (config.Contains("sandbox") && config.Sandbox) || homeSandbox;
         var configuredTrace = options.TraceDirectory ?? config.TraceDirectory;
         if (string.IsNullOrWhiteSpace(configuredTrace) && homeConfig?["trace_dir"] is JsonValue traceValue &&
             traceValue.TryGetValue<string>(out var homeTrace) && !string.IsNullOrWhiteSpace(homeTrace))
@@ -570,6 +589,7 @@ public sealed class Agent
         this.pricing = effective.Pricing ?? ModelPricingTable.Lookup(effective.Model ?? effective.ChatOptions?.ModelId);
         this.progressEnabled = effective.ProgressUpdates ?? effective.Interactive;
         this.Shell = effective.Shell ?? Shell.Detect();
+        this.Sandbox = sandboxEnabled ? ShellSandbox.Create(effective.WorkingDirectory, this.sessionDirectory) : null;
 
         this.ContextPath = Path.GetFullPath(Path.Combine(this.sessionDirectory, "context.json"));
         this.lastGoodPath = Path.GetFullPath(Path.Combine(this.sessionDirectory, "context.last_good.json"));
@@ -785,6 +805,9 @@ public sealed class Agent
 
     /// <summary>执行命令所用的 shell；其名称即呈现给模型的工具名称。</summary>
     public Shell Shell { get; }
+
+    /// <summary>生效的写沙箱；<see langword="null"/>——命令不受写入限制。</summary>
+    public ShellSandbox? Sandbox { get; }
 
     /// <summary>上下文文件的完整路径。</summary>
     public string ContextPath { get; }
@@ -1541,7 +1564,7 @@ public sealed class Agent
                                 command, timeout, this.options.WorkingDirectory,
                                 this.options.EnvironmentPolicy,
                                 new Dictionary<string, string> { ["FREEHAND_SESSION"] = this.sessionDirectory },
-                                cancellationToken);
+                                this.Sandbox, cancellationToken);
                             if (this.postBashHook is not null)
                             {
                                 try

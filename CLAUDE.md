@@ -10,9 +10,11 @@ context size, tokens, cost, time) after every turn.
 
 - `src/Freehand.Core/` — the core: agent loop (`Agent`), shell tool (`Shell`), context file, counter, two-level
   `MEMORY.md` (global `<FREEHAND_HOME>/MEMORY.md` and project `<workdir>/.freehand/MEMORY.md`); the project is the
-  agent's working folder, its boundaries are described to the model in `prompt.md`, the code does not enforce them.
+  agent's working folder, its boundaries are described to the model in `prompt.md`; the code enforces them only with
+  the opt-in write sandbox (`ShellSandbox`: `sandbox: true` / `--sandbox`, `bwrap` on Linux, `sandbox-exec` on macOS).
   Talks to models through `Microsoft.Extensions.AI` (`IChatClient`). Session `config.json` drives
-  `shell_environment_policy`, retries, compaction, streaming, `prompt_cache_key` and other request options.
+  `shell_environment_policy` (key-like variables are hidden from model commands and user hooks by default), `sandbox`,
+  retries, compaction, streaming, `prompt_cache_key` and other request options.
 - `src/Freehand.Cli/` — standalone `freehand` CLI over the core: `login/logout/status`, `models [--sync]`, `check`,
   `sessions`, `trace`, `skills`, `mcp`, `gc`, `doctor`, `stats`, `update`, `acp`, `web`, `limits`, `kv`. It does not
   reference `Freehand.Auth`, so ChatGPT/Copilot/Vertex sign-in and plan limits there are stubs.

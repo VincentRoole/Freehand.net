@@ -133,6 +133,9 @@ internal class Program
           --no-hooks            без хуков AGENT-HOOKS-0.1 и пользовательских хуков (Freehand:Hooks:Enabled);
                                 заглушки по умолчанию пишут в журнал строку «⚑ hook <точка>» и ничего не блокируют;
                                 вердикты AGENT-HOOKS применяются только с Freehand:Hooks:Enforce = true.
+          --sandbox             песочница записи ОС для команд модели: писать можно только в рабочий и сеансный
+                                каталоги (Linux: bwrap, macOS: sandbox-exec); без поддерживаемого механизма —
+                                ошибка до запуска команд; то же, что sandbox: true в config.json
                                 Пользовательский pre_bash из ~/.freehand/config.json запрещает команду до её
                                 выполнения в ядре и передаёт причину модели в обоих режимах
       -h, --help                эта справка
@@ -157,7 +160,7 @@ internal class Program
         string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null, thinking = null;
         string? hyperlightBackend = null, hyperlightModule = null;
         int? timeout = null, contextWindow = null;
-        bool plain = false, noMcp = false, trustProjectMcp = false, noMemory = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false, noHooks = false;
+        bool plain = false, noMcp = false, trustProjectMcp = false, noMemory = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false, noHooks = false, sandbox = false;
         string? current = null, currentValue = null;
         try
         {
@@ -222,6 +225,12 @@ internal class Program
                 if (name is "--no-hooks")
                 {
                     noHooks = true;
+                    continue;
+                }
+
+                if (name is "--sandbox")
+                {
+                    sandbox = true;
                     continue;
                 }
 
@@ -344,6 +353,11 @@ internal class Program
         if (noHooks)
         {
             arguments["Hooks:Enabled"] = "false";
+        }
+
+        if (sandbox)
+        {
+            arguments["Sandbox"] = "true";
         }
 
         var useTui = prompt is null && !plain && !Console.IsInputRedirected && !Console.IsOutputRedirected;

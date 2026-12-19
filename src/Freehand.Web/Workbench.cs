@@ -18,7 +18,7 @@ public sealed partial class Workbench
         "provider", "model", "api_base", "api_key_env", "auth", "reasoning_effort", "gateway", "request_extra",
         "bash_timeout_s", "retry_budget_s", "shell_environment_policy", "request_max_retries", "stream_max_retries",
         "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction", "context_window", "max_output_tokens",
-        "image_max_bytes", "model_options", "service_tier",
+        "image_max_bytes", "model_options", "service_tier", "sandbox",
     };
 
     private static readonly Regex ShaPattern = new("^[0-9a-fA-F]{4,64}$", RegexOptions.Compiled);

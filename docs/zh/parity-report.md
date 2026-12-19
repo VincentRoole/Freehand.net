@@ -40,7 +40,7 @@
 | ACP | 一致 / 仍落后 | 完整 v1 协议面与会话 MCP；非流式配置，无重试/传输事件 |
 | 桌面壳 | 有意不同 | Electron 前台启动并监管 `freehand-web --port 0`；未使用 `--daemon`；打包未验证 |
 | Harbor 与基准运行时 | 一致 / 有意不同 | C# 运行时、Python 适配器；核心已支持 `prompt_cache_key=false`；Docker 与 linux-x64 发布未验证 |
-| 安全模型 | 一致，存在已知差异 | 无沙箱、信任询问、仅本机监听；Unix 上 `~/.freehand`/`auth.json` 已设 0700/0600 |
+| 安全模型 | 一致 / 有意不同 | 默认无沙箱；可选的操作系统写沙箱移植自 Neo（`sandbox: true` / `--sandbox`，Linux 用 `bwrap`，macOS 用 `sandbox-exec`，Windows 拒绝），名字像密钥的变量默认不交给命令——两者都是有意偏离；信任询问、仅本机监听；Unix 上 `~/.freehand`/`auth.json` 已设 0700/0600 |
 | CI 与测试 | 一致（新增） | GitHub Actions Ubuntu + Windows；偶发测试已修 |
 
 ## 分区详情

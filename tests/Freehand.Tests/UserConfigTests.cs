@@ -188,5 +188,34 @@ public sealed class UserConfigTests : IDisposable
         Assert.Equal(5000, options.Compaction.ThresholdTokens);
         Assert.Equal(3, options.RequestMaxRetries);
         Assert.Equal(6, options.StreamMaxRetries);
+        Assert.False(options.Sandbox);
+        Assert.True(selection.CreateAgentOptions("session", "work", 30, sandbox: true).Sandbox);
+    }
+
+    [Fact]
+    public void RuntimeSettings_RejectsNonBoolSandbox()
+    {
+        var error = Assert.Throws<SettingsFileException>(() =>
+            RuntimeSettings.Parse(JsonNode.Parse("""{"sandbox":"yes"}""")!.AsObject(), "config.json"));
+        Assert.Equal("config.json: sandbox must be true or false.", error.Message);
+        Assert.Null(RuntimeSettings.Parse(JsonNode.Parse("""{"sandbox":true}""")!.AsObject()).Theme);
+    }
+
+    [Fact]
+    public void FreehandSettings_Sandbox_FlagReachesAgentOptions_ForEverySelection()
+    {
+        var settingsDir = Path.Combine(this.root, "settings-sandbox");
+        Directory.CreateDirectory(settingsDir);
+        File.WriteAllText(Path.Combine(settingsDir, "appsettings.json"), """
+            { "Freehand": { "Provider": "local", "Model": "m1", "Providers": { "local": { "Type": "OpenAI", "BaseUrl": "http://localhost:1/v1", "Models": [ { "Id": "m1", "ContextLimit": 65536 }, { "Id": "m2" } ] } } } }
+            """);
+        var (settings, _) = FreehandSettings.Load(settingsDir, new Dictionary<string, string?> { ["Sandbox"] = "true" }, new System.Collections.Hashtable());
+
+        Assert.True(settings.Sandbox);
+        Assert.True(settings.Resolve().CreateAgentOptions("session", "work", 30).Sandbox);
+        Assert.True(settings.Resolve("local", "m2").CreateAgentOptions("session", "work", 30).Sandbox);
+
+        var (plain, _) = FreehandSettings.Load(settingsDir, new Dictionary<string, string?>(), new System.Collections.Hashtable());
+        Assert.False(plain.Resolve().CreateAgentOptions("session", "work", 30).Sandbox);
     }
 }

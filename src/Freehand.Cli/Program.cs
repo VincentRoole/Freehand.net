@@ -85,6 +85,9 @@ internal class Program
           --price-cached <цена> цена миллиона кэшированных входных токенов
           --no-memory           без памяти: глобальный <FREEHAND_HOME>/MEMORY.md и проектный
                                 <проект>/.freehand/MEMORY.md не читаются
+          --sandbox             песочница записи ОС для команд модели: писать можно только в рабочий и сеансный
+                                каталоги (Linux: bwrap, macOS: sandbox-exec); в Windows включённая песочница —
+                                ошибка до запуска команд; то же, что sandbox: true в config.json
       -h, --help                эта справка
 
     Ключ API — только из переменной окружения FREEHAND_API_KEY или OPENAI_API_KEY
@@ -94,7 +97,8 @@ internal class Program
     каждой задачи, у модели появляется подкоманда kv; пароль — FREEHAND_VALKEY_PASSWORD. Сервер недоступен —
     работа идёт на файлах.
 
-    Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
+    Внимание: по умолчанию песочницы нет — команды модели выполняются с правами текущего пользователя.
+    --sandbox ограничивает запись рабочим и сеансным каталогами (чтение не ограничивается).
     """;
 
         // freehand 的 Valkey 仅从环境变量获取（没有设置文件）；freehand 没有技能（skill）.
@@ -121,6 +125,7 @@ internal class Program
         decimal? priceIn = null, priceOut = null, priceCached = null;
         string? current = null, currentValue = null;
         var noMemory = false;
+        var sandbox = false;
         try
         {
             for (var i = 0; i < args.Length; i++)
@@ -136,6 +141,12 @@ internal class Program
                 if (name is "--no-memory")
                 {
                     noMemory = true;
+                    continue;
+                }
+
+                if (name is "--sandbox")
+                {
+                    sandbox = true;
                     continue;
                 }
 
@@ -289,6 +300,7 @@ internal class Program
                 IncludeContextBlock = true,
                 ProjectInstructions = trusted,
                 GlobalInstructionsPath = Path.Combine(home, ProjectContext.AgentsFileName),
+                Sandbox = sandbox,
             });
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)

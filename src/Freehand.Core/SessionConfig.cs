@@ -276,6 +276,13 @@ public sealed class SessionConfig
         set => this.SetNode("shell_environment_policy", value?.ToJson());
     }
 
+    /// <summary>操作系统写沙箱：只限制写入，不限制读取（<c>sandbox: true</c>）。</summary>
+    public bool Sandbox
+    {
+        get => this.GetBool("sandbox", false);
+        set => this.Set("sandbox", value);
+    }
+
     /// <summary>请求跟踪目录（位于会话目录之外）；<see langword="null"/> — 按会话所在位置。</summary>
     public string? TraceDirectory
     {
@@ -333,6 +340,11 @@ public sealed class SessionConfig
 
         ValidateCompaction(obj["compaction"]);
         _ = ShellEnvironmentPolicy.Parse(obj["shell_environment_policy"]);
+        if (obj["sandbox"] is { } sandbox && !(sandbox is JsonValue sandboxValue && sandboxValue.TryGetValue<bool>(out _)))
+        {
+            throw new InvalidOperationException("sandbox must be true or false");
+        }
+
         return new SessionConfig((JsonObject)obj.DeepClone());
     }
 

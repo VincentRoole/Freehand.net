@@ -140,9 +140,10 @@ from the start; a last line that is still being written is never cached as a bou
   `limits-install` installs the Codex CLI via npm.
 - **MCP**: server settings in Settings and `/api/mcp` work, and `GET /api/mcp/{name}/tools` returns the tool list.
 - **Advanced settings**: `request_extra`, `service_tier`, `max_output_tokens`, `compaction`, retry keys,
-  `stream_idle_timeout_ms`, `unbounded_connection_retries`, `image_max_bytes`, `model_options` and
-  `shell_environment_policy` are stored in `~/.freehand/config.json`; new sessions copy the per-session keys into
-  their `config.json`, where the core applies them (`shell_environment_policy` is read from the home config).
+  `stream_idle_timeout_ms`, `unbounded_connection_retries`, `image_max_bytes`, `model_options`,
+  `shell_environment_policy` (validated with the core's rules) and `sandbox` are stored in `~/.freehand/config.json`;
+  new sessions copy the per-session keys into their `config.json`, where the core applies them
+  (`shell_environment_policy` and `sandbox` are read from the home config).
   Live changes during a chat are supported for `model`, `reasoning_effort`, `progress_updates`, `next_question`.
 - **UI state**: `POST /api/workbench/state` writes `<FREEHAND_HOME>/workbench-ui.json` (not SQLite
   `workbench.sqlite3` as in the original); `client`/`seq` are validated, but revisions are not ordered (the last

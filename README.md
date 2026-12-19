@@ -20,7 +20,7 @@ Freehand.NET 是 [microsoft/FreeHand](https://github.com/microsoft/FreeHand) 的
 在此核心之上，本移植还提供原版具有的界面：OpenCode 风格终端 TUI（`freehand-agents`）、由 `freehand-web` 提供的原版浏览器界面、Electron 桌面壳（`desktop/`）、基于 stdio 的 ACP（`Freehand.Acp`）、模型目录与图标（`Freehand.Catalog`）、HTML 预览库（`Freehand.Preview`）、ChatGPT / GitHub Copilot / Google Cloud 登录（`Freehand.Auth`）、可选 Valkey 存储、本地语音输入，以及 Harbor 基准运行器（`Freehand.Harbor`）。
 
 > [!WARNING]
-> **没有沙箱。** 模型生成的命令以当前用户权限在你的 shell 中执行，可读取、修改或删除任何可访问的文件并访问网络。处理不受信任的任务时，请在隔离目录、虚拟机或容器中运行本 Agent。见 [docs/zh/security.md](docs/zh/security.md)。
+> **默认没有沙箱。** 模型生成的命令以当前用户权限在你的 shell 中执行，可读取、修改或删除任何可访问的文件并访问网络。可用 `--sandbox` 或 `sandbox: true` 显式开启操作系统写沙箱（只允许写工作目录与会话目录；Linux 需要 `bwrap`，macOS 使用 `sandbox-exec`，Windows 不支持并在执行任何命令前报错），但它不限制读取与网络。处理不受信任的任务时，请在隔离目录、虚拟机或容器中运行本 Agent。见 [docs/zh/security.md](docs/zh/security.md)。
 
 ---
 
@@ -37,6 +37,7 @@ Freehand.NET 是 [microsoft/FreeHand](https://github.com/microsoft/FreeHand) 的
 - **记忆（`MEMORY.md`）** —— 两个普通 Markdown 文件（全局与项目），新会话第一条消息中以随机边界的资料块载入；可选 Valkey 同步。
 - **项目上下文** —— 会话第一条消息带 `<context>` 块，包含环境、受信任的 `AGENTS.md`/`CLAUDE.md` 指令与技能目录。
 - **钩子** —— 通过 `Microsoft.Agents.AI.AgentHooks` 的 AGENT-HOOKS-0.1 拦截点（默认观察，按需强制执行），以及 `~/.freehand/config.json` 中的用户 shell 钩子（`on_session_start`、`pre_bash`、`post_bash`、`post_turn`）。
+- **可选的写沙箱** —— `--sandbox` / `sandbox: true` 开启操作系统写沙箱（移植自 Neo）：只允许写工作目录、会话目录及其 `tmp`（`TMPDIR`/`TEMP`/`TMP` 指向它）与链接的 Git 目录，其余只读；Linux 用 `bwrap`，macOS 用 `sandbox-exec`，没有受支持的机制时在执行任何命令前报错。
 - **环境策略** —— 模型命令与用户钩子默认拿不到名字像密钥的变量（`*KEY*`、`*SECRET*`、`*TOKEN*`、`*PASSWORD*`、`*CREDENTIAL*`）；`shell_environment_policy` 可按确切名字放行（`allow`）或退回继承全部（`ignore_default_excludes: true`），非法的策略值在读取配置时报错。
 - **快照、导出、统计、Git** —— 供 `/undo`/`/rewind` 使用的按回合文件快照、HTML/Markdown 导出、跨 Freehand/Codex/Claude Code 的 token 统计，以及带确认与推送目标校验的 Git 操作。
 - **Valkey（可选）** —— 记忆、技能、模型自有键值空间（`kv`）与 `--harness` 对话历史存储在 Valkey/Redis OSS 中，文件作为工作副本。

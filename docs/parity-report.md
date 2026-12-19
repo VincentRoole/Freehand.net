@@ -71,7 +71,7 @@ providers and interfaces now cover those areas.
 | ACP | aligned / still behind | full v1 surface and session MCP; non-streaming configuration, no retry/transport events |
 | Desktop shell | deliberately different | Electron shell launches `freehand-web --port 0` in the foreground and supervises it; does not use `--daemon`; packaging not exercised |
 | Harbor and benchmark runtime | aligned / deliberately different | C# runtime, Python shim; `prompt_cache_key=false` is honored by the core; Docker and linux-x64 publish not verified |
-| Security model | aligned / deliberately different | no sandbox, trust prompts, local-only server; home 0700 and `auth.json`/`web.json` 0600 on Unix, other files follow umask |
+| Security model | aligned / deliberately different | no sandbox by default; opt-in OS write sandbox from Neo (`sandbox: true` / `--sandbox`, `bwrap` on Linux, `sandbox-exec` on macOS, refused on Windows) and key-like variables hidden from commands by default — both deliberate deviations; trust prompts, local-only server; home 0700 and `auth.json`/`web.json` 0600 on Unix, other files follow umask |
 | CI and tests | aligned (new) | GitHub Actions on Ubuntu + Windows; flaky Codex fixture fixed |
 
 ## Details by area

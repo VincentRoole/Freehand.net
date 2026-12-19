@@ -74,6 +74,8 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
       --mcp-skills          --harness 中使用远程技能（SEP-2640）
       --auto-approve        --harness 中自动批准工具调用
       --no-hooks            关闭 AGENT-HOOKS / 用户钩子（Freehand:Hooks:Enabled）
+      --sandbox            模型命令的操作系统写沙箱（Freehand:Sandbox）：可写工作目录、会话目录及其 tmp；
+                            Linux 用 bwrap，macOS 用 sandbox-exec；Windows 或缺少 bwrap 时在执行任何命令前报错
   -h, --help
 ```
 
@@ -81,7 +83,7 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
 
 ## `freehand`（CLI）
 
-子命令：`login`、`logout`、`status`、`models [--provider] [--sync]`、`check`、`sessions`、`trace`、`skills`、`mcp [tools|call|list|gc]`、`doctor`、`stats`、`update`、`acp`、`web`、`limits`、`kv`。参数：`-p "任务"`、`-m/--model`、`--base-url`、`-C/--workdir`、`--session <dir>`、`--timeout`、`--context-window`、`--price-in`、`--price-out`、`--price-cached`、`--no-memory`。API 密钥来自 `FREEHAND_API_KEY` 或 `OPENAI_API_KEY`（以及 `auth.json` 中保存的密钥）。Valkey 用 `FREEHAND_VALKEY=<host:port>` 开启（密码 `FREEHAND_VALKEY_PASSWORD`）；CLI 不同步技能（`Skills = false`）。`models --sync` 将内置目录写入 `~/.freehand/models.json`（不联网）。CLI 不引用 `Freehand.Auth`：`login chatgpt|copilot|vertex|vertex-claude` 与 `limits` 会提示不可用——请使用 `freehand-agents` 或 Web UI。`freehand acp` 使用已保存的 Provider 设置启动 ACP stdio 服务，`freehand web` 转发到 Web 服务（`--port`、`--no-open`、`--json`、`-C`）。
+子命令：`login`、`logout`、`status`、`models [--provider] [--sync]`、`check`、`sessions`、`trace`、`skills`、`mcp [tools|call|list|gc]`、`doctor`、`stats`、`update`、`acp`、`web`、`limits`、`kv`。参数：`-p "任务"`、`-m/--model`、`--base-url`、`-C/--workdir`、`--session <dir>`、`--timeout`、`--context-window`、`--sandbox`、`--price-in`、`--price-out`、`--price-cached`、`--no-memory`。API 密钥来自 `FREEHAND_API_KEY` 或 `OPENAI_API_KEY`（以及 `auth.json` 中保存的密钥）。Valkey 用 `FREEHAND_VALKEY=<host:port>` 开启（密码 `FREEHAND_VALKEY_PASSWORD`）；CLI 不同步技能（`Skills = false`）。`models --sync` 将内置目录写入 `~/.freehand/models.json`（不联网）。CLI 不引用 `Freehand.Auth`：`login chatgpt|copilot|vertex|vertex-claude` 与 `limits` 会提示不可用——请使用 `freehand-agents` 或 Web UI。`freehand acp` 使用已保存的 Provider 设置启动 ACP stdio 服务，`freehand web` 转发到 Web 服务（`--port`、`--no-open`、`--json`、`-C`）。
 
 ## `~/.freehand/config.json`（Web、desktop、会话、ACP）
 
@@ -100,6 +102,7 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
 | `max_output_tokens` | 整数 | 复制到会话配置；核心设置 `ChatOptions.MaxOutputTokens` 与 Provider 覆盖字段 |
 | `request_extra`、`service_tier`、`compaction`、`retry_budget_s`、`request_max_retries`、`stream_max_retries`、`unbounded_connection_retries`、`stream_idle_timeout_ms`、`keep_reasoning_items`、`parallel_tool_calls`、`prompt_cache_key`、`image_max_bytes` | — | Web 设置会保存；新会话复制到 `config.json`，由 `Agent` 应用（`request_extra`、`service_tier`、`max_output_tokens`、压缩、重试、空闲超时、推理保留、`prompt_cache_key: false`、图片预算） |
 | `model_options` | `{ "<model>": { "context_window", "max_output_tokens", "image_max_bytes", "reasoning_effort", "request_extra", "service_tier" } }` | 选择该模型时覆盖写入会话配置 |
+| `sandbox` | 布尔 | 显式开启模型命令的操作系统写沙箱（`ShellSandbox`，移植自 Neo）：只能写工作目录、会话目录及其 `tmp`（`TMPDIR`/`TEMP`/`TMP` 指向它）与链接的 Git 目录；Linux 用 `bwrap`，macOS 用 `sandbox-exec`；Host 中用 `--sandbox` / `Freehand:Sandbox`，`freehand` 中用 `--sandbox`；Windows 或缺少 `bwrap` 时在执行任何命令前报错；默认 `false` |
 | `shell_environment_policy` | `{ "inherit", "ignore_default_excludes", "exclude", "include_only", "allow", "set" }` | 核心先从会话 `config.json`、再从主目录 `config.json` 读取，并过滤模型命令与用户钩子的环境。未配置或 `ignore_default_excludes: false`（默认）时，名字含 `KEY`、`SECRET`、`TOKEN`、`PASSWORD`、`CREDENTIAL`（不区分大小写）的变量不会传出；`allow` 按确切名字有意放行，`ignore_default_excludes: true` 退回完整继承；`inherit` 为 `all`（默认）、`core` 或 `none`。非法值在读取文件时即报错 |
 | `gateway` | 含 `api_base` 的对象 | 构建端点时使用 `gateway.api_base` |
 | `progress_updates` | 布尔 | 进度更新；缺省时 `Agent` 使用 `Interactive` |

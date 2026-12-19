@@ -2,9 +2,9 @@
 
 [English](security.md) | [中文](zh/security.md)
 
-Freehand is a local tool that acts with your permissions. There is no sandbox and no confirmation prompt: you draw
-the boundary around Freehand, and the model makes decisions inside it. This matches the original (`docs/security.md`
-in FreeHand); below is what the port does and where it still differs from the original.
+Freehand is a local tool that acts with your permissions. There is no sandbox by default and no confirmation prompt:
+you draw the boundary around Freehand, and the model makes decisions inside it. This matches the original
+(`docs/security.md` in FreeHand); below is what the port does and where it still differs from the original.
 
 - **Commands run as you.** Any model command can read or change accessible files, use the network and use your
   credentials (SSH keys, git, cloud CLIs). Nobody asks first — in the terminal, the browser, the desktop shell,
@@ -15,6 +15,15 @@ in FreeHand); below is what the port does and where it still differs from the or
   `--no-hooks` / `Freehand:Hooks:Enabled=false` does.
 - **Untrusted code goes into a container or VM.** Isolation comes from running Freehand in a container with the
   project and without the rest of the home directory.
+- **Optional write sandbox (`sandbox: true` / `--sandbox`).** An explicit opt-in, ported from Neo's `bash.rs`: it
+  limits *writes* only (reads, network and your credentials are unaffected). Model commands may write to the working
+  directory, the session directory and its `tmp` subdirectory (`TMPDIR`/`TEMP`/`TMP` point there), plus the linked
+  Git directories when the working directory is a `git worktree`; everything else is read-only. Linux runs commands
+  through `bwrap` (`--ro-bind / /`, `--dev`, `--proc`, `--tmpfs /tmp`, `--bind` for each writable root), macOS through
+  `sandbox-exec` with a generated profile; Windows has no supported mechanism. Without `bwrap` on `PATH`, or on
+  Windows, enabling the sandbox is an error *before any command runs* — Freehand never silently runs unsandboxed.
+  This is a deliberate addition over the original FreeHand. Timeouts, cancellation and the Windows job object behave
+  the same. See [config.md](config.md).
 - **Repository content is untrusted input.** On the first run in a folder, `freehand` asks whether to trust it; Web
   answers `409 needs_trust` when a session is created in a new folder and waits for `POST /api/trust`. `AGENTS.md` /
   `CLAUDE.md`, project skills and project `MEMORY.md` are connected only in a trusted folder (the `projects` key in

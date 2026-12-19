@@ -499,6 +499,7 @@ public static class Connections
 
                     break;
                 case "unbounded_connection_retries":
+                case "sandbox":
                     if (value is not JsonValue flagValue
                         || flagValue.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
                     {

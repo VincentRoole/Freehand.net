@@ -94,6 +94,9 @@ freehand-agents login|logout|status|models|limits|...   account and model comman
       --mcp-skills          remote skills (SEP-2640) in --harness
       --auto-approve        auto-approve tool calls in --harness
       --no-hooks            no AGENT-HOOKS / user hooks (Freehand:Hooks:Enabled)
+      --sandbox            OS write sandbox for model commands (Freehand:Sandbox): writable are the working
+                            directory, the session directory and its tmp; Linux uses bwrap, macOS sandbox-exec;
+                            Windows or a missing bwrap is an error before any command
   -h, --help
 ```
 
@@ -105,7 +108,7 @@ running server URL; `--daemon` is the hidden mode started by that helper.
 
 Subcommands: `login`, `logout`, `status`, `models [--provider] [--sync]`, `check`, `sessions`, `trace`, `skills`,
 `mcp [tools|call|list|gc]`, `doctor`, `stats`, `update`, `acp`, `web`, `limits`, `kv`. Flags: `-p "task"`, `-m/--model`,
-`--base-url`, `-C/--workdir`, `--session <dir>`, `--timeout`, `--context-window`, `--price-in`, `--price-out`,
+`--base-url`, `-C/--workdir`, `--session <dir>`, `--timeout`, `--context-window`, `--sandbox`, `--price-in`, `--price-out`,
 `--price-cached`, `--no-memory`. The API key comes from `FREEHAND_API_KEY` or `OPENAI_API_KEY` (or saved keys in
 `auth.json`). Valkey is enabled with `FREEHAND_VALKEY=<host:port>` (`FREEHAND_VALKEY_PASSWORD`); the CLI does not
 sync skills (`Skills = false`). `models --sync` writes the bundled catalog to `~/.freehand/models.json` (no
@@ -134,6 +137,7 @@ Top-level keys:
 | `max_output_tokens` | integer | copied into the session config; the core sets `ChatOptions.MaxOutputTokens` and the provider override |
 | `request_extra`, `service_tier`, `compaction`, `retry_budget_s`, `request_max_retries`, `stream_max_retries`, `unbounded_connection_retries`, `stream_idle_timeout_ms`, `keep_reasoning_items`, `parallel_tool_calls`, `prompt_cache_key`, `image_max_bytes` | — | stored by Web settings; new sessions copy them into `config.json`, where `Agent` applies them (`request_extra`, `service_tier`, `max_output_tokens`, compaction, retries, idle timeout, reasoning retention, `prompt_cache_key: false`, image budget) |
 | `model_options` | `{ "<model>": { "context_window", "max_output_tokens", "image_max_bytes", "reasoning_effort", "request_extra", "service_tier" } }` | per-model overrides copied into the session config when that model is selected |
+| `sandbox` | bool | opt-in OS write sandbox for model commands (`ShellSandbox`, from Neo): writes only to the working directory, the session directory and its `tmp` (`TMPDIR`/`TEMP`/`TMP` point there) plus linked Git directories; Linux `bwrap`, macOS `sandbox-exec`; `--sandbox` / `Freehand:Sandbox` in the Host, `--sandbox` in `freehand`; Windows or a missing `bwrap` is an error before any command; default `false` |
 | `shell_environment_policy` | `{ "inherit", "ignore_default_excludes", "exclude", "include_only", "allow", "set" }` | the core reads it from the session `config.json`, else from the home `config.json`, and filters the environment of model commands and user hooks. Without it, or with `ignore_default_excludes: false` (the default), variables whose names contain `KEY`, `SECRET`, `TOKEN`, `PASSWORD` or `CREDENTIAL` (case-insensitive) are not handed over; `allow` lists exact names to pass on purpose, `ignore_default_excludes: true` restores full inheritance; `inherit` is `all` (default), `core` or `none`. Invalid values are rejected when the file is read |
 | `gateway` | object with `api_base` | `gateway.api_base` is used when building the endpoint |
 | `progress_updates` | bool | progress updates; `Agent` uses `Interactive` when absent |
