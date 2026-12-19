@@ -290,19 +290,6 @@ public sealed class CopilotBridge : IDisposable
         }
     }
 
-    private static int? StrictInt(JsonNode? node)
-    {
-        if (node is JsonValue value && value.GetValueKind() == JsonValueKind.Number
-            && value.TryGetValue<int>(out var number))
-        {
-            return number;
-        }
-
-        return null;
-    }
-
-    private static int IntOrZero(JsonObject data, string key) => StrictInt(data[key]) ?? 0;
-
     private async Task EnsureStartedAsync(CancellationToken cancellationToken)
     {
         var current = StatusIdentity(this.store);
@@ -714,8 +701,8 @@ public sealed class CopilotBridge : IDisposable
                     TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false) as JsonObject;
                 if (attribution?["contextAttribution"] is JsonObject info)
                 {
-                    var limit = StrictInt(info["promptTokenLimit"]);
-                    var total = StrictInt(info["totalTokens"]);
+                    var limit = AuthHelpers.StrictInt(info["promptTokenLimit"]);
+                    var total = AuthHelpers.StrictInt(info["totalTokens"]);
                     turn.SetAttribution(limit is > 0 ? limit : null, total is > 0 ? total : null);
                 }
             }

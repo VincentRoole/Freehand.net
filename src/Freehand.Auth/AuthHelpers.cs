@@ -81,6 +81,15 @@ internal static class AuthHelpers
         return null;
     }
 
+    /// <summary>仅当节点是 JSON 整数时返回它；布尔、字符串和小数都视为缺失。</summary>
+    public static int? StrictInt(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<int>(out var number)
+            ? number
+            : null;
+
+    /// <summary>字段的整数；缺失或不是 JSON 整数时为 0。</summary>
+    public static int IntOrZero(JsonObject? obj, string name) => StrictInt(obj?[name]) ?? 0;
+
     /// <summary>字段的布尔值（仅 JSON <c>true</c> 视为真）。</summary>
     public static bool BoolField(JsonObject? obj, string name) =>
         obj?[name] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
