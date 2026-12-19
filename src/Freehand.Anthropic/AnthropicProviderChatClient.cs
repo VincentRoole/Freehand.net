@@ -204,7 +204,7 @@ internal sealed class AnthropicProviderChatClient : IChatClient
     /// 不允许的位置（在用户消息之前）以及旧模型则收到用户文本。
     /// 原始消息列表不会被修改。
     /// </summary>
-    private static List<ChatMessage> ApplySystemAndNotes(List<ChatMessage> messages, bool takesSystem)
+    internal static List<ChatMessage> ApplySystemAndNotes(List<ChatMessage> messages, bool takesSystem)
     {
         var result = new List<ChatMessage>(messages.Count);
         for (var index = 0; index < messages.Count; index++)
