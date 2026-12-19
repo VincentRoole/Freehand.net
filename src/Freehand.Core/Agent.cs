@@ -372,20 +372,7 @@ public sealed partial class Agent
     /// </summary>
     public void QueueMessage(string text, IReadOnlyList<AgentImage>? images = null)
     {
-        var frozen = new List<DataContent>();
-        if (images is { Count: > 0 })
-        {
-            if (images.Count > AgentImage.MaxImages)
-            {
-                throw new InvalidOperationException($"at most {AgentImage.MaxImages} images can be attached to one message");
-            }
-
-            foreach (var image in images)
-            {
-                frozen.Add(image.Freeze(this.options.WorkingDirectory, this.sessionDirectory, this.imageMaxBytes));
-            }
-        }
-
+        var frozen = images is { Count: > 0 } ? this.FreezeImages(images) : [];
         lock (this.inboxGate)
         {
             this.inbox.Add(new QueuedMessage(text ?? string.Empty, frozen));
@@ -434,20 +421,7 @@ public sealed partial class Agent
     public void AddUserContext(string text)
     {
         using var sessionLock = SessionLock.Acquire(this.sessionDirectory);
-        if (!this.stateLoaded)
-        {
-            var resumed = this.LoadState();
-            this.stateLoaded = true;
-            if (resumed)
-            {
-                this.RepairToolPairs();
-            }
-        }
-        else
-        {
-            this.LoadIfEdited("between turns");
-        }
-
+        this.LoadOrResumeState("between turns");
         this.messages.Add(new ChatMessage(ChatRole.User, text ?? string.Empty));
         this.log.Turn = this.turn;
         this.log.Journal("user", new JsonObject { ["text"] = text ?? string.Empty, ["context_only"] = true });
