@@ -8,7 +8,9 @@ context size, tokens, cost, time) after every turn.
 
 ## Layout
 
-- `src/Freehand.Core/` — the core: agent loop (`Agent`), shell tool (`Shell`), context file, counter, two-level
+- `src/Freehand.Core/` — the core: agent loop (`Agent`, split into partial files by responsibility: construction and
+  public API, turn loop, model calls and retries, tools, compaction trigger, metering, context file; plus `AgentOptions`,
+  `AgentPrompt`, events), shell tool (`Shell`), context file, counter, two-level
   `MEMORY.md` (global `<FREEHAND_HOME>/MEMORY.md` and project `<workdir>/.freehand/MEMORY.md`); the project is the
   agent's working folder, its boundaries are described to the model in `prompt.md`; the code enforces them only with
   the opt-in write sandbox (`ShellSandbox`: `sandbox: true` / `--sandbox`, `bwrap` on Linux, `sandbox-exec` on macOS).
@@ -48,8 +50,9 @@ context size, tokens, cost, time) after every turn.
 - `README.md` — the default Chinese README; `README.en.md` is the English one. `docs/` — English documentation
   (parity report, config, web UI, ACP, security, Copilot, Google Vertex, benchmarks); `docs/zh/` holds Chinese
   translations. Component READMEs are English with `README.zh.md` next to them.
-- `tests/Freehand.Tests/` — xUnit v3 tests on `Microsoft.Testing.Platform` (720 tests; 719 pass and 1 skip on a
-  Windows machine with `pwsh`). Tests use fake `IChatClient`/HTTP handlers, no network or keys.
+- `tests/Freehand.Tests/` — xUnit v3 tests on `Microsoft.Testing.Platform` (740 tests; 737 pass and 3 skip on a
+  Windows machine with `pwsh` — the symlink test and the Linux/macOS sandbox tests). Tests use fake
+  `IChatClient`/HTTP handlers, no network or keys.
 - `Freehand.slnx` — the solution. Package versions are in `Directory.Packages.props` (central package management).
   `global.json` requires .NET SDK 11.0.100 or newer 11.0.x (`rollForward: latestFeature`).
 - `.github/workflows/ci.yml` — CI: Release build, full test run and both Node checks on `ubuntu-latest` and

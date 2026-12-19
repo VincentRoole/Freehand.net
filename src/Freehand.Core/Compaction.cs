@@ -6,6 +6,22 @@ using Microsoft.Extensions.AI;
 
 namespace Freehand.Core;
 
+/// <summary>上下文压缩设置（移植自原版 config.json 中的 <c>compaction</c>）。</summary>
+public sealed record CompactionOptions
+{
+    /// <summary>按阈值进行显式压缩；默认关闭。</summary>
+    public bool Enabled { get; init; }
+
+    /// <summary>触发显式压缩的 token 阈值；<see langword="null"/> —— 仅在到达窗口边界或溢出时压缩。</summary>
+    public int? ThresholdTokens { get; init; }
+
+    /// <summary>超出压缩阈值后保留的窗口 token 数量。</summary>
+    public int ReserveTokens { get; init; } = 16_384;
+
+    /// <summary>上下文中保持不变的最新 token 数量。</summary>
+    public int KeepRecentTokens { get; init; } = 20_000;
+}
+
 /// <summary>
 /// 上下文压缩：对旧消息进行滚动摘要，并原样保留最近的令牌。<c>runtime/compaction.py</c> 移植的一部分；
 /// 边界不会拆散「工具调用——结果」对。
