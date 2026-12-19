@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.Acp;
 
-/// <summary>会话文件的通用操作：JSON 的原子写入和名称解析。</summary>
+/// <summary>会话文件的通用操作：JSON 的原子写入、读取和字段解析。</summary>
 internal static class AcpFiles
 {
     internal static readonly UTF8Encoding Utf8 = new(false);
@@ -63,6 +63,31 @@ internal static class AcpFiles
             }
         }
     }
+
+    /// <summary>字符串字段；缺失或不是字符串时为空。</summary>
+    internal static string String(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : string.Empty;
+
+    /// <summary>整数（或可转为整数的数字）字段；缺失或不是数字时为 <paramref name="fallback"/>。</summary>
+    internal static int Int(JsonObject obj, string key, int fallback = 0) =>
+        obj[key] is JsonValue value && value.TryGetValue<int>(out var number) ? number : fallback;
+
+    /// <summary>必填的非空字符串字段；缺失、为空或含 NUL 时按无效参数（-32602）拒绝。</summary>
+    internal static string RequiredString(JsonObject obj, string key)
+    {
+        if (obj.TryGetPropertyValue(key, out var node) && node is JsonValue value && value.GetValueKind() == JsonValueKind.String
+            && value.TryGetValue<string>(out var text) && text.Length > 0
+            && !text.Contains('\0', StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        throw new AcpRpcException(-32602, $"{key} must be a nonempty string.");
+    }
+
+    /// <summary>布尔字段；只有 JSON <c>true</c> 为真。</summary>
+    internal static bool Flag(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
 
     internal static JsonObject? TryReadJsonObject(string path)
     {

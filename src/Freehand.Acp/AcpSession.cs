@@ -107,7 +107,7 @@ internal sealed class AcpSession : IDisposable
             }
             else if (kind == "resource_link")
             {
-                texts.Add($"{RequiredString(block, "name")}: {RequiredString(block, "uri")}");
+                texts.Add($"{AcpFiles.RequiredString(block, "name")}: {AcpFiles.RequiredString(block, "uri")}");
             }
             else if (kind is "image" or "resource")
             {
@@ -117,7 +117,7 @@ internal sealed class AcpSession : IDisposable
                     throw new AcpRpcException(-32602, "resource must be an object.");
                 }
 
-                var label = kind == "image" ? "image" : RequiredString(resource, "uri");
+                var label = kind == "image" ? "image" : AcpFiles.RequiredString(resource, "uri");
                 if (kind == "resource" && resource["text"] is JsonValue resourceText
                     && resourceText.GetValueKind() == JsonValueKind.String
                     && resourceText.TryGetValue<string>(out var embedded))
@@ -126,7 +126,7 @@ internal sealed class AcpSession : IDisposable
                     continue;
                 }
 
-                var encoded = RequiredString(resource, kind == "image" ? "data" : "blob");
+                var encoded = AcpFiles.RequiredString(resource, kind == "image" ? "data" : "blob");
                 byte[] data;
                 try
                 {
@@ -301,15 +301,11 @@ internal sealed class AcpSession : IDisposable
     {
         foreach (var entry in this.ReadHistory())
         {
-            var type = entry["type"] is JsonValue typeValue && typeValue.TryGetValue<string>(out var typeText)
-                ? typeText
-                : string.Empty;
+            var type = AcpFiles.String(entry, "type");
             switch (type)
             {
                 case "user":
-                    var text = entry["text"] is JsonValue textValue && textValue.TryGetValue<string>(out var textText)
-                        ? textText
-                        : string.Empty;
+                    var text = AcpFiles.String(entry, "text");
                     this.TextLocked("user_message_chunk", text);
                     if (entry["pictures"] is JsonArray pictures)
                     {
@@ -348,15 +344,11 @@ internal sealed class AcpSession : IDisposable
 
                     break;
                 case "assistant":
-                    var reply = entry["text"] is JsonValue replyValue && replyValue.TryGetValue<string>(out var replyText)
-                        ? replyText
-                        : string.Empty;
+                    var reply = AcpFiles.String(entry, "text");
                     this.TextLocked("agent_message_chunk", reply);
                     break;
                 case "thought":
-                    var thought = entry["text"] is JsonValue thoughtValue && thoughtValue.TryGetValue<string>(out var thoughtText)
-                        ? thoughtText
-                        : string.Empty;
+                    var thought = AcpFiles.String(entry, "text");
                     this.TextLocked("agent_thought_chunk", thought);
                     break;
                 case "tool":
@@ -365,10 +357,8 @@ internal sealed class AcpSession : IDisposable
                         : "tool";
                     var args = entry["args"] as JsonObject ?? new JsonObject();
                     this.StartToolLocked(name, args);
-                    var output = entry["output"] is JsonValue outputValue && outputValue.TryGetValue<string>(out var outputText)
-                        ? outputText
-                        : string.Empty;
-                    var ok = entry["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var okFlag) && okFlag;
+                    var output = AcpFiles.String(entry, "output");
+                    var ok = AcpFiles.Flag(entry, "ok");
                     this.ToolUpdateLocked(Clip(output), ok ? "completed" : "failed");
                     this.toolCallId = null;
                     break;
@@ -696,191 +686,32 @@ internal sealed class AcpSession : IDisposable
         }
     }
 
+    /// <summary>会话日志 → ACP 历史事件；图片按保存顺序分配给带图片的用户消息。</summary>
     private List<JsonObject> ReadHistory()
     {
-        var events = new List<JsonObject>();
         var journalPath = Path.Combine(this.directory, "log", "journal.jsonl");
         if (!File.Exists(journalPath))
         {
-            return events;
+            return [];
         }
 
-        var imageNames = new List<string>();
         var imagesDirectory = Path.Combine(this.directory, "images");
-        if (System.IO.Directory.Exists(imagesDirectory))
-        {
-            imageNames.AddRange(System.IO.Directory.EnumerateFiles(imagesDirectory)
-                .Select(path => Path.GetFileName(path))
+        var imageNames = System.IO.Directory.Exists(imagesDirectory)
+            ? System.IO.Directory.EnumerateFiles(imagesDirectory)
+                .Select(Path.GetFileName)
                 .Where(name => !string.IsNullOrEmpty(name))
-                .Order(StringComparer.Ordinal));
-        }
-
-        var imageCursor = 0;
-        string? pendingName = null;
-        JsonObject? pendingArgs = null;
-        string? pendingOutput = null;
-        var pendingOk = false;
-
-        void FlushPending()
-        {
-            if (pendingName is null)
-            {
-                return;
-            }
-
-            events.Add(new JsonObject
-            {
-                ["type"] = "tool",
-                ["name"] = pendingName,
-                ["args"] = pendingArgs?.DeepClone() ?? new JsonObject(),
-                ["output"] = pendingOutput ?? string.Empty,
-                ["ok"] = pendingOk,
-            });
-            pendingName = null;
-            pendingArgs = null;
-            pendingOutput = null;
-            pendingOk = false;
-        }
-
-        string[] lines;
+                .Order(StringComparer.Ordinal)
+                .Cast<string>()
+                .ToList()
+            : [];
         try
         {
-            lines = File.ReadAllLines(journalPath, AcpFiles.Utf8);
+            return AcpReplay.Events(File.ReadAllLines(journalPath, AcpFiles.Utf8), imageNames);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return events;
+            return [];
         }
-
-        foreach (var raw in lines)
-        {
-            JsonObject ev;
-            try
-            {
-                if (JsonNode.Parse(raw) is not JsonObject parsed)
-                {
-                    continue;
-                }
-
-                ev = parsed;
-            }
-            catch (JsonException)
-            {
-                continue;
-            }
-
-            var kind = ev["kind"] is JsonValue kindValue && kindValue.TryGetValue<string>(out var kindText)
-                ? kindText
-                : string.Empty;
-            switch (kind)
-            {
-                case "user":
-                    FlushPending();
-                    if (ev["context_only"] is JsonValue contextOnly && contextOnly.TryGetValue<bool>(out var contextFlag)
-                        && contextFlag)
-                    {
-                        continue;
-                    }
-
-                    var text = UserText(ev["text"] is JsonValue textValue && textValue.TryGetValue<string>(out var textText)
-                        ? textText
-                        : string.Empty);
-                    var pictures = new JsonArray();
-                    var count = ev["images"] is JsonValue imagesValue && imagesValue.TryGetValue<int>(out var imageCount)
-                        ? imageCount
-                        : 0;
-                    for (var i = 0; i < count && imageCursor < imageNames.Count; i++, imageCursor++)
-                    {
-                        pictures.Add(imageNames[imageCursor]);
-                    }
-
-                    events.Add(new JsonObject { ["type"] = "user", ["text"] = text, ["pictures"] = pictures });
-                    break;
-                case "assistant":
-                    FlushPending();
-                    events.Add(new JsonObject
-                    {
-                        ["type"] = "assistant",
-                        ["text"] = ev["text"] is JsonValue assistantValue && assistantValue.TryGetValue<string>(out var assistantText)
-                            ? assistantText
-                            : string.Empty,
-                    });
-                    break;
-                case "reasoning":
-                    FlushPending();
-                    events.Add(new JsonObject
-                    {
-                        ["type"] = "thought",
-                        ["text"] = ev["text"] is JsonValue reasoningValue && reasoningValue.TryGetValue<string>(out var reasoningText)
-                            ? reasoningText
-                            : string.Empty,
-                    });
-                    break;
-                case "interrupt":
-                    FlushPending();
-                    break;
-                case "tool_call":
-                    FlushPending();
-                    pendingName = ev["tool"] is JsonValue toolValue && toolValue.TryGetValue<string>(out var toolText)
-                        ? toolText
-                        : "tool";
-                    var argsRaw = ev["args"] is JsonValue argsValue && argsValue.TryGetValue<string>(out var argsText)
-                        ? argsText
-                        : ev["args"] is JsonObject argsObject ? argsObject.ToJsonString(AcpFiles.JsonOptions) : "{}";
-                    try
-                    {
-                        pendingArgs = JsonNode.Parse(argsRaw) as JsonObject ?? new JsonObject { ["_truncated"] = argsRaw };
-                    }
-                    catch (JsonException)
-                    {
-                        pendingArgs = new JsonObject { ["_truncated"] = argsRaw };
-                    }
-
-                    pendingOutput = null;
-                    pendingOk = false;
-                    break;
-                case "tool_result":
-                    if (pendingName is not null
-                        && ev["tool"] is JsonValue resultTool && resultTool.TryGetValue<string>(out var resultToolText)
-                        && resultToolText == pendingName)
-                    {
-                        pendingOutput = ev["output"] is JsonValue outputValue && outputValue.TryGetValue<string>(out var outputText)
-                            ? outputText
-                            : string.Empty;
-                        if (ev["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var okFlag))
-                        {
-                            pendingOk = okFlag;
-                        }
-                        else
-                        {
-                            var exitCode = ev["exit_code"] is JsonValue exitValue && exitValue.TryGetValue<int>(out var code)
-                                ? code
-                                : -1;
-                            var killed = ev["killed"] is JsonValue killedValue && killedValue.TryGetValue<bool>(out var killedFlag)
-                                         && killedFlag;
-                            pendingOk = exitCode == 0 && !killed;
-                        }
-
-                        FlushPending();
-                    }
-
-                    break;
-            }
-        }
-
-        FlushPending();
-        return events;
-    }
-
-    private static string UserText(string text)
-    {
-        if (text.StartsWith("<context>", StringComparison.Ordinal))
-        {
-            var end = text.IndexOf("</context>", StringComparison.Ordinal);
-            text = end >= 0 ? text[(end + "</context>".Length)..] : string.Empty;
-        }
-
-        return text.Trim();
     }
 
     private static JsonObject ParseSummaryArguments(string? summary)
@@ -939,18 +770,6 @@ internal sealed class AcpSession : IDisposable
         var head = OutputMax / 2;
         var omitted = (text.Length - OutputMax).ToString("N0", CultureInfo.InvariantCulture);
         return text[..head] + $"\n… {omitted} characters …\n" + text[^head..];
-    }
-
-    private static string RequiredString(JsonObject obj, string key)
-    {
-        if (obj[key] is JsonValue value && value.GetValueKind() == JsonValueKind.String
-            && value.TryGetValue<string>(out var text) && text.Length > 0
-            && !text.Contains('\0', StringComparison.Ordinal))
-        {
-            return text;
-        }
-
-        throw new AcpRpcException(-32602, $"{key} must be a nonempty string.");
     }
 
     private static byte[] DecodeBase64Strict(string value)

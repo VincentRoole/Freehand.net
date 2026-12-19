@@ -248,7 +248,7 @@ public sealed class AcpServer
             throw new AcpRpcException(-32601, "Method not found");
         }
 
-        var sid = RequiredString(parameters, "sessionId");
+        var sid = AcpFiles.RequiredString(parameters, "sessionId");
         AcpSession? session;
         lock (this.sessionsGate)
         {
@@ -292,7 +292,7 @@ public sealed class AcpServer
             throw new AcpRpcException(-32001, "Too many open sessions; start another ACP connection.");
         }
 
-        var cwdRaw = RequiredString(parameters, "cwd");
+        var cwdRaw = AcpFiles.RequiredString(parameters, "cwd");
         if (!Path.IsPathFullyQualified(cwdRaw) || !Directory.Exists(cwdRaw))
         {
             throw new AcpRpcException(-32602, "cwd must be an existing absolute directory.");
@@ -306,7 +306,7 @@ public sealed class AcpServer
         string? mcpRefresh = null;
         if (load)
         {
-            sid = RequiredString(parameters, "sessionId");
+            sid = AcpFiles.RequiredString(parameters, "sessionId");
             if (!AcpMcp.IsValidSessionId(sid))
             {
                 throw new AcpRpcException(-32602, "Invalid sessionId.");
@@ -548,17 +548,6 @@ public sealed class AcpServer
         var raw = node.ToJsonString();
         return IntegerPattern.IsMatch(raw)
                && long.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
-    }
-
-    private static string RequiredString(JsonObject obj, string key)
-    {
-        if (obj.TryGetPropertyValue(key, out var node) && IsString(node, out var value)
-            && value.Length > 0 && !value.Contains('\0', StringComparison.Ordinal))
-        {
-            return value;
-        }
-
-        throw new AcpRpcException(-32602, $"{key} must be a nonempty string.");
     }
 
     private static string NormalizeDirectory(string path)
