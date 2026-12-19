@@ -96,4 +96,15 @@ public sealed class AuthBoundaryTests
         // 只有非图片附件的用户消息不会产生输入项（上面的 application/pdf 消息已被跳过）。
         Assert.Empty(ChatGptResponsesInput.Build([new ChatMessage(ChatRole.User, [new DataContent(new byte[] { 1 }, "application/pdf")])], out _));
     }
+
+    [Theory]
+    [InlineData("ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789  copilot-win32-x64.zip\n", "copilot-win32-x64.zip", "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789")]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef *copilot-linux-x64.tar.gz\r\n", "copilot-linux-x64.tar.gz", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  other.zip\n", "copilot-win32-x64.zip", null)]
+    [InlineData("zz  copilot-win32-x64.zip\n", "copilot-win32-x64.zip", null)]
+    [InlineData("", "copilot-win32-x64.zip", null)]
+    public void Checksums_MatchTheExactAssetNameWithAFullHexDigest(string checksums, string asset, string? expected)
+    {
+        Assert.Equal(expected, CopilotRuntime.ChecksumFor(checksums, asset));
+    }
 }
