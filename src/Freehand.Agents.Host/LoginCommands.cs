@@ -664,10 +664,7 @@ public static class LoginCommands
         }
 
         var saved = AuthFile.FileApiKeys(context.Home);
-        var names = Services.Values.Select(s => s.ApiKeyEnv ?? string.Empty).Where(n => n.Length > 0)
-            .Concat(saved.Select(p => p.Key)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
-        var found = names.Select(n => (Name: n, Where: !string.IsNullOrEmpty(context.Env(n)) ? "environment" : saved.ContainsKey(n) ? "saved" : string.Empty))
-            .Where(x => x.Where.Length > 0).ToList();
+        var found = ApiKeyInventory.Find(Services.Values.Select(s => s.ApiKeyEnv ?? string.Empty).Concat(saved.Select(p => p.Key)), saved.Select(p => p.Key), context.Env);
         foreach (var (name, where) in found)
         {
             context.Out.WriteLine($"API key {name}: {where}");

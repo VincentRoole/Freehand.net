@@ -24,13 +24,6 @@ public sealed partial class OpenCodeConsole
     private const string Bold = "\x1b[1m";
     private const string Inverse = "\x1b[7m";
 
-    private static readonly string[] SlashCommands =
-    [
-        "/help", "/model", "/models", "/thinking", "/theme", "/voice", "/mcp", "/skills", "/skill", "/context", "/status",
-        "/usage", "/details", "/doctor", "/gc", "/limits", "/clear", "/exit", "/undo", "/rewind", "/export", "/stats",
-        "/git", "/commit", "/push", "/pull", "/branch", "/worktree", "/merge-back", "/connections", "/suggest",
-    ];
-
     // 角色颜色 — 来自主题调色板（style.py）：深色与浅色，通过 /theme 切换。
     private string Dim => this.palette.Ansi("dim");
     private string ItalicDim => "\x1b[3m" + this.palette.Ansi("dim");
@@ -53,7 +46,7 @@ public sealed partial class OpenCodeConsole
     private readonly VoiceInputSession? voice;
     private readonly RuntimeSettings runtime;
     private ThemePalette palette;
-    private readonly List<string> history = [];
+    private readonly InputHistory history = new();
     private readonly Lock cancelGate = new();
     private readonly Lock renderGate = new();
     private readonly ConcurrentQueue<string> hookLines = new();
@@ -140,9 +133,6 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    // 模型运行期间可以执行的命令（类似原版中的 BUSY_OK）。
-    private static bool IsBusyAllowedCommand(string cmd) => cmd is "/help" or "/status" or "/usage" or "/thinking" or "/theme" or "/skills";
-
     /// <summary>运行交互式 TUI 循环，直到用户退出。</summary>
     public async Task<int> RunAsync()
     {
@@ -152,7 +142,7 @@ public sealed partial class OpenCodeConsole
         this.ApplyScrollRegion();
 
         this.WriteBanner();
-        this.RenderFooter(string.Empty, 0);
+        this.RenderEmptyFooter();
 
         try
         {
@@ -165,90 +155,38 @@ public sealed partial class OpenCodeConsole
                     return 0;
                 }
 
-                var trimmed = input.Trim();
-                if (trimmed.Length == 0)
-                {
-                    continue;
-                }
-
-                if (trimmed is "exit" or "/exit" or "quit" or "/quit")
+                var line = PromptLine.Parse(input);
+                if (line.Kind == PromptKind.Exit)
                 {
                     await this.StopRunningAsync();
                     return 0;
                 }
 
-                if (this.history.Count == 0 || this.history[^1] != trimmed)
+                if (line.Kind == PromptKind.Empty)
                 {
-                    this.history.Add(trimmed);
-                }
-
-                // 带有前导空格的行 — 作为字面文本发送给模型，而非命令（与原版相同）。
-                var literal = input.Length > 0 && char.IsWhiteSpace(input[0]);
-
-                // `!command` — 用户自定义命令：输出到消息流，如果不是 `!!`，则作为下一条消息的上下文
-                // （如果回合已在进行中，则作为模型的下一步）。
-                if (!literal && trimmed.StartsWith('!'))
-                {
-                    await this.RunUserShellAsync(trimmed);
-                    this.RenderFooter(string.Empty, 0);
                     continue;
                 }
 
-                if (!literal && trimmed.StartsWith('/'))
+                this.history.Add(line.Trimmed);
+                switch (line.Kind)
                 {
-                    var space = trimmed.IndexOf(' ');
-                    var cmd = (space < 0 ? trimmed : trimmed[..space]).ToLowerInvariant();
-                    if (this.busy)
-                    {
-                        if (SlashCommands.Contains(cmd, StringComparer.Ordinal))
-                        {
-                            if (!IsBusyAllowedCommand(cmd))
-                            {
-                                // 命令无法在回合进行中执行：该行将返回输入。
-                                this.prefill = input;
-                                this.WriteTranscript(
-                                    $"{Dim}{cmd} выполнится после конца хода; строка возвращена в ввод (Esc или Ctrl+C останавливает модель).{Reset}");
-                                this.RenderFooter(string.Empty, 0);
-                                continue;
-                            }
-
-                            await this.HandleSlashCommandAsync(trimmed);
-                            this.RenderFooter(string.Empty, 0);
-                            continue;
-                        }
-
-                        // 自定义命令或技能是发给模型的消息：加入正在进行的回合队列。
-                        var expandedBusy = this.ExpandSlashMessage(trimmed);
-                        if (expandedBusy is not null)
-                        {
-                            this.WriteTranscript($"{Bold}{Blue}> {trimmed}{Reset}");
-                            this.QueueWhileBusy(trimmed, expandedBusy);
-                            this.RenderFooter(string.Empty, 0);
-                            continue;
-                        }
-
-                        await this.HandleSlashCommandAsync(trimmed);
-                        this.RenderFooter(string.Empty, 0);
-                        continue;
-                    }
-
-                    var handled = await this.HandleSlashCommandAsync(trimmed);
-                    if (handled)
-                    {
-                        this.RenderFooter(string.Empty, 0);
-                        continue;
-                    }
+                    case PromptKind.UserShell:
+                        // `!command` — 用户自定义命令：输出到消息流，如果不是 `!!`，则作为下一条消息的上下文
+                        // （如果回合已在进行中，则作为模型的下一步）。
+                        await this.RunUserShellAsync(line.Trimmed);
+                        break;
+                    case PromptKind.Slash:
+                        await this.HandleSlashAsync(SlashCommand.Parse(line.Trimmed), input);
+                        break;
+                    case PromptKind.Message when this.busy:
+                        this.HandleBusyUserMessage(input, line.Trimmed);
+                        break;
+                    case PromptKind.Message:
+                        await this.ExecuteTaskAsync(line.Trimmed);
+                        break;
                 }
 
-                if (this.busy)
-                {
-                    this.HandleBusyUserMessage(input, trimmed);
-                    this.RenderFooter(string.Empty, 0);
-                    continue;
-                }
-
-                await this.ExecuteTaskAsync(trimmed);
-                this.RenderFooter(string.Empty, 0);
+                this.RenderEmptyFooter();
             }
         }
         finally
@@ -257,6 +195,45 @@ public sealed partial class OpenCodeConsole
             Console.Write("\x1b[r");
             Console.Write($"\x1b[{Math.Max(1, this.height)};1H{Reset}\n");
         }
+    }
+
+    /// <summary>
+    /// 斜杠输入的去向。回合进行中：允许的内置命令立即执行，其余内置命令退回输入行，
+    /// 自定义命令与技能作为消息加入回合队列，未知命令报告错误；回合之外交给 <see cref="HandleSlashCommandAsync"/>。
+    /// </summary>
+    private async Task HandleSlashAsync(SlashCommand command, string originalInput)
+    {
+        if (!this.busy)
+        {
+            await this.HandleSlashCommandAsync(command);
+            return;
+        }
+
+        if (command.IsKnown)
+        {
+            if (command.AllowedWhileBusy)
+            {
+                await this.HandleSlashCommandAsync(command);
+                return;
+            }
+
+            // 命令无法在回合进行中执行：该行将返回输入。
+            this.prefill = originalInput;
+            this.WriteTranscript(
+                $"{Dim}{command.Name} выполнится после конца хода; строка возвращена в ввод (Esc или Ctrl+C останавливает модель).{Reset}");
+            return;
+        }
+
+        // 自定义命令或技能是发给模型的消息：加入正在进行的回合队列。
+        var expanded = this.ExpandSlashMessage(command);
+        if (expanded is not null)
+        {
+            this.WriteTranscript($"{Bold}{Blue}> {command.Text}{Reset}");
+            this.QueueWhileBusy(command.Text, expanded);
+            return;
+        }
+
+        await this.HandleSlashCommandAsync(command);
     }
 
     private void WriteBanner()
@@ -326,18 +303,20 @@ public sealed partial class OpenCodeConsole
         return (sb.ToString(), cursor);
     }
 
+    /// <summary>
+    /// 读取一行输入：组合键（语音、模型选择、中断、清屏、粘贴图片、历史、补全）在这里处理，
+    /// 普通编辑键交给 <see cref="ApplyEditorKey"/>。Ctrl+D 在空行或 Ctrl+C 按两次时返回 <see langword="null"/>（退出）。
+    /// </summary>
     private async Task<string?> ReadPromptLineAsync()
     {
-        var buffer = new StringBuilder();
-        var cursor = 0;
+        var editor = new InputEditor();
         if (this.prefill.Length > 0)
         {
-            buffer.Append(this.prefill);
+            editor.Load(this.prefill);
             this.prefill = string.Empty;
-            cursor = buffer.Length;
         }
 
-        var historyIndex = this.history.Count;
+        this.history.Reset();
         var ctrlCPrimed = false;
 
         Console.TreatControlCAsInput = true;
@@ -346,14 +325,13 @@ public sealed partial class OpenCodeConsole
             while (true)
             {
                 this.RefreshDimensions();
-                if (this.returnedInput.TryDequeue(out var returned) && buffer.Length == 0)
+                if (editor.Length == 0 && this.returnedInput.TryDequeue(out var returned))
                 {
-                    buffer.Append(returned);
-                    cursor = buffer.Length;
+                    editor.Load(returned);
                 }
 
                 this.DrainNotices();
-                this.RenderFooter(buffer.ToString(), cursor);
+                this.RenderFooter(editor);
 
                 var key = Console.ReadKey(intercept: true);
 
@@ -369,11 +347,9 @@ public sealed partial class OpenCodeConsole
                         continue;
                     }
 
-                    var (newCursor, sendImmediately) = await this.RunVoiceDictationAsync(buffer, cursor);
-                    cursor = newCursor;
-                    if (sendImmediately && buffer.Length > 0)
+                    if (await this.RunVoiceDictationAsync(editor) && editor.Length > 0)
                     {
-                        return buffer.ToString();
+                        return editor.Text;
                     }
 
                     continue;
@@ -405,12 +381,7 @@ public sealed partial class OpenCodeConsole
                         continue;
                     }
 
-                    if (buffer.Length > 0)
-                    {
-                        buffer.Clear();
-                        cursor = 0;
-                    }
-
+                    editor.Clear();
                     continue;
                 }
 
@@ -424,10 +395,9 @@ public sealed partial class OpenCodeConsole
                         continue;
                     }
 
-                    if (buffer.Length > 0)
+                    if (editor.Length > 0)
                     {
-                        buffer.Clear();
-                        cursor = 0;
+                        editor.Clear();
                         ctrlCPrimed = false;
                         continue;
                     }
@@ -446,7 +416,7 @@ public sealed partial class OpenCodeConsole
 
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.D)
                 {
-                    if (buffer.Length == 0)
+                    if (editor.Length == 0)
                     {
                         return null;
                     }
@@ -465,152 +435,108 @@ public sealed partial class OpenCodeConsole
                     continue;
                 }
 
-                if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.U)
-                {
-                    buffer.Clear();
-                    cursor = 0;
-                    continue;
-                }
-
-                if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.W)
-                {
-                    if (cursor > 0)
-                    {
-                        var start = cursor;
-                        while (start > 0 && char.IsWhiteSpace(buffer[start - 1]))
-                        {
-                            start--;
-                        }
-
-                        while (start > 0 && !char.IsWhiteSpace(buffer[start - 1]))
-                        {
-                            start--;
-                        }
-
-                        buffer.Remove(start, cursor - start);
-                        cursor = start;
-                    }
-
-                    continue;
-                }
-
-                // Alt+Enter 或 Shift+Enter — 插入换行符。
-                if (key.Key == ConsoleKey.Enter && (key.Modifiers.HasFlag(ConsoleModifiers.Alt) || key.Modifiers.HasFlag(ConsoleModifiers.Shift)))
-                {
-                    buffer.Insert(cursor, '\n');
-                    cursor++;
-                    continue;
-                }
-
-                if (key.Key == ConsoleKey.Enter)
-                {
-                    return buffer.ToString();
-                }
-
-                if (key.Key == ConsoleKey.Tab)
-                {
-                    this.TryComplete(buffer, ref cursor);
-                    continue;
-                }
-
                 // Ctrl+V — 来自剪贴板的图片：输入行中插入 [Image #n]，图片字节随消息一起发送。
                 if (key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key == ConsoleKey.V)
                 {
                     var token = this.PasteClipboardImage();
                     if (!string.IsNullOrEmpty(token))
                     {
-                        buffer.Insert(cursor, token);
-                        cursor += token.Length;
+                        editor.Insert(token);
                     }
 
                     continue;
                 }
 
-                switch (key.Key)
+                if (key.Key == ConsoleKey.Tab)
                 {
-                    case ConsoleKey.Backspace:
-                        if (cursor > 0)
-                        {
-                            buffer.Remove(cursor - 1, 1);
-                            cursor--;
-                        }
-
-                        break;
-                    case ConsoleKey.Delete:
-                        if (cursor < buffer.Length)
-                        {
-                            buffer.Remove(cursor, 1);
-                        }
-
-                        break;
-                    case ConsoleKey.LeftArrow:
-                        if (cursor > 0)
-                        {
-                            cursor--;
-                        }
-
-                        break;
-                    case ConsoleKey.RightArrow:
-                        if (cursor < buffer.Length)
-                        {
-                            cursor++;
-                        }
-
-                        break;
-                    case ConsoleKey.Home:
-                        cursor = 0;
-                        break;
-                    case ConsoleKey.End:
-                        cursor = buffer.Length;
-                        break;
-                    case ConsoleKey.UpArrow:
-                        // 回合进行中在空输入上按 ↑：恢复最后一个加入队列的消息。
-                        if (this.busy && buffer.Length == 0 && this.TryTakeBackQueued(out var takenBack))
-                        {
-                            buffer.Append(takenBack);
-                            cursor = buffer.Length;
-                            break;
-                        }
-
-                        if (this.history.Count > 0 && historyIndex > 0)
-                        {
-                            historyIndex--;
-                            buffer.Clear();
-                            buffer.Append(this.history[historyIndex]);
-                            cursor = buffer.Length;
-                        }
-
-                        break;
-                    case ConsoleKey.DownArrow:
-                        if (historyIndex < this.history.Count - 1)
-                        {
-                            historyIndex++;
-                            buffer.Clear();
-                            buffer.Append(this.history[historyIndex]);
-                            cursor = buffer.Length;
-                        }
-                        else if (historyIndex == this.history.Count - 1)
-                        {
-                            historyIndex = this.history.Count;
-                            buffer.Clear();
-                            cursor = 0;
-                        }
-
-                        break;
-                    default:
-                        if (key.KeyChar >= ' ' && !key.Modifiers.HasFlag(ConsoleModifiers.Control))
-                        {
-                            buffer.Insert(cursor, key.KeyChar);
-                            cursor++;
-                        }
-
-                        break;
+                    Completion.Tab(editor, this.MenuCommands(), this.Files);
+                    continue;
                 }
+
+                if (key.Key == ConsoleKey.Enter && !key.Modifiers.HasFlag(ConsoleModifiers.Alt) && !key.Modifiers.HasFlag(ConsoleModifiers.Shift))
+                {
+                    return editor.Text;
+                }
+
+                // 回合进行中在空输入上按 ↑：恢复最后一个加入队列的消息。
+                if (key.Key == ConsoleKey.UpArrow && this.busy && editor.Length == 0 && this.TryTakeBackQueued(out var takenBack))
+                {
+                    editor.Load(takenBack);
+                    continue;
+                }
+
+                this.ApplyEditorKey(editor, key);
             }
         }
         finally
         {
             Console.TreatControlCAsInput = false;
+        }
+    }
+
+    /// <summary>普通编辑键：方向键、Home/End、退格、删除、Ctrl+U/W、Alt/Shift+Enter 换行和可打印字符。</summary>
+    private void ApplyEditorKey(InputEditor editor, ConsoleKeyInfo key)
+    {
+        var control = key.Modifiers.HasFlag(ConsoleModifiers.Control);
+        switch (key.Key)
+        {
+            case ConsoleKey.Backspace:
+                editor.Backspace();
+                break;
+            case ConsoleKey.Delete:
+                editor.Delete();
+                break;
+            case ConsoleKey.LeftArrow:
+                editor.MoveLeft();
+                break;
+            case ConsoleKey.RightArrow:
+                editor.MoveRight();
+                break;
+            case ConsoleKey.Home:
+                editor.MoveToStart();
+                break;
+            case ConsoleKey.End:
+                editor.MoveToEnd();
+                break;
+            case ConsoleKey.UpArrow:
+            {
+                var older = this.history.Older();
+                if (older is not null)
+                {
+                    editor.Load(older);
+                }
+
+                break;
+            }
+
+            case ConsoleKey.DownArrow:
+            {
+                var newer = this.history.Newer();
+                if (newer is not null)
+                {
+                    editor.Load(newer);
+                }
+
+                break;
+            }
+
+            case ConsoleKey.U when control:
+                editor.Clear();
+                break;
+            case ConsoleKey.W when control:
+                editor.DeleteWordBeforeCursor();
+                break;
+            case ConsoleKey.Enter:
+                // Alt+Enter 或 Shift+Enter — 插入换行符。
+                editor.InsertLineBreak();
+                break;
+            default:
+                if (key.KeyChar >= ' ' && !control)
+                {
+                    editor.Insert(key.KeyChar);
+                }
+
+                break;
         }
     }
 
@@ -816,359 +742,334 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    private async Task<bool> HandleSlashCommandAsync(string input)
+    /// <summary>执行一条斜杠命令：内置命令各自处理，技能名与用户命令在 <see cref="HandleSkillOrUserCommandAsync"/> 落到模型消息。</summary>
+    private async Task HandleSlashCommandAsync(SlashCommand command)
     {
-        var space = input.IndexOf(' ');
-        var cmd = (space < 0 ? input : input[..space]).ToLowerInvariant();
-        var arg = space < 0 ? string.Empty : input[(space + 1)..].Trim();
-
-        switch (cmd)
+        switch (command.Name)
         {
             case "/help":
-                this.WriteTranscript($"{Bold}Команды и горячие клавиши:{Reset}");
-                this.WriteTranscript($"  {Cyan}Alt+D{Reset}            — голосовой ввод (старт/стоп диктовки; Enter — отправить, Esc — отмена)");
-                this.WriteTranscript($"  {Cyan}/voice [команда]{Reset} — статус голосового ввода, выбор микрофона и ASR-модели");
-                this.WriteTranscript($"  {Cyan}Ctrl+P / Ctrl+M{Reset}  — интерактивное переключение AI-модели");
-                this.WriteTranscript($"  {Cyan}/model [имя]{Reset}     — выбрать модель из списка или по имени");
-                this.WriteTranscript($"  {Cyan}/thinking [уровень]{Reset} — рассуждения модели: on/off/low/medium/high/show/hide");
-                this.WriteTranscript($"  {Cyan}/mcp [reload]{Reset}    — статус MCP-серверов и список их инструментов");
-                this.WriteTranscript($"  {Cyan}/skills{Reset}          — список доступных скиллов");
-                this.WriteTranscript($"  {Cyan}/skill <имя> ...{Reset} — выполнить задачу с активацией скилла (или /<имя>)");
-                this.WriteTranscript($"  {Cyan}/context{Reset}         — информация о контексте, сессии и токенах");
-                this.WriteTranscript($"  {Cyan}/details [имя|full [имя]|commands [имя]|all|history [с] [по]|db]{Reset} — детализация сессии и история в SQLite (JSON)");
-                this.WriteTranscript($"  {Cyan}/undo{Reset}            — вернуть файлы, как было до прошлого сообщения");
-                this.WriteTranscript($"  {Cyan}/rewind [номер]{Reset}  — вернуть файлы к состоянию до выбранного хода (/rewind без номера — список снимков)");
-                this.WriteTranscript($"  {Cyan}/export [файл]{Reset}   — сохранить сессию в HTML (или Markdown: /export notes.md)");
-                this.WriteTranscript($"  {Cyan}/stats [дней]{Reset}    — расход токенов за период; --by-model — по моделям");
-                this.WriteTranscript($"  {Cyan}/git{Reset}             — состояние репозитория и следующее действие");
-                this.WriteTranscript($"  {Cyan}/commit <сообщение>{Reset} — закоммитить все изменения");
-                this.WriteTranscript($"  {Cyan}/push{Reset}            — отправить ветку (цель показывается до подтверждения)");
-                this.WriteTranscript($"  {Cyan}/pull{Reset}            — обновить ветку только перемоткой (git pull --ff-only)");
-                this.WriteTranscript($"  {Cyan}/branch <имя> [база]{Reset} — создать ветку и перейти в неё");
-                this.WriteTranscript($"  {Cyan}/worktree <ветка> [база]{Reset} — отдельный worktree для новой беседы");
-                this.WriteTranscript($"  {Cyan}/merge-back{Reset}      — слить ветку worktree в основную ветку репозитория");
-                this.WriteTranscript($"  {Cyan}/connections [use|add|set|remove]{Reset} — именованные подключения: список, активация, правка");
-                this.WriteTranscript($"  {Cyan}/theme [dark|light|auto]{Reset} — тема терминала (тёмная, светлая, по фону)");
-                this.WriteTranscript($"  {Cyan}/models [запрос]{Reset} — модели настроек; с запросом — переключить");
-                this.WriteTranscript($"  {Cyan}/status{Reset}, {Cyan}/usage{Reset} — модель, учётные данные, контекст, токены, MCP и навыки");
-                this.WriteTranscript($"  {Cyan}/doctor{Reset}          — офлайн-самопроверка окружения и безопасности");
-                this.WriteTranscript($"  {Cyan}/gc [дней] [--dry-run]{Reset} — очистка ~/.freehand (корзина, trace, outputs)");
-                this.WriteTranscript($"  {Cyan}/limits{Reset}          — остаток тарифного плана (нужен Freehand.Auth)");
-                this.WriteTranscript($"  {Cyan}/suggest{Reset}         — предсказать следующее сообщение (по запросу)");
-                this.WriteTranscript($"  {Dim}Свои команды: /init, /review и ~/.freehand/commands/*.md; @файл — дополнение пути, !команда — своя команда оболочки{Reset}");
-                this.WriteTranscript($"  {Cyan}/clear{Reset}           — начать новую чистую сессию");
-                this.WriteTranscript($"  {Cyan}/exit{Reset}            — выйти из программы");
-                this.WriteTranscript($"  {Dim}Alt+Enter — новая строка, Tab — дополнить команду, Ctrl+V — картинка из буфера, Enter во время хода — steer на следующем шаге, ↑ на пустом вводе — вернуть из очереди, Esc/Ctrl+C — прервать задачу{Reset}");
-                return true;
-
+                this.WriteHelp();
+                break;
             case "/model":
-                if (string.IsNullOrWhiteSpace(arg))
+                if (string.IsNullOrWhiteSpace(command.Argument))
                 {
                     this.OpenModelPicker();
                 }
                 else
                 {
-                    this.SwitchModelByQuery(arg);
+                    this.SwitchModelByQuery(command.Argument);
                 }
 
-                return true;
-
-            case "/thinking":
-                if (string.IsNullOrWhiteSpace(arg))
-                {
-                    var effortText = this.currentReasoning?.Effort?.ToString() ?? "выкл";
-                    this.WriteTranscript(
-                        $"{Bold}Рассуждения (thinking):{Reset} режим {Cyan}{effortText}{Reset}, отображение {(this.showThinking ? "вкл" : "скрыто")}. "
-                        + $"{Dim}Использование: /thinking on|off|low|medium|high|show|hide{Reset}");
-                }
-                else if (arg.Equals("hide", StringComparison.OrdinalIgnoreCase))
-                {
-                    this.showThinking = false;
-                    this.WriteTranscript($"{Dim}Отображение рассуждений скрыто (/thinking show — вернуть).{Reset}");
-                }
-                else if (arg.Equals("show", StringComparison.OrdinalIgnoreCase))
-                {
-                    this.showThinking = true;
-                    this.WriteTranscript($"{Green}Отображение рассуждений включено.{Reset}");
-                }
-                else
-                {
-                    try
-                    {
-                        this.currentReasoning = FreehandSettings.ParseReasoning(arg);
-                        if (this.agent is FreehandAgent fa && this.session is FreehandSession fs)
-                        {
-                            fa.SetReasoning(this.currentReasoning, fs);
-                        }
-                        else if (this.agent is FreehandHarnessAgent ha)
-                        {
-                            ha.SetReasoning(this.currentReasoning);
-                        }
-                        if (this.currentReasoning is not null)
-                        {
-                            this.showThinking = true;
-                            this.WriteTranscript($"{Green}✓ Режим рассуждений включён:{Reset} {Bold}{this.currentReasoning.Effort}{Reset}");
-                        }
-                        else
-                        {
-                            this.WriteTranscript($"{Dim}Режим рассуждений отключён (если модель сама вернёт <think>, блок всё равно покажется).{Reset}");
-                        }
-                    }
-                    catch (ArgumentException ex)
-                    {
-                        this.WriteTranscript($"{Yellow}{ex.Message}{Reset}");
-                    }
-                }
-
-                return true;
-
-            case "/voice":
-                await this.HandleVoiceCommandAsync(arg);
-                return true;
-
-            case "/mcp":
-                if (arg.Equals("reload", StringComparison.OrdinalIgnoreCase))
-                {
-                    this.activity = "Подключение MCP…";
-                    this.RenderStatusOnly();
-                    await this.mcp.ConnectAllAsync(
-                        new HashSet<string>(["bash", "pwsh", "load_skill", "search_skills", "save_skill"], StringComparer.OrdinalIgnoreCase));
-                    this.activity = "Готов";
-                    this.WriteTranscript($"{Green}MCP переподключены: {this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} серверов, {this.mcp.Tools.Count} инструментов.{Reset}");
-                    this.WriteTranscript($"{Dim}Новые MCP-инструменты применяются для новых сессий (/clear).{Reset}");
-                }
-
-                if (this.mcp.Statuses.Count == 0)
-                {
-                    this.WriteTranscript($"{Dim}MCP-серверы не настроены. Добавьте их в Freehand:McpServers (appsettings.json) или .mcp.json.{Reset}");
-                }
-                else
-                {
-                    this.WriteTranscript($"{Bold}MCP-серверы ({this.mcp.ConnectedCount}/{this.mcp.Statuses.Count}):{Reset}");
-                    foreach (var s in this.mcp.Statuses)
-                    {
-                        if (s.Connected)
-                        {
-                            this.WriteTranscript($"  {Green}●{Reset} {Bold}{s.Name}{Reset} {Dim}({s.Transport}, {s.ToolNames.Count} инстр.){Reset}");
-                            if (s.ToolNames.Count > 0)
-                            {
-                                this.WriteTranscript($"    {Dim}{string.Join(", ", s.ToolNames)}{Reset}");
-                            }
-                        }
-                        else
-                        {
-                            this.WriteTranscript($"  {Red}○{Reset} {Bold}{s.Name}{Reset} {Dim}({s.Transport}){Reset} — {Red}{s.Error}{Reset}");
-                        }
-                    }
-                }
-
-                return true;
-
-            case "/skills":
-                var currentSkills = this.skills.Skills;
-                if (currentSkills.Count == 0)
-                {
-                    this.WriteTranscript($"{Dim}Скиллы не найдены. Положите SKILL.md в .freehand/skills/<имя>/ или ~/.freehand/skills/<имя>/, либо дайте агенту сохранить навык через save_skill.{Reset}");
-                }
-                else
-                {
-                    this.WriteTranscript($"{Bold}Доступные индексированные скиллы ({currentSkills.Count}):{Reset}");
-                    foreach (var sk in currentSkills)
-                    {
-                        var desc = string.IsNullOrWhiteSpace(sk.Description) ? "(без описания)" : sk.Description;
-                        if (desc.Length > 100)
-                        {
-                            desc = desc[..100] + "…";
-                        }
-
-                        var category = !string.IsNullOrWhiteSpace(sk.Category) ? $" {Dim}[{sk.Category}]{Reset}" : string.Empty;
-                        var chain = sk.Chain is { Count: > 0 } ? $" {Dim}(цепочка: {string.Join(" → ", sk.Chain)}){Reset}" : string.Empty;
-                        this.WriteTranscript($"  {Cyan}/{sk.Name}{Reset}{category} — {desc}{chain}");
-                    }
-                }
-
-                return true;
-
-            case "/skill":
-                if (string.IsNullOrWhiteSpace(arg))
-                {
-                    this.WriteTranscript($"{Yellow}Укажите имя скилла: /skill <имя> [задача]{Reset}");
-                    return true;
-                }
-
-                var sp = arg.IndexOf(' ');
-                var skillName = sp < 0 ? arg : arg[..sp];
-                var skillTask = sp < 0 ? string.Empty : arg[(sp + 1)..].Trim();
-                await this.RunWithSkillAsync(skillName, skillTask);
-                return true;
-
-            case "/context":
-                var usage = this.lastUsage ?? this.GetAgentUsage();
-                this.WriteTranscript($"{Bold}Контекст и сессия:{Reset}");
-                this.WriteTranscript($"  Модель:  {this.currentSelection.Name}/{this.currentSelection.Connection.Model}");
-                this.WriteTranscript($"  Сессия:  {(this.session is FreehandSession fsCtx ? fsCtx.Directory : "HarnessAgent (in-memory)")}");
-                if (usage is not null)
-                {
-                    this.WriteTranscript(
-                        $"  Токены:  контекст {usage.ContextTokens:N0}"
-                        + (usage.ContextWindow is { } cw ? $" / {cw:N0}" : string.Empty)
-                        + $", всего in {usage.InputTokens:N0} (cache {usage.CachedTokens:N0}), out {usage.OutputTokens:N0}, ходов {usage.Turn}");
-                }
-                else
-                {
-                    this.WriteTranscript("  Токены:  ходов ещё не было.");
-                }
-
-                return true;
-
-            case "/details":
-                this.ShowSessionDetails(arg);
-                return true;
-
-            case "/undo":
-                await this.UndoLastTurnAsync();
-                return true;
-
-            case "/rewind":
-                this.RewindFiles(arg);
-                return true;
-
-            case "/export":
-                this.ExportSession(arg);
-                return true;
-
-            case "/stats":
-                this.ShowStats(arg);
-                return true;
-
-            case "/git":
-                this.ShowGit();
-                return true;
-
-            case "/commit":
-                this.CommitAll(arg);
-                return true;
-
-            case "/push":
-                this.PushBranch();
-                return true;
-
-            case "/pull":
-                this.PullBranch();
-                return true;
-
-            case "/branch":
-                this.CreateBranch(arg);
-                return true;
-
-            case "/worktree":
-                this.CreateWorktree(arg);
-                return true;
-
-            case "/merge-back":
-                this.MergeBack();
-                return true;
-
-            case "/connections":
-                this.ShowConnections(arg);
-                return true;
-
-            case "/theme":
-                this.HandleTheme(arg);
-                return true;
-
+                break;
             case "/models":
-                if (string.IsNullOrWhiteSpace(arg))
+                if (string.IsNullOrWhiteSpace(command.Argument))
                 {
                     this.ShowModels();
                 }
                 else
                 {
-                    this.SwitchModelByQuery(arg);
+                    this.SwitchModelByQuery(command.Argument);
                 }
 
-                return true;
-
+                break;
+            case "/thinking":
+                this.HandleThinking(command.Argument);
+                break;
+            case "/voice":
+                await this.HandleVoiceCommandAsync(command.Argument);
+                break;
+            case "/mcp":
+                await this.HandleMcpCommandAsync(command.Argument);
+                break;
+            case "/skills":
+                this.ShowSkills();
+                break;
+            case "/skill":
+                await this.RunSkillCommandAsync(command);
+                break;
+            case "/context":
+                this.ShowContext();
+                break;
+            case "/details":
+                this.ShowSessionDetails(command.Argument);
+                break;
+            case "/undo":
+                await this.UndoLastTurnAsync();
+                break;
+            case "/rewind":
+                this.RewindFiles(command.Argument);
+                break;
+            case "/export":
+                this.ExportSession(command.Argument);
+                break;
+            case "/stats":
+                this.ShowStats(command.Argument);
+                break;
+            case "/git":
+                this.ShowGit();
+                break;
+            case "/commit":
+                this.CommitAll(command.Argument);
+                break;
+            case "/push":
+                this.PushBranch();
+                break;
+            case "/pull":
+                this.PullBranch();
+                break;
+            case "/branch":
+                this.CreateBranch(command.Argument);
+                break;
+            case "/worktree":
+                this.CreateWorktree(command.Argument);
+                break;
+            case "/merge-back":
+                this.MergeBack();
+                break;
+            case "/connections":
+                this.ShowConnections(command.Argument);
+                break;
+            case "/theme":
+                this.HandleTheme(command.Argument);
+                break;
             case "/status":
             case "/usage":
                 this.ShowStatus();
-                return true;
-
+                break;
             case "/doctor":
-                this.RunMaintenance(arg, doctor: true);
-                return true;
-
+                this.RunMaintenance(command.Argument, doctor: true);
+                break;
             case "/gc":
-                this.RunMaintenance(arg, doctor: false);
-                return true;
-
+                this.RunMaintenance(command.Argument, doctor: false);
+                break;
             case "/limits":
                 this.WriteTranscript($"{Dim}Остаток тарифного плана недоступен: вход ChatGPT (Freehand.Auth) ещё не подключён.{Reset}");
-                return true;
-
+                break;
             case "/suggest":
                 await this.SuggestNextAsync();
-                return true;
-
+                break;
             case "/clear":
-                this.session = await this.agent.CreateSessionAsync();
-                this.lastUsage = null;
-                this.pendingContext = string.Empty;
-                this.attachedImages.Clear();
-                this.pendingSnapshotCommit = null;
-                lock (this.renderGate)
-                {
-                    Console.Write("\x1b[2J\x1b[H");
-                    this.ApplyScrollRegion();
-                }
-                this.WriteBanner();
-                var clearedName = this.session is FreehandSession fsNew ? Path.GetFileName(fsNew.Directory) : "новая";
-                this.WriteTranscript($"{Green}Начата новая сессия: {clearedName}{Reset}");
-                return true;
-
+                await this.StartNewSessionAsync();
+                break;
             default:
-                // 检查 /<名称> 是否与某个技能的名称相同。
-                var candidate = cmd[1..];
-                if (this.skills.TryGet(candidate, out _))
-                {
-                    await this.RunWithSkillAsync(candidate, arg);
-                    return true;
-                }
-
-                // 自定义命令（~/.freehand/commands/*.md）、/init、/review 以及技能 —— 都是发给模型的消息：
-                // 在发送前展开为文本，与原版一致（usercommands.expand）。
-                var expanded = UserCommands.Expand(
-                    this.workingDirectory, input, project: true, taken: SlashCommands, skills: this.skills.Skills, home: FreehandPaths.Home());
-                if (expanded is not null)
-                {
-                    this.WriteTranscript($"{Bold}{Blue}> {input}{Reset}");
-                    await this.ExecuteTaskAsync(expanded, echoUserPrompt: false);
-                    return true;
-                }
-
-                this.WriteTranscript($"{Yellow}Неизвестная команда «{cmd}». Введите /help для списка команд.{Reset}");
-                return true;
+                await this.HandleSkillOrUserCommandAsync(command);
+                break;
         }
     }
 
-    private async Task<(int Cursor, bool SendImmediately)> RunVoiceDictationAsync(StringBuilder buffer, int cursor)
+    /// <summary><c>/thinking [уровень]</c>：显示或设置推理模式与 <c>&lt;think&gt;</c> 块的显示。</summary>
+    private void HandleThinking(string argument)
+    {
+        if (string.IsNullOrWhiteSpace(argument))
+        {
+            var effortText = this.currentReasoning?.Effort?.ToString() ?? "выкл";
+            this.WriteTranscript(
+                $"{Bold}Рассуждения (thinking):{Reset} режим {Cyan}{effortText}{Reset}, отображение {(this.showThinking ? "вкл" : "скрыто")}. "
+                + $"{Dim}Использование: /thinking on|off|low|medium|high|show|hide{Reset}");
+            return;
+        }
+
+        if (argument.Equals("hide", StringComparison.OrdinalIgnoreCase))
+        {
+            this.showThinking = false;
+            this.WriteTranscript($"{Dim}Отображение рассуждений скрыто (/thinking show — вернуть).{Reset}");
+            return;
+        }
+
+        if (argument.Equals("show", StringComparison.OrdinalIgnoreCase))
+        {
+            this.showThinking = true;
+            this.WriteTranscript($"{Green}Отображение рассуждений включено.{Reset}");
+            return;
+        }
+
+        try
+        {
+            this.currentReasoning = FreehandSettings.ParseReasoning(argument);
+            if (this.agent is FreehandAgent fa && this.session is FreehandSession fs)
+            {
+                fa.SetReasoning(this.currentReasoning, fs);
+            }
+            else if (this.agent is FreehandHarnessAgent ha)
+            {
+                ha.SetReasoning(this.currentReasoning);
+            }
+
+            if (this.currentReasoning is not null)
+            {
+                this.showThinking = true;
+                this.WriteTranscript($"{Green}✓ Режим рассуждений включён:{Reset} {Bold}{this.currentReasoning.Effort}{Reset}");
+            }
+            else
+            {
+                this.WriteTranscript($"{Dim}Режим рассуждений отключён (если модель сама вернёт <think>, блок всё равно покажется).{Reset}");
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            this.WriteTranscript($"{Yellow}{ex.Message}{Reset}");
+        }
+    }
+
+    /// <summary><c>/mcp [reload]</c>：重新连接或列出 MCP 服务器及其工具。</summary>
+    private async Task HandleMcpCommandAsync(string argument)
+    {
+        if (argument.Equals("reload", StringComparison.OrdinalIgnoreCase))
+        {
+            this.activity = "Подключение MCP…";
+            this.RenderStatusOnly();
+            await this.mcp.ConnectAllAsync(
+                new HashSet<string>(["bash", "pwsh", "load_skill", "search_skills", "save_skill"], StringComparer.OrdinalIgnoreCase));
+            this.activity = "Готов";
+            this.WriteTranscript($"{Green}MCP переподключены: {this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} серверов, {this.mcp.Tools.Count} инструментов.{Reset}");
+            this.WriteTranscript($"{Dim}Новые MCP-инструменты применяются для новых сессий (/clear).{Reset}");
+        }
+
+        if (this.mcp.Statuses.Count == 0)
+        {
+            this.WriteTranscript($"{Dim}MCP-серверы не настроены. Добавьте их в Freehand:McpServers (appsettings.json) или .mcp.json.{Reset}");
+            return;
+        }
+
+        this.WriteTranscript($"{Bold}MCP-серверы ({this.mcp.ConnectedCount}/{this.mcp.Statuses.Count}):{Reset}");
+        foreach (var s in this.mcp.Statuses)
+        {
+            if (s.Connected)
+            {
+                this.WriteTranscript($"  {Green}●{Reset} {Bold}{s.Name}{Reset} {Dim}({s.Transport}, {s.ToolNames.Count} инстр.){Reset}");
+                if (s.ToolNames.Count > 0)
+                {
+                    this.WriteTranscript($"    {Dim}{string.Join(", ", s.ToolNames)}{Reset}");
+                }
+            }
+            else
+            {
+                this.WriteTranscript($"  {Red}○{Reset} {Bold}{s.Name}{Reset} {Dim}({s.Transport}){Reset} — {Red}{s.Error}{Reset}");
+            }
+        }
+    }
+
+    /// <summary><c>/skills</c>：已索引的技能及其类别与链。</summary>
+    private void ShowSkills()
+    {
+        var currentSkills = this.skills.Skills;
+        if (currentSkills.Count == 0)
+        {
+            this.WriteTranscript($"{Dim}Скиллы не найдены. Положите SKILL.md в .freehand/skills/<имя>/ или ~/.freehand/skills/<имя>/, либо дайте агенту сохранить навык через save_skill.{Reset}");
+            return;
+        }
+
+        this.WriteTranscript($"{Bold}Доступные индексированные скиллы ({currentSkills.Count}):{Reset}");
+        foreach (var sk in currentSkills)
+        {
+            var desc = string.IsNullOrWhiteSpace(sk.Description) ? "(без описания)" : sk.Description;
+            if (desc.Length > 100)
+            {
+                desc = desc[..100] + "…";
+            }
+
+            var category = !string.IsNullOrWhiteSpace(sk.Category) ? $" {Dim}[{sk.Category}]{Reset}" : string.Empty;
+            var chain = sk.Chain is { Count: > 0 } ? $" {Dim}(цепочка: {string.Join(" → ", sk.Chain)}){Reset}" : string.Empty;
+            this.WriteTranscript($"  {Cyan}/{sk.Name}{Reset}{category} — {desc}{chain}");
+        }
+    }
+
+    /// <summary><c>/skill <имя> [задача]</c>：按名称激活技能执行任务。</summary>
+    private async Task RunSkillCommandAsync(SlashCommand command)
+    {
+        if (string.IsNullOrWhiteSpace(command.Argument))
+        {
+            this.WriteTranscript($"{Yellow}Укажите имя скилла: /skill <имя> [задача]{Reset}");
+            return;
+        }
+
+        var (skillName, skillTask) = command.SplitArgument();
+        await this.RunWithSkillAsync(skillName, skillTask);
+    }
+
+    /// <summary><c>/context</c>：模型、会话目录与当前 token 统计。</summary>
+    private void ShowContext()
+    {
+        var usage = this.lastUsage ?? this.GetAgentUsage();
+        this.WriteTranscript($"{Bold}Контекст и сессия:{Reset}");
+        this.WriteTranscript($"  Модель:  {this.currentSelection.Name}/{this.currentSelection.Connection.Model}");
+        this.WriteTranscript($"  Сессия:  {(this.session is FreehandSession fsCtx ? fsCtx.Directory : "HarnessAgent (in-memory)")}");
+        if (usage is not null)
+        {
+            this.WriteTranscript(
+                $"  Токены:  контекст {usage.ContextTokens:N0}"
+                + (usage.ContextWindow is { } cw ? $" / {cw:N0}" : string.Empty)
+                + $", всего in {usage.InputTokens:N0} (cache {usage.CachedTokens:N0}), out {usage.OutputTokens:N0}, ходов {usage.Turn}");
+        }
+        else
+        {
+            this.WriteTranscript("  Токены:  ходов ещё не было.");
+        }
+    }
+
+    /// <summary><c>/clear</c>：新会话、清屏并重新显示欢迎语。</summary>
+    private async Task StartNewSessionAsync()
+    {
+        this.session = await this.agent.CreateSessionAsync();
+        this.lastUsage = null;
+        this.pendingContext = string.Empty;
+        this.attachedImages.Clear();
+        this.pendingSnapshotCommit = null;
+        lock (this.renderGate)
+        {
+            Console.Write("\x1b[2J\x1b[H");
+            this.ApplyScrollRegion();
+        }
+
+        this.WriteBanner();
+        var clearedName = this.session is FreehandSession fsNew ? Path.GetFileName(fsNew.Directory) : "новая";
+        this.WriteTranscript($"{Green}Начата новая сессия: {clearedName}{Reset}");
+    }
+
+    /// <summary>
+    /// 不是内置命令的 <c>/имя</c>：检查是否与某个技能同名；然后是自定义命令（~/.freehand/commands/*.md）、
+    /// /init、/review 以及技能 —— 都是发给模型的消息：在发送前展开为文本，与原版一致（usercommands.expand）。
+    /// </summary>
+    private async Task HandleSkillOrUserCommandAsync(SlashCommand command)
+    {
+        var candidate = command.Name[1..];
+        if (this.skills.TryGet(candidate, out _))
+        {
+            await this.RunWithSkillAsync(candidate, command.Argument);
+            return;
+        }
+
+        var expanded = UserCommands.Expand(
+            this.workingDirectory, command.Text, project: true, taken: SlashCommand.Known, skills: this.skills.Skills, home: FreehandPaths.Home());
+        if (expanded is not null)
+        {
+            this.WriteTranscript($"{Bold}{Blue}> {command.Text}{Reset}");
+            await this.ExecuteTaskAsync(expanded, echoUserPrompt: false);
+            return;
+        }
+
+        this.WriteTranscript($"{Yellow}Неизвестная команда «{command.Name}». Введите /help для списка команд.{Reset}");
+    }
+
+    /// <summary>
+    /// Alt+D 的一次语音听写：录音期间持续显示预览；Enter 停止并发送，Alt+D 停止并插入文本，
+    /// Esc/Ctrl+C 取消。返回是否应立即发送输入行。
+    /// </summary>
+    private async Task<bool> RunVoiceDictationAsync(InputEditor editor)
     {
         if (this.voice is null)
         {
             this.WriteTranscript($"{Yellow}Голосовой ввод недоступен (отключён в Freehand:Voice:Enabled или неподдерживаемая ОС).{Reset}");
-            return (cursor, false);
+            return false;
         }
 
-        if (!this.voice.IsCurrentModelAvailable)
+        if (!this.voice.IsCurrentModelAvailable && !await this.EnsureVoiceModelAsync(this.voice.CurrentModel))
         {
-            if (!await this.EnsureVoiceModelAsync(this.voice.CurrentModel))
-            {
-                return (cursor, false);
-            }
+            return false;
         }
 
-        var prefix = buffer.ToString(0, cursor);
-        var suffix = buffer.ToString(cursor, buffer.Length - cursor);
+        var prefix = editor.BeforeCursor;
+        var suffix = editor.AfterCursor;
         var latestPreview = string.Empty;
         void OnPreview(string text) => Volatile.Write(ref latestPreview, text);
 
@@ -1182,7 +1083,7 @@ public sealed partial class OpenCodeConsole
             this.voice.PreviewChanged -= OnPreview;
             this.activity = "Готов";
             this.WriteTranscript($"{Red}Не удалось запустить запись с микрофона: {ex.Message}{Reset}");
-            return (cursor, false);
+            return false;
         }
 
         var clock = Stopwatch.StartNew();
@@ -1197,8 +1098,7 @@ public sealed partial class OpenCodeConsole
                 this.activity = $"● Запись {elapsed:mm\\:ss} (Alt+D стоп, Enter отправка, Esc отмена)";
                 var preview = Volatile.Read(ref latestPreview);
                 var (previewText, previewCursor) = InsertVoiceText(prefix, suffix, preview);
-                this.RenderFooter(previewText, previewCursor);
-
+                this.RenderFooter(PreviewLine(previewText, previewCursor));
                 if (Console.KeyAvailable)
                 {
                     var key = Console.ReadKey(intercept: true);
@@ -1231,26 +1131,26 @@ public sealed partial class OpenCodeConsole
                 this.activity = "Отмена записи…";
                 this.RenderStatusOnly();
                 await this.voice.CancelDictationAsync();
-                buffer.Clear();
-                buffer.Append(prefix).Append(suffix);
-                return (prefix.Length, false);
+                editor.Load(prefix + suffix);
+                editor.MoveTo(prefix.Length);
+                return false;
             }
 
             this.activity = "Распознавание…";
             this.RenderStatusOnly();
             var finalText = await this.voice.StopDictationAsync();
             var (combined, nextCursor) = InsertVoiceText(prefix, suffix, finalText);
-            buffer.Clear();
-            buffer.Append(combined);
-            return (nextCursor, stopAndSend);
+            editor.Load(combined);
+            editor.MoveTo(nextCursor);
+            return stopAndSend;
         }
         catch (Exception ex)
         {
             this.journal.Error(ex);
             this.WriteTranscript($"{Red}Ошибка голосового ввода: {ex.Message}{Reset}");
-            buffer.Clear();
-            buffer.Append(prefix).Append(suffix);
-            return (prefix.Length, false);
+            editor.Load(prefix + suffix);
+            editor.MoveTo(prefix.Length);
+            return false;
         }
         finally
         {
@@ -1437,6 +1337,7 @@ public sealed partial class OpenCodeConsole
         }
     }
 
+    /// <summary>以技能 <paramref name="skillName"/> 处理任务：提示词 = 技能正文 + 任务，不回显用户消息。</summary>
     private async Task RunWithSkillAsync(string skillName, string taskText)
     {
         if (!this.skills.TryGet(skillName, out var skill) || skill is null)
@@ -1445,13 +1346,8 @@ public sealed partial class OpenCodeConsole
             return;
         }
 
-        var body = SkillRegistry.ReadBody(skill);
-        var prompt = string.IsNullOrWhiteSpace(taskText)
-            ? $"Используй скилл «{skill.Name}» (каталог: {skill.Directory}):\n\n{body}"
-            : $"Используй скилл «{skill.Name}» (каталог: {skill.Directory}) для выполнения задачи.\n\nИнструкции скилла:\n{body}\n\nЗадача:\n{taskText}";
-
         this.WriteTranscript($"{Cyan}[скилл: {skill.Name}]{Reset} {(string.IsNullOrWhiteSpace(taskText) ? "(активирован)" : taskText)}");
-        await this.ExecuteTaskAsync(prompt, echoUserPrompt: false);
+        await this.ExecuteTaskAsync(SkillPrompt(skill, taskText), echoUserPrompt: false);
     }
 
     private Task ExecuteTaskAsync(string task, bool echoUserPrompt = true)
@@ -1479,29 +1375,25 @@ public sealed partial class OpenCodeConsole
         return Task.CompletedTask;
     }
 
-    // 将自定义命令或技能展开为消息文本（类似 HandleSlashCommandAsync，但不实际执行）。
-    private string? ExpandSlashMessage(string input)
+    /// <summary>
+    /// 回合进行中收到 <c>/имя</c>：把技能或自定义命令展开为要入队的消息文本；内置命令与未知命令为 <see langword="null"/>。
+    /// 与 <see cref="HandleSlashCommandAsync"/> 的落点相同，但不执行。
+    /// </summary>
+    private string? ExpandSlashMessage(SlashCommand command)
     {
-        var space = input.IndexOf(' ');
-        var cmd = (space < 0 ? input : input[..space]).ToLowerInvariant();
-        var arg = space < 0 ? string.Empty : input[(space + 1)..].Trim();
-        var candidate = cmd.Length > 1 ? cmd[1..] : string.Empty;
+        var candidate = command.Name[1..];
         if (this.skills.TryGet(candidate, out var skill) && skill is not null)
         {
-            return SkillPrompt(skill, arg);
+            return SkillPrompt(skill, command.Argument);
         }
 
         return UserCommands.Expand(
-            this.workingDirectory, input, project: true, taken: SlashCommands, skills: this.skills.Skills, home: FreehandPaths.Home());
+            this.workingDirectory, command.Text, project: true, taken: SlashCommand.Known, skills: this.skills.Skills, home: FreehandPaths.Home());
     }
 
-    private static string SkillPrompt(SkillDefinition? skill, string taskText)
+    /// <summary>发给模型的技能提示词：只激活技能，或带着任务。</summary>
+    private static string SkillPrompt(SkillDefinition skill, string taskText)
     {
-        if (skill is null)
-        {
-            return taskText;
-        }
-
         var body = SkillRegistry.ReadBody(skill);
         return string.IsNullOrWhiteSpace(taskText)
             ? $"Используй скилл «{skill.Name}» (каталог: {skill.Directory}):\n\n{body}"
@@ -1996,6 +1888,10 @@ public sealed partial class OpenCodeConsole
         }
     }
 
+    /// <summary>
+    /// 模型选择器（Ctrl+P / Ctrl+M）：↑/↓ 移动，输入字符过滤，Enter 切换，Esc 取消。
+    /// 过滤后的列表随查询变化，选中项始终落在列表范围内。
+    /// </summary>
     private void OpenModelPicker()
     {
         var all = this.settings.ListAvailableModels();
@@ -2006,32 +1902,18 @@ public sealed partial class OpenCodeConsole
         }
 
         var filter = new StringBuilder();
-        var selectedIndex = 0;
-        for (var i = 0; i < all.Count; i++)
+        var selectedIndex = all.ToList().FindIndex(m => ModelQuery.IsCurrent(m, this.currentSelection));
+        if (selectedIndex < 0)
         {
-            if (all[i].ProviderName.Equals(this.currentSelection.Name, StringComparison.OrdinalIgnoreCase)
-                && all[i].ModelId == this.currentSelection.Connection.Model)
-            {
-                selectedIndex = i;
-                break;
-            }
+            selectedIndex = 0;
         }
 
         while (true)
         {
             this.RefreshDimensions();
             var query = filter.ToString();
-            var filtered = all.Where(m =>
-                    string.IsNullOrWhiteSpace(query)
-                    || m.ProviderName.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || m.ModelId.Contains(query, StringComparison.OrdinalIgnoreCase)
-                    || m.ModelDisplayName.Contains(query, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            if (selectedIndex >= filtered.Count)
-            {
-                selectedIndex = Math.Max(0, filtered.Count - 1);
-            }
+            var filtered = ModelQuery.Filter(all, query);
+            selectedIndex = Math.Min(selectedIndex, Math.Max(0, filtered.Count - 1));
 
             this.RenderModelPicker(filtered, selectedIndex, query);
 
@@ -2073,27 +1955,10 @@ public sealed partial class OpenCodeConsole
         }
     }
 
+    /// <summary><c>/model</c> 与 <c>/models</c> 带查询：按 <see cref="ModelQuery.Resolve"/> 找到一个模型并切换。</summary>
     private void SwitchModelByQuery(string query)
     {
-        var all = this.settings.ListAvailableModels();
-        var slash = query.IndexOf('/');
-        ModelChoice? match = null;
-        if (slash > 0)
-        {
-            var pName = query[..slash];
-            var mName = query[(slash + 1)..];
-            match = all.FirstOrDefault(m =>
-                m.ProviderName.Equals(pName, StringComparison.OrdinalIgnoreCase)
-                && (m.ModelId.Equals(mName, StringComparison.OrdinalIgnoreCase)
-                    || m.ModelId.Contains(mName, StringComparison.OrdinalIgnoreCase)));
-        }
-
-        match ??= all.FirstOrDefault(m =>
-            m.ModelId.Equals(query, StringComparison.OrdinalIgnoreCase)
-            || m.ProviderName.Equals(query, StringComparison.OrdinalIgnoreCase)
-            || m.ModelId.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || m.ModelDisplayName.Contains(query, StringComparison.OrdinalIgnoreCase));
-
+        var match = ModelQuery.Resolve(this.settings.ListAvailableModels(), query);
         if (match is null)
         {
             this.WriteTranscript($"{Yellow}Модель «{query}» не найдена. Нажмите Ctrl+P / Ctrl+M для списка.{Reset}");
@@ -2190,9 +2055,7 @@ public sealed partial class OpenCodeConsole
                 }
 
                 var m = items[idx];
-                var isCurrent = m.ProviderName.Equals(this.currentSelection.Name, StringComparison.OrdinalIgnoreCase)
-                                && m.ModelId == this.currentSelection.Connection.Model;
-                var marker = isCurrent ? "●" : " ";
+                var marker = ModelQuery.IsCurrent(m, this.currentSelection) ? "●" : " ";
                 var ctx = m.ContextLimit is { } cw ? $" [{StatusBar.FormatTokens(cw)}]" : string.Empty;
                 var creds = m.HasCredentials ? string.Empty : " [нет ключа]";
                 var line = $" {marker} {m.ProviderName,-12} {m.ModelDisplayName} ({m.ModelId}){ctx}{creds}";
@@ -2248,7 +2111,23 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    private void RenderFooter(string inputText, int cursor)
+    /// <summary>回合之外、输入行为空时的页脚（分隔线 + 空输入行 + 状态栏）。</summary>
+    private void RenderEmptyFooter() => this.RenderFooter(new InputEditor());
+
+    /// <summary>语音听写的预览行：一段文本和其中的光标位置。</summary>
+    private static InputEditor PreviewLine(string text, int cursor)
+    {
+        var editor = new InputEditor();
+        editor.Load(text);
+        editor.MoveTo(cursor);
+        return editor;
+    }
+
+    /// <summary>
+    /// 画页面底部的固定区域：分隔线或补全提示、输入行（长文本水平滚动）、两行状态栏，
+    /// 最后把光标放回输入行。绘制期间持有 <see cref="renderGate"/>，与记录带的输出互斥。
+    /// </summary>
+    private void RenderFooter(InputEditor editor)
     {
         lock (this.renderGate)
         {
@@ -2261,18 +2140,14 @@ public sealed partial class OpenCodeConsole
             sb.Append("\x1b[?25l");
 
             // 分隔符或补全提示：命令「/」和文件「@」（自定义命令和技能也在菜单中）。
-            var sepText = this.BuildCompletionHint(inputText, cursor) ?? new string('─', Math.Max(1, this.width));
+            var sepText = Completion.Hint(editor.BeforeCursor, this.MenuCommands(), this.Files) ?? new string('─', Math.Max(1, this.width));
 
             sb.Append($"\x1b[{sepRow};1H\x1b[2K{Dim}{Fit(sepText, this.width)}{Reset}");
 
             // 输入行，长文本时支持水平滚动
-            var display = inputText.Replace('\n', '↵');
-            var promptPrefix = "> ";
+            const string promptPrefix = "> ";
             var maxInputWidth = Math.Max(1, this.width - promptPrefix.Length - 1);
-            var windowStart = cursor > maxInputWidth ? cursor - maxInputWidth : 0;
-            var visible = windowStart < display.Length
-                ? display.Substring(windowStart, Math.Min(maxInputWidth, display.Length - windowStart))
-                : string.Empty;
+            var (windowStart, visible) = editor.Window(maxInputWidth);
             sb.Append($"\x1b[{inputRow};1H\x1b[2K{Bold}{Cyan}{promptPrefix}{Reset}{visible}");
 
             // 状态栏（2 行）；底行显示提示和上下文条（meter.py）
@@ -2281,7 +2156,7 @@ public sealed partial class OpenCodeConsole
             sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
 
             // 将光标定位到输入行
-            var cursorCol = Math.Min(this.width, promptPrefix.Length + (cursor - windowStart) + 1);
+            var cursorCol = Math.Min(this.width, promptPrefix.Length + (editor.Cursor - windowStart) + 1);
             sb.Append($"\x1b[{inputRow};{cursorCol}H\x1b[?25h");
             Console.Write(sb.ToString());
         }

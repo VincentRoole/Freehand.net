@@ -22,7 +22,7 @@ public sealed partial class OpenCodeConsole
         Path.Combine(FreehandPaths.Home(), "state", "harness-" + Guid.NewGuid().ToString("N")[..8]);
 
     /// <summary>内置 TUI 命令的名称（不含斜杠——含斜杠的形式），已被用户命令占用。</summary>
-    public static IReadOnlyList<string> BuiltInCommandNames => SlashCommands;
+    public static IReadOnlyList<string> BuiltInCommandNames => SlashCommand.Known;
 
     private FileIndex Files => this.fileIndex ??= new FileIndex(this.workingDirectory);
 
@@ -64,84 +64,12 @@ public sealed partial class OpenCodeConsole
             ["/suggest"] = "предсказать следующее сообщение (по запросу)",
         };
         foreach (var command in UserCommands.Available(
-            this.workingDirectory, project: true, taken: SlashCommands, skills: this.skills.Skills, home: FreehandPaths.Home()))
+            this.workingDirectory, project: true, taken: SlashCommand.Known, skills: this.skills.Skills, home: FreehandPaths.Home()))
         {
             menu["/" + command.Name] = command.Description;
         }
 
         return menu;
-    }
-
-    // 输入框上方的提示行：匹配的 «/» 命令或 «@» 文件。
-    private string? BuildCompletionHint(string inputText, int cursor)
-    {
-        var before = inputText.Length == 0 ? string.Empty : inputText[..Math.Clamp(cursor, 0, inputText.Length)];
-        if (before.StartsWith('/') && !before.Contains(' '))
-        {
-            var matches = this.MenuCommands().Keys
-                .Where(c => c.StartsWith(before, StringComparison.OrdinalIgnoreCase))
-                .Order(StringComparer.Ordinal)
-                .Take(6)
-                .ToList();
-            return matches.Count > 0 ? $" Команды (Tab): {string.Join("  ", matches)}" : null;
-        }
-
-        if (before.Length > 0 && !char.IsWhiteSpace(before[^1]))
-        {
-            var word = before.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1];
-            if (word.StartsWith('@'))
-            {
-                var paths = this.Files.Matches(word[1..], 6);
-                return paths.Count > 0 ? $" Файлы (Tab): {string.Join("  ", paths)}" : null;
-            }
-        }
-
-        return null;
-    }
-
-    // Tab：将 «/» 命令或 «@» 路径补全到第一个匹配项。
-    private bool TryComplete(StringBuilder buffer, ref int cursor)
-    {
-        var text = buffer.ToString();
-        if (text.StartsWith('/') && !text.Contains(' ') && cursor == buffer.Length)
-        {
-            var match = this.MenuCommands().Keys
-                .Order(StringComparer.Ordinal)
-                .FirstOrDefault(c => c.StartsWith(text, StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
-            {
-                buffer.Clear();
-                buffer.Append(match);
-                cursor = buffer.Length;
-                return true;
-            }
-
-            return false;
-        }
-
-        var start = cursor;
-        while (start > 0 && !char.IsWhiteSpace(buffer[start - 1]))
-        {
-            start--;
-        }
-
-        var word = buffer.ToString(start, cursor - start);
-        if (!word.StartsWith('@'))
-        {
-            return false;
-        }
-
-        var paths = this.Files.Matches(word[1..], 30);
-        if (paths.Count == 0)
-        {
-            return false;
-        }
-
-        var replacement = "@" + paths[0] + (paths[0].EndsWith('/') ? string.Empty : " ");
-        buffer.Remove(start, cursor - start);
-        buffer.Insert(start, replacement);
-        cursor = start + replacement.Length;
-        return true;
     }
 
     // `!command`——在 shell 中执行自己的命令；其输出会随下一条消息发送给模型，`!!command`——不发送。
@@ -1107,8 +1035,7 @@ public sealed partial class OpenCodeConsole
 
         foreach (var m in all)
         {
-            var current = m.ProviderName.Equals(this.currentSelection.Name, StringComparison.OrdinalIgnoreCase)
-                          && m.ModelId == this.currentSelection.Connection.Model;
+            var current = ModelQuery.IsCurrent(m, this.currentSelection);
             var ctx = m.ContextLimit is { } cw ? $" [{StatusBar.FormatTokens(cw)}]" : string.Empty;
             var creds = m.HasCredentials ? string.Empty : " [нет ключа]";
             this.WriteTranscript($"  {(current ? $"{Green}●{Reset}" : " ")} {Cyan}{m.ProviderName}{Reset} {m.ModelDisplayName} ({m.ModelId}){ctx}{creds}");
@@ -1135,9 +1062,12 @@ public sealed partial class OpenCodeConsole
         this.WriteTranscript($"  Сессия:     {(this.session is FreehandSession fs ? fs.Directory : "HarnessAgent (in-memory)")}");
         this.WriteTranscript($"  Проект:     {this.workingDirectory}");
         var login = AuthFile.HasLogin(FreehandPaths.Home());
-        var keys = AuthFile.FileApiKeys(FreehandPaths.Home()).Select(p => p.Key)
-            .Concat(LoginCommands.Services.Values.Select(s => s.ApiKeyEnv ?? string.Empty).Where(n => n.Length > 0 && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(n))))
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        var savedKeys = AuthFile.FileApiKeys(FreehandPaths.Home()).Select(p => p.Key).ToList();
+        var keys = ApiKeyInventory.Find(
+                savedKeys.Concat(LoginCommands.Services.Values.Select(s => s.ApiKeyEnv ?? string.Empty)),
+                savedKeys,
+                Environment.GetEnvironmentVariable)
+            .Select(k => k.Name).ToList();
         this.WriteTranscript($"  Вход:       {(login ? "ChatGPT (есть refresh-токен)" : "нет")}; ключи API: {(keys.Count > 0 ? string.Join(", ", keys) : "нет")}");
         this.WriteTranscript($"  Модель/тема: модель {this.currentSelection.Connection.Model}, тема {this.palette.Name}, полоса {this.runtime.ContextBar}");
         if (usage is not null)
@@ -1228,7 +1158,7 @@ public sealed partial class OpenCodeConsole
         }
 
         this.WriteTranscript(MeterCell.RenderRow(slam.Line(this.palette)));
-        this.RenderFooter(string.Empty, 0);
+        this.RenderEmptyFooter();
     }
 
     // 成功回合后可选的后台预测下一条消息（next_question）。
