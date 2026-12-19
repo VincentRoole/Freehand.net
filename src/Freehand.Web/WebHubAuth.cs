@@ -3,14 +3,11 @@ using Freehand.Auth;
 
 namespace Freehand.Web;
 
-/// <summary>从设置面板登录 ChatGPT：后台尝试及其状态（Hub.sign_in）。</summary>
+/// <summary>从设置面板登录 ChatGPT、Google Cloud 和 GitHub Copilot：后台尝试及其状态（Hub.sign_in）。</summary>
 public sealed partial class WebHub
 {
     private readonly Lock signinGate = new();
-    private JsonObject signin = new()
-    {
-        ["url"] = null, ["error"] = null, ["done"] = false, ["code"] = null, ["service"] = null,
-    };
+    private JsonObject signin = NewSigninState(null);
 
     /// <summary>设置面板的登录状态快照。</summary>
     public JsonObject SigninSnapshot()
@@ -31,45 +28,9 @@ public sealed partial class WebHub
     /// <summary>开始 ChatGPT 登录；浏览器访问地址出现在 signin.url 中（Hub.sign_in）。</summary>
     public JsonObject SignIn()
     {
-        var state = new JsonObject
-        {
-            ["url"] = null, ["error"] = null, ["done"] = false, ["code"] = null, ["service"] = "chatgpt",
-        };
-        lock (this.signinGate)
-        {
-            this.signin = state;
-        }
-
-        var task = AuthFlow.LoginAsync(this.Home, url =>
-        {
-            lock (this.signinGate)
-            {
-                if (ReferenceEquals(this.signin, state))
-                {
-                    state["url"] = url;
-                }
-            }
-        }, CancellationToken.None);
-        _ = task.ContinueWith(done =>
-        {
-            lock (this.signinGate)
-            {
-                if (!ReferenceEquals(this.signin, state))
-                {
-                    return;
-                }
-
-                if (done.IsFaulted || done.IsCanceled)
-                {
-                    var error = done.Exception?.GetBaseException().Message ?? "sign-in was cancelled";
-                    state["error"] = error.Length > 0 ? error : "sign-in failed";
-                }
-                else
-                {
-                    state["done"] = true;
-                }
-            }
-        }, TaskScheduler.Default);
+        var state = this.BeginSignin("chatgpt");
+        var task = AuthFlow.LoginAsync(this.Home, url => this.PublishSignin(state, s => s["url"] = url), CancellationToken.None);
+        _ = task.ContinueWith(done => this.CompleteSignin(done, state), TaskScheduler.Default);
         return this.SigninSnapshot();
     }
 
@@ -96,10 +57,7 @@ public sealed partial class WebHub
             };
         }
 
-        var state = new JsonObject
-        {
-            ["url"] = null, ["error"] = null, ["done"] = false, ["code"] = null, ["service"] = "copilot",
-        };
+        JsonObject state;
         lock (this.signinGate)
         {
             if (WebJson.GetString(this.signin, "service") == "copilot"
@@ -108,6 +66,7 @@ public sealed partial class WebHub
                 return this.SigninSnapshot();
             }
 
+            state = NewSigninState("copilot");
             this.signin = state;
         }
 
@@ -120,15 +79,11 @@ public sealed partial class WebHub
                 {
                     if (message["login"] is JsonObject login)
                     {
-                        lock (this.signinGate)
+                        this.PublishSignin(state, s =>
                         {
-                            if (ReferenceEquals(this.signin, state))
-                            {
-                                state["url"] = WebJson.GetString(login, "url");
-                                state["code"] = WebJson.GetString(login, "code");
-                            }
-                        }
-
+                            s["url"] = WebJson.GetString(login, "url");
+                            s["code"] = WebJson.GetString(login, "code");
+                        });
                         ready.Set();
                     }
                 }, new JsonObject { ["allow_plaintext"] = true }, TimeSpan.FromSeconds(600));
@@ -137,33 +92,15 @@ public sealed partial class WebHub
                     throw new CopilotException("GitHub Copilot sign-in was not completed.");
                 }
 
-                lock (this.signinGate)
-                {
-                    if (ReferenceEquals(this.signin, state))
-                    {
-                        state["done"] = true;
-                    }
-                }
+                this.PublishSignin(state, s => s["done"] = true);
             }
             catch (CopilotException ex)
             {
-                lock (this.signinGate)
-                {
-                    if (ReferenceEquals(this.signin, state))
-                    {
-                        state["error"] = ex.Message;
-                    }
-                }
+                this.PublishSignin(state, s => s["error"] = ex.Message);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                lock (this.signinGate)
-                {
-                    if (ReferenceEquals(this.signin, state))
-                    {
-                        state["error"] = "Could not sign in with GitHub Copilot. Check the SDK installation and network.";
-                    }
-                }
+                this.PublishSignin(state, s => s["error"] = "Could not sign in with GitHub Copilot. Check the SDK installation and network.");
             }
             finally
             {
@@ -178,45 +115,52 @@ public sealed partial class WebHub
     /// <summary>从网页面板登录 Google Cloud：后台尝试，地址出现在 signin.url 中。</summary>
     public JsonObject SignInGoogle()
     {
-        var state = new JsonObject
-        {
-            ["url"] = null, ["error"] = null, ["done"] = false, ["code"] = null, ["service"] = "google",
-        };
+        var state = this.BeginSignin("google");
+        var task = AuthFlow.GoogleLoginAsync(url => this.PublishSignin(state, s => s["url"] = url), CancellationToken.None);
+        _ = task.ContinueWith(done => this.CompleteSignin(done, state), TaskScheduler.Default);
+        return this.SigninSnapshot();
+    }
+
+    /// <summary>新的登录状态并把它设为当前登录（之前登录的后台任务不再改动面板）。</summary>
+    private JsonObject BeginSignin(string service)
+    {
+        var state = NewSigninState(service);
         lock (this.signinGate)
         {
             this.signin = state;
         }
 
-        var task = AuthFlow.GoogleLoginAsync(url =>
-        {
-            lock (this.signinGate)
-            {
-                if (ReferenceEquals(this.signin, state))
-                {
-                    state["url"] = url;
-                }
-            }
-        }, CancellationToken.None);
-        _ = task.ContinueWith(done =>
-        {
-            lock (this.signinGate)
-            {
-                if (!ReferenceEquals(this.signin, state))
-                {
-                    return;
-                }
-
-                if (done.IsFaulted || done.IsCanceled)
-                {
-                    var error = done.Exception?.GetBaseException().Message ?? "sign-in was cancelled";
-                    state["error"] = error.Length > 0 ? error : "sign-in failed";
-                }
-                else
-                {
-                    state["done"] = true;
-                }
-            }
-        }, TaskScheduler.Default);
-        return this.SigninSnapshot();
+        return state;
     }
+
+    private static JsonObject NewSigninState(string? service) => new()
+    {
+        ["url"] = null, ["error"] = null, ["done"] = false, ["code"] = null, ["service"] = service,
+    };
+
+    /// <summary>登录仍是当前这一次时才更新它的状态。</summary>
+    private void PublishSignin(JsonObject state, Action<JsonObject> update)
+    {
+        lock (this.signinGate)
+        {
+            if (ReferenceEquals(this.signin, state))
+            {
+                update(state);
+            }
+        }
+    }
+
+    /// <summary>后台登录结束时记录完成或失败原因。</summary>
+    private void CompleteSignin(Task done, JsonObject state) => this.PublishSignin(state, s =>
+    {
+        if (done.IsFaulted || done.IsCanceled)
+        {
+            var error = done.Exception?.GetBaseException().Message ?? "sign-in was cancelled";
+            s["error"] = error.Length > 0 ? error : "sign-in failed";
+        }
+        else
+        {
+            s["done"] = true;
+        }
+    });
 }

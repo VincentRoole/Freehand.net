@@ -407,84 +407,13 @@ public sealed partial class Workbench
         }
 
         var delimiter = path.EndsWith(".tsv", StringComparison.OrdinalIgnoreCase) ? '\t' : ',';
-        var rows = new List<List<string>>();
-        var current = new List<string>();
-        var field = new StringBuilder();
-        var quoted = false;
-        var cut = false;
-        for (var i = 0; i < text.Length; i++)
+        var (parsed, cut) = DelimitedText.Parse(text, delimiter);
+        var rows = new JsonArray();
+        foreach (var row in parsed)
         {
-            var ch = text[i];
-            if (quoted)
-            {
-                if (ch == '"')
-                {
-                    if (i + 1 < text.Length && text[i + 1] == '"')
-                    {
-                        field.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        quoted = false;
-                    }
-                }
-                else
-                {
-                    field.Append(ch);
-                }
-
-                continue;
-            }
-
-            if (ch == '"')
-            {
-                quoted = true;
-            }
-            else if (ch == delimiter)
-            {
-                current.Add(field.ToString());
-                field.Clear();
-            }
-            else if (ch == '\n' || ch == '\r')
-            {
-                if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
-                {
-                    i++;
-                }
-
-                current.Add(field.ToString());
-                field.Clear();
-                rows.Add(current.Take(100).ToList());
-                current = [];
-                if (rows.Count > 1000)
-                {
-                    cut = true;
-                    break;
-                }
-            }
-            else
-            {
-                field.Append(ch);
-            }
+            rows.Add(WebJson.Array(row.Cast<object?>()));
         }
 
-        if (!cut && (field.Length > 0 || current.Count > 0))
-        {
-            current.Add(field.ToString());
-            rows.Add(current.Take(100).ToList());
-            if (rows.Count > 1000)
-            {
-                cut = true;
-            }
-        }
-
-        var result = new JsonArray();
-        foreach (var row in rows.Take(1000))
-        {
-            result.Add(row);
-        }
-
-        return WebJson.Obj(("rows", result), ("cut", cut), ("path", path));
+                return WebJson.Obj(("rows", rows), ("cut", cut), ("path", path));
     }
 }
