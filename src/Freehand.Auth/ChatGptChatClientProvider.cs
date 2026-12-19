@@ -24,7 +24,7 @@ public sealed class ChatGptChatClientProvider : IChatClientProvider
 
     /// <inheritdoc/>
     public IChatClient CreateChatClient(ChatProviderSettings settings) =>
-        this.CreateChatClient(settings, this.store ?? new AuthStore(), CreateInnerHandler(settings.BaseUrl));
+        this.CreateChatClient(settings, this.store ?? new AuthStore(), AuthStore.CreateTransport(settings.BaseUrl));
 
     /// <summary>基于已有的 HTTP 处理程序创建客户端（用于使用模拟处理程序的测试）。</summary>
     internal IChatClient CreateChatClient(ChatProviderSettings settings, HttpMessageHandler handler) =>
@@ -32,15 +32,4 @@ public sealed class ChatGptChatClientProvider : IChatClientProvider
 
     private IChatClient CreateChatClient(ChatProviderSettings settings, AuthStore authStore, HttpMessageHandler handler) =>
         new ChatGptChatClient(settings, authStore, handler);
-
-    private static HttpMessageHandler CreateInnerHandler(Uri? baseUrl)
-    {
-        var handler = new HttpClientHandler();
-        if (baseUrl is { IsLoopback: true })
-        {
-            handler.UseProxy = false;
-        }
-
-        return handler;
-    }
 }

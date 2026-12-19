@@ -69,8 +69,22 @@ public sealed class AuthStore
         var configured = authBase ?? Environment.GetEnvironmentVariable("FREEHAND_AUTH_BASE");
         this.AuthBase = string.IsNullOrEmpty(configured) ? DefaultAuthBase : configured.TrimEnd('/');
         this.time = time ?? TimeProvider.System;
-        this.http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        this.http = handler is null
+            ? new HttpClient(CreateTransport(new Uri(this.AuthBase)))
+            : new HttpClient(handler, disposeHandler: false);
         this.http.Timeout = Timeout.InfiniteTimeSpan;
+    }
+
+    /// <summary>登录与模型服务用的默认传输：本地地址不走系统代理（测试和本地网关）。</summary>
+    internal static HttpMessageHandler CreateTransport(Uri? address)
+    {
+        var handler = new HttpClientHandler();
+        if (address is { IsLoopback: true })
+        {
+            handler.UseProxy = false;
+        }
+
+        return handler;
     }
 
     /// <summary>存储根目录（Freehand 主目录）。</summary>
