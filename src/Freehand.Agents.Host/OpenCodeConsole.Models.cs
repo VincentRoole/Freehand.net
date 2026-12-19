@@ -154,7 +154,7 @@ public sealed partial class OpenCodeConsole
         var sb = new StringBuilder();
         sb.Append("\x1b[?25l"); // 隐藏光标
         var header = $" Выбор AI-модели (↑/↓, Enter, Esc) | фильтр: {filter} ";
-        sb.Append($"\x1b[{startRow};1H\x1b[2K{Bold}{Cyan}{Fit(header, this.width)}{Reset}");
+        sb.Append($"\x1b[{startRow};1H\x1b[2K{Bold}{Cyan}{TextWidth.Fit(header, this.width)}{Reset}");
 
         if (items.Count == 0)
         {
@@ -177,8 +177,8 @@ public sealed partial class OpenCodeConsole
                 var marker = ModelQuery.IsCurrent(m, this.currentSelection) ? "●" : " ";
                 var ctx = m.ContextLimit is { } cw ? $" [{StatusBar.FormatTokens(cw)}]" : string.Empty;
                 var creds = m.HasCredentials ? string.Empty : " [нет ключа]";
-                var line = $" {marker} {m.ProviderName,-12} {m.ModelDisplayName} ({m.ModelId}){ctx}{creds}";
-                var fitted = Fit(line, this.width);
+                var line = $" {marker} {TextWidth.PadRight(m.ProviderName, 12)} {m.ModelDisplayName} ({m.ModelId}){ctx}{creds}";
+                var fitted = TextWidth.Fit(line, this.width);
                 sb.Append($"\x1b[{row};1H\x1b[2K");
                 sb.Append(idx == selectedIndex ? Inverse + fitted + Reset : (m.HasCredentials ? fitted : Dim + fitted + Reset));
             }

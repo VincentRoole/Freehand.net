@@ -558,17 +558,18 @@ public static class SessionDetails
     /// <summary>列对齐的表格：第一列左对齐，其余列右对齐。</summary>
     public static void AddTable(List<string> lines, string[] headers, List<string[]> rows)
     {
-        var widths = headers.Select(h => h.Length).ToArray();
+        // 列宽按终端显示宽度计（中文占 2 列），表格才对齐。
+        var widths = headers.Select(TextWidth.Of).ToArray();
         foreach (var row in rows)
         {
             for (var i = 0; i < widths.Length; i++)
             {
-                widths[i] = Math.Max(widths[i], row[i].Length);
+                widths[i] = Math.Max(widths[i], TextWidth.Of(row[i]));
             }
         }
 
         string Format(string[] cells) =>
-            "  " + string.Join("  ", cells.Select((c, i) => i == 0 ? c.PadRight(widths[i]) : c.PadLeft(widths[i])));
+            "  " + string.Join("  ", cells.Select((c, i) => i == 0 ? TextWidth.PadRight(c, widths[i]) : TextWidth.PadLeft(c, widths[i])));
 
         lines.Add(Format(headers));
         lines.Add("  " + string.Join("  ", widths.Select(w => new string('-', w))));

@@ -60,12 +60,12 @@ public sealed partial class OpenCodeConsole
             // 分隔符或补全提示：命令「/」和文件「@」（自定义命令和技能也在菜单中）。
             var sepText = Completion.Hint(editor.BeforeCursor, this.MenuCommands(), this.Files) ?? new string('─', Math.Max(1, this.width));
 
-            sb.Append($"\x1b[{sepRow};1H\x1b[2K{Dim}{Fit(sepText, this.width)}{Reset}");
+            sb.Append($"\x1b[{sepRow};1H\x1b[2K{Dim}{TextWidth.Fit(sepText, this.width)}{Reset}");
 
             // 输入行，长文本时支持水平滚动
             const string promptPrefix = "> ";
             var maxInputWidth = Math.Max(1, this.width - promptPrefix.Length - 1);
-            var (windowStart, visible) = editor.Window(maxInputWidth);
+            var (windowStart, visible, cursorColumns) = editor.Window(maxInputWidth);
             sb.Append($"\x1b[{inputRow};1H\x1b[2K{Bold}{Cyan}{promptPrefix}{Reset}{visible}");
 
             // 状态栏（2 行）；底行显示提示和上下文条（meter.py）
@@ -74,7 +74,7 @@ public sealed partial class OpenCodeConsole
             sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
 
             // 将光标定位到输入行
-            var cursorCol = Math.Min(this.width, promptPrefix.Length + (editor.Cursor - windowStart) + 1);
+            var cursorCol = Math.Min(this.width, promptPrefix.Length + cursorColumns + 1);
             sb.Append($"\x1b[{inputRow};{cursorCol}H\x1b[?25h");
             Console.Write(sb.ToString());
         }
@@ -124,18 +124,6 @@ public sealed partial class OpenCodeConsole
             this.width = 100;
             this.height = 30;
         }
-    }
-
-    private static string Fit(string text, int width)
-    {
-        if (width <= 0)
-        {
-            return string.Empty;
-        }
-
-        return text.Length > width
-            ? (width > 1 ? text[..(width - 1)] + "…" : text[..width])
-            : text.PadRight(width);
     }
 
     private static void EnableVirtualTerminal()

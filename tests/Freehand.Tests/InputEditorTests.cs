@@ -71,16 +71,16 @@ public sealed class InputEditorTests
     {
         var editor = new InputEditor();
         editor.Load("abcdef");
-        Assert.Equal((0, "abcdef"), editor.Window(10));
-        Assert.Equal((2, "cdef"), editor.Window(4));
+        Assert.Equal((0, "abcdef", 6), editor.Window(10));
+        Assert.Equal((2, "cdef", 4), editor.Window(4));
 
         editor.MoveToStart();
-        Assert.Equal((0, "abcd"), editor.Window(4));
+        Assert.Equal((0, "abcd", 0), editor.Window(4));
 
         editor.MoveTo(4);
-        Assert.Equal((0, "abcd"), editor.Window(4));
+        Assert.Equal((0, "abcd", 4), editor.Window(4));
         editor.MoveRight();
-        Assert.Equal((1, "bcde"), editor.Window(4));
+        Assert.Equal((1, "bcde", 4), editor.Window(4));
     }
 
     [Fact]
@@ -88,10 +88,10 @@ public sealed class InputEditorTests
     {
         var editor = new InputEditor();
         editor.Load("a\nb");
-        Assert.Equal((1, "↵b"), editor.Window(2));
+        Assert.Equal((1, "↵b", 2), editor.Window(2));
+        Assert.Equal((0, "a↵b", 3), editor.Window(3));
         editor.MoveToStart();
-        Assert.Equal((0, "a↵"), editor.Window(2));
-        Assert.Equal((0, "a↵b"), editor.Window(3));
+        Assert.Equal((0, "a↵", 0), editor.Window(2));
     }
 
     [Fact]

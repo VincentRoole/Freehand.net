@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Freehand.Agents;
@@ -18,6 +18,68 @@ using Serilog.Events;
 
 internal class Program
 {
+private const string Help = """
+freehand-agents — Freehand как агент Microsoft Agent Framework (AIAgent).
+
+Использование:
+  freehand-agents -p "задача" [параметры]   одна задача: активность — в stderr, итог — в stdout
+  freehand-agents [параметры]               диалог: задача — строка ввода, разговор общий;
+                                            Ctrl+C прерывает задачу, exit или Ctrl+Z/Ctrl+D — выход
+  freehand-agents kv <команда> ...           хранилище ключей Valkey без модели: get, set, del, list
+                                            (справка — freehand-agents kv --help)
+  freehand-agents <подкоманда> ...           login, status, models, check, sessions, trace, skills, mcp,
+                                            gc, doctor, stats, update, acp, web — см. ниже
+
+Параметры:
+  -p, --prompt <текст>      задача без диалога
+      --provider <имя>      подключение из Freehand:Providers (Freehand:Provider)
+  -m, --model <id>          модель подключения (Freehand:Model)
+      --base-url <url>      свой endpoint (Freehand:BaseUrl), например http://localhost:11434/v1
+  -C, --workdir <каталог>   папка проекта (по умолчанию текущая)
+      --session <файл.json> сериализованная сессия агента: существующий файл — продолжить разговор,
+                            после каждой задачи сессия записывается в него (каталоги сессий — ~/.freehand/sessions)
+      --timeout <сек>       таймаут команды по умолчанию (120)
+      --context-window <n>  окно контекста вместо ContextLimit модели — для строки счётчика
+      --thinking <уровень>  рассуждения модели (off, low, medium, high, extrahigh)
+      --plain, --no-tui     простой линейный режим ввода без TUI OpenCode
+      --no-mcp              запуск без подключения MCP-серверов
+      --trust-project-mcp   запустить MCP-серверы из .mcp.json / mcp.json проекта без вопроса
+                            (только в этом запуске). Без флага о каждом новом или изменённом сервере диалог
+                            спрашивает, а с -p и перенаправленным вводом такие серверы не запускаются
+      --no-memory           без памяти: MEMORY.md (глобальный и проектный) не читаются (Freehand:Memory:Enabled)
+      --harness             режим Microsoft.Agents.AI.Harness (компакция, файловый доступ, подтверждения)
+      --hyperlight          включить микро-ВМ песочницу Microsoft.Agents.AI.Hyperlight (execute_code)
+      --hyperlight-backend  гостевой бэкенд Hyperlight: python (по умолчанию), js, wasm
+      --hyperlight-module   путь к .wasm/.aot модулю для --hyperlight-backend wasm
+      --mcp-skills          загружать удалённые скиллы (SEP-2640) с подключённых MCP-серверов в режиме --harness
+      --auto-approve        автоматически одобрять вызовы инструментов в режиме --harness
+      --no-hooks            без хуков AGENT-HOOKS-0.1 и пользовательских хуков (Freehand:Hooks:Enabled);
+                            заглушки по умолчанию пишут в журнал строку «⚑ hook <точка>» и ничего не блокируют;
+                            вердикты AGENT-HOOKS применяются только с Freehand:Hooks:Enforce = true.
+      --sandbox             песочница записи ОС для команд модели: писать можно только в рабочий и сеансный
+                            каталоги (Linux: bwrap, macOS: sandbox-exec); без поддерживаемого механизма —
+                            ошибка до запуска команд; то же, что sandbox: true в config.json
+                            Пользовательский pre_bash из ~/.freehand/config.json запрещает команду до её
+                            выполнения в ядре и передаёт причину модели в обоих режимах
+  -h, --help                эта справка
+
+Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (имя подключения), Model и
+Providers — подключения с Type (OpenAI или Anthropic), BaseUrl, ApiKey и списком Models (Id, ContextLimit,
+OutputLimit). Файл перекрывают по порядку: appsettings.Local.json, переменные FREEHAND_* (FREEHAND_PROVIDER,
+FREEHAND_MODEL, FREEHAND_APIKEY, ...), параметры выше. Ключ API кладите в appsettings.Local.json или
+FREEHAND_APIKEY; подключению со своим BaseUrl ключ не обязателен. Журнал настраивается разделом Serilog:
+по умолчанию stderr и ~/.freehand/logs.
+
+Пользовательские команды-сообщения: /init, /review, ~/.freehand/commands/<имя>.md и
+<репозиторий>/.freehand/commands/<имя>.md (раскрываются в текст до отправки модели; $ARGUMENTS — слова после
+имени). Хуки пользователя — раздел hooks в ~/.freehand/config.json (on_session_start, pre_bash, post_bash,
+post_turn): ненулевой код pre_bash запрещает команду. В TUI также: @файл, !команда, /undo, /rewind, /export,
+/stats, /git, /commit, /push, /branch, /worktree, /merge-back, /connections, /suggest, /theme, /doctor, /gc,
+/models, /status, /usage, /limits.
+
+Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
+""";
+
     /// <summary>用于记录 kv 命令的模型 shell 名称；无 shell 时为 bash（代理创建时会提示）。</summary>
     private static string ShellName()
     {
@@ -33,248 +95,47 @@ internal class Program
 
     private static async Task<int> Main(string[] args)
     {
-        Console.OutputEncoding = Encoding.UTF8;
-        // Windows 控制台中输入的内容以 UTF-16 读取：UTF-8 时控制台可能丢失非拉丁字母.
-        if (Console.IsInputRedirected)
-        {
-            Console.InputEncoding = Encoding.UTF8;
-        }
-        else if (OperatingSystem.IsWindows())
-        {
-            Console.InputEncoding = Encoding.Unicode;
-        }
+        ConfigureConsole();
 
         // 子命令（login、models、sessions、mcp、gc、doctor、stats、acp、web 等）——不涉及模型的独立路径.
         if (args.Length > 0 && Subcommands.IsCommand(args[0]))
         {
-            var commandHome = FreehandPaths.Home();
-            Environment.SetEnvironmentVariable("FREEHAND_HOME", commandHome);
-            using var commandCancel = new CancellationTokenSource();
-            ConsoleCancelEventHandler cancelHandler = (_, e) =>
-            {
-                e.Cancel = true;
-                commandCancel.Cancel();
-            };
-            Console.CancelKeyPress += cancelHandler;
-            try
-            {
-                var context = new CommandContext
-                {
-                    Home = commandHome,
-                    WorkingDirectory = Environment.CurrentDirectory,
-                    Cancellation = commandCancel.Token,
-                    Interactive = !Console.IsInputRedirected && !Console.IsOutputRedirected,
-                };
-                return await Subcommands.RunAsync(args, context);
-            }
-            finally
-            {
-                Console.CancelKeyPress -= cancelHandler;
-            }
+            return await RunSubcommandAsync(args);
         }
 
         // freehand-agents kv ... —— 独立运行，不加载模型、MCP 和信任询问：仅用于设置和 Valkey.
         if (args.Length > 0 && args[0] == "kv")
         {
-            FreehandSettings kvSettings;
-            try
-            {
-                kvSettings = FreehandSettings.Load(AppContext.BaseDirectory, new Dictionary<string, string?>(), Environment.GetEnvironmentVariables()).Settings;
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"freehand-agents: {ex.Message}");
-                return 2;
-            }
-
-            // 项目为代理会话启动时所在的项目（变量由其设置），否则为当前文件夹.
-            var kvProject = Environment.GetEnvironmentVariable(ValkeyOptions.ProjectVariable) is { Length: > 0 } fromSession
-                ? fromSession
-                : Environment.CurrentDirectory;
-            return await ValkeySession.RunKvAsync(
-                args[1..], kvSettings.Valkey, kvProject, ValkeySession.SelfCommand(ShellName()), Console.In, Console.Out, Console.Error);
+            return await RunKvAsync(args);
         }
 
-        const string Help = """
-    freehand-agents — Freehand как агент Microsoft Agent Framework (AIAgent).
-
-    Использование:
-      freehand-agents -p "задача" [параметры]   одна задача: активность — в stderr, итог — в stdout
-      freehand-agents [параметры]               диалог: задача — строка ввода, разговор общий;
-                                                Ctrl+C прерывает задачу, exit или Ctrl+Z/Ctrl+D — выход
-      freehand-agents kv <команда> ...           хранилище ключей Valkey без модели: get, set, del, list
-                                                (справка — freehand-agents kv --help)
-      freehand-agents <подкоманда> ...           login, status, models, check, sessions, trace, skills, mcp,
-                                                gc, doctor, stats, update, acp, web — см. ниже
-
-    Параметры:
-      -p, --prompt <текст>      задача без диалога
-          --provider <имя>      подключение из Freehand:Providers (Freehand:Provider)
-      -m, --model <id>          модель подключения (Freehand:Model)
-          --base-url <url>      свой endpoint (Freehand:BaseUrl), например http://localhost:11434/v1
-      -C, --workdir <каталог>   папка проекта (по умолчанию текущая)
-          --session <файл.json> сериализованная сессия агента: существующий файл — продолжить разговор,
-                                после каждой задачи сессия записывается в него (каталоги сессий — ~/.freehand/sessions)
-          --timeout <сек>       таймаут команды по умолчанию (120)
-          --context-window <n>  окно контекста вместо ContextLimit модели — для строки счётчика
-          --thinking <уровень>  рассуждения модели (off, low, medium, high, extrahigh)
-          --plain, --no-tui     простой линейный режим ввода без TUI OpenCode
-          --no-mcp              запуск без подключения MCP-серверов
-          --trust-project-mcp   запустить MCP-серверы из .mcp.json / mcp.json проекта без вопроса
-                                (только в этом запуске). Без флага о каждом новом или изменённом сервере диалог
-                                спрашивает, а с -p и перенаправленным вводом такие серверы не запускаются
-          --no-memory           без памяти: MEMORY.md (глобальный и проектный) не читаются (Freehand:Memory:Enabled)
-          --harness             режим Microsoft.Agents.AI.Harness (компакция, файловый доступ, подтверждения)
-          --hyperlight          включить микро-ВМ песочницу Microsoft.Agents.AI.Hyperlight (execute_code)
-          --hyperlight-backend  гостевой бэкенд Hyperlight: python (по умолчанию), js, wasm
-          --hyperlight-module   путь к .wasm/.aot модулю для --hyperlight-backend wasm
-          --mcp-skills          загружать удалённые скиллы (SEP-2640) с подключённых MCP-серверов в режиме --harness
-          --auto-approve        автоматически одобрять вызовы инструментов в режиме --harness
-          --no-hooks            без хуков AGENT-HOOKS-0.1 и пользовательских хуков (Freehand:Hooks:Enabled);
-                                заглушки по умолчанию пишут в журнал строку «⚑ hook <точка>» и ничего не блокируют;
-                                вердикты AGENT-HOOKS применяются только с Freehand:Hooks:Enforce = true.
-          --sandbox             песочница записи ОС для команд модели: писать можно только в рабочий и сеансный
-                                каталоги (Linux: bwrap, macOS: sandbox-exec); без поддерживаемого механизма —
-                                ошибка до запуска команд; то же, что sandbox: true в config.json
-                                Пользовательский pre_bash из ~/.freehand/config.json запрещает команду до её
-                                выполнения в ядре и передаёт причину модели в обоих режимах
-      -h, --help                эта справка
-
-    Настройки — раздел Freehand в appsettings.json рядом с программой: Provider (имя подключения), Model и
-    Providers — подключения с Type (OpenAI или Anthropic), BaseUrl, ApiKey и списком Models (Id, ContextLimit,
-    OutputLimit). Файл перекрывают по порядку: appsettings.Local.json, переменные FREEHAND_* (FREEHAND_PROVIDER,
-    FREEHAND_MODEL, FREEHAND_APIKEY, ...), параметры выше. Ключ API кладите в appsettings.Local.json или
-    FREEHAND_APIKEY; подключению со своим BaseUrl ключ не обязателен. Журнал настраивается разделом Serilog:
-    по умолчанию stderr и ~/.freehand/logs.
-
-    Пользовательские команды-сообщения: /init, /review, ~/.freehand/commands/<имя>.md и
-    <репозиторий>/.freehand/commands/<имя>.md (раскрываются в текст до отправки модели; $ARGUMENTS — слова после
-    имени). Хуки пользователя — раздел hooks в ~/.freehand/config.json (on_session_start, pre_bash, post_bash,
-    post_turn): ненулевой код pre_bash запрещает команду. В TUI также: @файл, !команда, /undo, /rewind, /export,
-    /stats, /git, /commit, /push, /branch, /worktree, /merge-back, /connections, /suggest, /theme, /doctor, /gc,
-    /models, /status, /usage, /limits.
-
-    Внимание: песочницы нет. Команды модели выполняются с правами текущего пользователя.
-    """;
-
-        string? prompt = null, providerName = null, model = null, baseUrl = null, workdir = null, sessionFile = null, thinking = null;
-        string? hyperlightBackend = null, hyperlightModule = null;
-        int? timeout = null, contextWindow = null;
-        bool plain = false, noMcp = false, trustProjectMcp = false, noMemory = false, useHarness = false, useHyperlight = false, useMcpSkills = false, autoApprove = false, noHooks = false, sandbox = false;
-        string? current = null, currentValue = null;
-        try
+        var parsed = HostOptions.Parse(args, "freehand-agents");
+        if (parsed.Help)
         {
-            for (var i = 0; i < args.Length; i++)
-            {
-                var name = args[i];
-                if (name is "-h" or "--help" or "/?")
-                {
-                    Console.WriteLine(Help);
-                    Console.WriteLine(Subcommands.Help);
-                    return 0;
-                }
-
-                if (name is "--plain" or "--no-tui")
-                {
-                    plain = true;
-                    continue;
-                }
-
-                if (name is "--no-mcp")
-                {
-                    noMcp = true;
-                    continue;
-                }
-
-                if (name is McpTrust.Flag)
-                {
-                    trustProjectMcp = true;
-                    continue;
-                }
-
-                if (name is "--no-memory")
-                {
-                    noMemory = true;
-                    continue;
-                }
-
-                if (name is "--harness")
-                {
-                    useHarness = true;
-                    continue;
-                }
-
-                if (name is "--hyperlight")
-                {
-                    useHyperlight = true;
-                    continue;
-                }
-
-                if (name is "--mcp-skills")
-                {
-                    useMcpSkills = true;
-                    continue;
-                }
-
-                if (name is "--auto-approve")
-                {
-                    autoApprove = true;
-                    continue;
-                }
-
-                if (name is "--no-hooks")
-                {
-                    noHooks = true;
-                    continue;
-                }
-
-                if (name is "--sandbox")
-                {
-                    sandbox = true;
-                    continue;
-                }
-
-                if (i + 1 >= args.Length)
-                {
-                    throw new ArgumentException($"после {name} нужно значение");
-                }
-
-                var value = args[++i];
-                (current, currentValue) = (name, value);
-                switch (name)
-                {
-                    case "-p" or "--prompt": prompt = value; break;
-                    case "--provider": providerName = value; break;
-                    case "-m" or "--model": model = value; break;
-                    case "--base-url": baseUrl = value; break;
-                    case "-C" or "--workdir": workdir = value; break;
-                    case "--session": sessionFile = value; break;
-                    case "--timeout": timeout = int.Parse(value, CultureInfo.InvariantCulture); break;
-                    case "--context-window": contextWindow = int.Parse(value, CultureInfo.InvariantCulture); break;
-                    case "--thinking": thinking = value; break;
-                    case "--hyperlight-backend": hyperlightBackend = value; break;
-                    case "--hyperlight-module": hyperlightModule = value; break;
-                    default: throw new ArgumentException($"неизвестный параметр {name}");
-                }
-            }
-
-            if (prompt is not null && string.IsNullOrWhiteSpace(prompt))
-            {
-                throw new ArgumentException("пустая задача: -p \"...\"");
-            }
+            Console.WriteLine(Help);
+            Console.WriteLine(Subcommands.Help);
+            return 0;
         }
-        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
+
+        if (parsed.Error is not null)
         {
-            var message = ex is ArgumentException ? ex.Message : $"неверное значение «{currentValue}» для {current}";
-            Console.Error.WriteLine($"freehand-agents: {message}. Справка: freehand-agents --help");
+            Console.Error.WriteLine(parsed.Error);
             return 2;
         }
+
+        var options = parsed.Value!;
+        var prompt = options.Prompt;
+        var noMcp = options.NoMcp;
+        var trustProjectMcp = options.TrustProjectMcp;
+        var noMemory = options.NoMemory;
+        var sessionFile = options.Session;
+        var useTui = prompt is null && !options.Plain && !Console.IsInputRedirected && !Console.IsOutputRedirected;
 
         // 日志目录在 appsettings.json 中设为 %FREEHAND_HOME%/logs，以免写入模型的工作目录.
         var home = FreehandPaths.Home();
         Environment.SetEnvironmentVariable("FREEHAND_HOME", home);
 
-        // 个人 config.json：主题、环境策略、压缩、限制、重试、提示。文件损坏时会停止т
+        // 个人 config.json：主题、环境策略、压缩、限制、重试、提示。文件损坏时会停止
         // 启动（与原版相同），以免默认值覆盖写入.
         RuntimeSettings runtime;
         try
@@ -294,81 +155,13 @@ internal class Program
                 Path.Combine(home, "logs"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        var arguments = new Dictionary<string, string?>();
-        if (providerName is not null)
-        {
-            arguments["Provider"] = providerName;
-        }
-
-        if (model is not null)
-        {
-            arguments["Model"] = model;
-        }
-
-        if (baseUrl is not null)
-        {
-            arguments["BaseUrl"] = baseUrl;
-        }
-
-        if (contextWindow is not null)
-        {
-            arguments["ContextTokenLimit"] = contextWindow.Value.ToString(CultureInfo.InvariantCulture);
-        }
-
-        if (thinking is not null)
-        {
-            arguments["ReasoningEffort"] = thinking;
-        }
-
-        if (useHarness)
-        {
-            arguments["Harness:Enabled"] = "true";
-        }
-
-        if (useHyperlight)
-        {
-            arguments["Hyperlight:Enabled"] = "true";
-        }
-
-        if (hyperlightBackend is not null)
-        {
-            arguments["Hyperlight:Backend"] = hyperlightBackend;
-        }
-
-        if (hyperlightModule is not null)
-        {
-            arguments["Hyperlight:ModulePath"] = hyperlightModule;
-        }
-
-        if (autoApprove)
-        {
-            arguments["Harness:AutoApproveAllTools"] = "true";
-        }
-
-        if (useMcpSkills)
-        {
-            arguments["Harness:EnableMcpSkills"] = "true";
-        }
-
-        if (noHooks)
-        {
-            arguments["Hooks:Enabled"] = "false";
-        }
-
-        if (sandbox)
-        {
-            arguments["Sandbox"] = "true";
-        }
-
-        var useTui = prompt is null && !plain && !Console.IsInputRedirected && !Console.IsOutputRedirected;
-
         FreehandSettings settings;
         ModelSelection selection;
         Serilog.Core.Logger logger;
         try
         {
             var (loadedSettings, configuration) = FreehandSettings.Load(
-                AppContext.BaseDirectory, arguments, Environment.GetEnvironmentVariables());
+                AppContext.BaseDirectory, options.ToConfiguration(), Environment.GetEnvironmentVariables());
             settings = loadedSettings;
             selection = settings.Resolve();
             logger = useTui
@@ -398,8 +191,8 @@ internal class Program
             return 2;
         }
 
-        var workingDirectory = Path.GetFullPath(workdir ?? Environment.CurrentDirectory);
-        var commandTimeout = timeout ?? 120;
+        var workingDirectory = Path.GetFullPath(options.Workdir ?? Environment.CurrentDirectory);
+        var commandTimeout = options.Timeout ?? 120;
         settings.Memory.Enabled &= !noMemory;
         settings.Memory.ResolvePaths(home, workingDirectory);
 
@@ -409,7 +202,7 @@ internal class Program
         // Valkey——放在技能查找之前：首次同步可能会从服务器带来技能和记忆.
         // 模型外壳中的 kv 子命令会根据此变量识别项目，即使模型切换了目录.
         Environment.SetEnvironmentVariable(ValkeyOptions.ProjectVariable, workingDirectory);
-        var memoryInUse = settings.Memory.Enabled && !settings.Harness.Enabled;   // 在 --harness 中不使用 MEMORY.mdя
+        var memoryInUse = settings.Memory.Enabled && !settings.Harness.Enabled;   // 在 --harness 中不使用 MEMORY.md
         await using var valkey = await ValkeySession.StartAsync(
             settings.Valkey,
             home,
@@ -420,7 +213,7 @@ internal class Program
             message => journal.Write(LogEventLevel.Warning, $"freehand-agents: {message}"));
         Func<Task>? afterTask = valkey is null ? null : () => valkey.AfterTurnAsync();
 
-        // 技能（SKILL.md + 索引 index.json）和 MCP 服务器ы
+        // 技能（SKILL.md + 索引 index.json）和 MCP 服务器
         var skills = SkillRegistry.Discover(workingDirectory, home, settings.SkillDirectories);
         var skillPrompt = skills.BuildSystemPromptSection();
         var skillTools = skills.CreateTools();
@@ -434,6 +227,7 @@ internal class Program
         {
             prompt = expandedPrompt;
         }
+
         if (valkey is { SkillsPulled: true })
         {
             // 技能来自服务器：索引 index.json 是派生数据，会根据找到的 SKILL.md 重新构建.
@@ -451,36 +245,7 @@ internal class Program
             journal.AddSecret(provider.ApiKey);
         }
 
-        // 信任询问使用与对话相同的输入方式：TUI 中按按键，简单模式中输入字符串.
-        // 使用 -p 且输入被重定向时，无人可询问.
-        Func<string, bool>? askTrust = prompt is not null || Console.IsInputRedirected
-            ? null
-            : question =>
-            {
-                Console.Error.Write(question);
-                if (!useTui)
-                {
-                    return Console.In.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes" or "д" or "да";
-                }
-
-                var approved = Console.ReadKey(intercept: true).Key == ConsoleKey.Y;
-                Console.Error.WriteLine(approved ? "y" : "n");
-                return approved;
-            };
-        var mcpTrust = noMcp
-            ? new McpTrustResult(new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase), [])
-            : McpTrust.Resolve(settings.McpServers, workingDirectory, home, trustProjectMcp, askTrust, journal.Write);
-        var mcpConfigs = mcpTrust.Configs;
-        await using var mcp = new McpManager(mcpConfigs, workingDirectory, noMcp ? null : settings.McpProviders)
-        {
-            Untrusted = mcpTrust.Untrusted,
-            Warn = message => journal.Write(LogEventLevel.Warning, message),
-        };
-        if (!noMcp && (mcpConfigs.Count > 0 || mcpTrust.Untrusted.Count > 0 || settings.McpProviders.Count > 0))
-        {
-            await mcp.ConnectAllAsync(
-                new HashSet<string>(["bash", "pwsh", "load_skill", "search_skills", "save_skill"], StringComparer.OrdinalIgnoreCase));
-        }
+        await using var mcp = await ConnectMcpAsync(settings, home, workingDirectory, journal, noMcp, trustProjectMcp, prompt is not null || Console.IsInputRedirected, useTui);
 
         FreehandHyperlightOptions? hyperlightOptions = null;
         HyperlightExecuteCodeFunction? standaloneHyperlight = null;
@@ -549,7 +314,7 @@ internal class Program
         var hooks = await HookStubs.CreateAsync(
             settings, journal, showHook, userHooks, workingDirectory);
 
-        // config.json 中的 pre_bash 连接到内核（AgentOptions.PreBashHook）：禁止操作在执行之前即生效я
+        // config.json 中的 pre_bash 连接到内核（AgentOptions.PreBashHook）：禁止操作在执行之前即生效
         // 在 -p、TUI 和 Web 中执行命令；用户钩子是独立机制，在两种 AGENT-HOOKS 模式下均可工作.
         Func<string, Func<string, string?>?>? preBashFor = userHooks is null
             ? null
@@ -606,42 +371,7 @@ internal class Program
             return 2;
         }
 
-        var sessionInfo = session is FreehandSession fs ? fs.Directory : "HarnessAgent";
-        var hyperlightInfo = settings.Hyperlight.Enabled ? $", Hyperlight ({settings.Hyperlight.Backend})" : string.Empty;
-        journal.Write(LogEventLevel.Information,
-            $"freehand-agents: режим {(settings.Harness.Enabled ? "Harness" : "Freehand")}{hyperlightInfo}, "
-            + $"подключение {selection.Name} ({selection.Provider.Name}), модель {selection.Connection.Model}, "
-            + $"лимит контекста {selection.ContextLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
-            + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
-            + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
-            + $"сессия {sessionInfo}, хуки {(hooks is null ? "выключены" : hooks.Enforce ? "применяются (заглушки)" : "наблюдение (заглушки)")}");
-        journal.Write(LogEventLevel.Information, $"freehand-agents: проект — {workingDirectory}");
-        if (valkey is not null)
-        {
-            journal.Write(LogEventLevel.Information,
-                $"freehand-agents: Valkey {ValkeyConnection.DescribeEndpoint(settings.Valkey)} — память и скиллы синхронизируются, "
-                + $"ключи проекта {valkey.Connection.Keys.Scope(project: true)}"
-                + (settings.Harness.Enabled && settings.Valkey.HarnessChatHistory ? ", история --harness — в Valkey" : string.Empty));
-        }
-        else if (settings.Valkey.Enabled && settings.Harness.Enabled && settings.Valkey.HarnessChatHistory)
-        {
-            journal.Write(LogEventLevel.Warning, "freehand-agents: Valkey недоступен — история --harness хранится только в памяти сессии");
-        }
-
-        // 记忆文件的路径和大小——不包含内容：其中可能有不宜出现在日志中的信息.
-        string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
-        journal.Write(LogEventLevel.Information,
-            settings.Memory.Enabled && !settings.Harness.Enabled
-                ? $"freehand-agents: память — глобальная {MemoryInfo(settings.Memory.GlobalPath)}, проектная {MemoryInfo(settings.Memory.ProjectPath)}"
-                : settings.Harness.Enabled
-                    ? "freehand-agents: память MEMORY.md в режиме --harness не используется"
-                    : "freehand-agents: память выключена");
-        if (!selection.ModelListed)
-        {
-            journal.Write(LogEventLevel.Warning,
-                $"freehand-agents: модели {selection.Connection.Model} нет в списке Models подключения {selection.Name} — "
-                + "лимиты модели не заданы.");
-        }
+        WriteStartupLog(journal, settings, selection, valkey, mcp, skills, hooks, workingDirectory, session);
 
         if (useTui)
         {
@@ -717,5 +447,147 @@ internal class Program
             $"Введите задачу. Команды выполняются в проекте {workingDirectory}; "
             + "Ctrl+C — прервать задачу, exit — выход.");
         return await conversation.RunDialogAsync(Console.In, Console.Error);
+    }
+
+    /// <summary>
+    /// 控制台的输入与输出都用 UTF-8（Windows 上同时切换输入、输出代码页为 65001）：中文、西里尔文等非 ASCII 字符
+    /// 在读入和打印时都不乱码。子命令、kv 与对话模式共用这一设置。
+    /// </summary>
+    private static void ConfigureConsole()
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        Console.InputEncoding = Encoding.UTF8;
+    }
+
+    /// <summary>子命令：Ctrl+C 取消，退出码原样返回.</summary>
+    private static async Task<int> RunSubcommandAsync(string[] args)
+    {
+        var commandHome = FreehandPaths.Home();
+        Environment.SetEnvironmentVariable("FREEHAND_HOME", commandHome);
+        using var commandCancel = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancelHandler = (_, e) =>
+        {
+            e.Cancel = true;
+            commandCancel.Cancel();
+        };
+        Console.CancelKeyPress += cancelHandler;
+        try
+        {
+            var context = new CommandContext
+            {
+                Home = commandHome,
+                WorkingDirectory = Environment.CurrentDirectory,
+                Cancellation = commandCancel.Token,
+                Interactive = !Console.IsInputRedirected && !Console.IsOutputRedirected,
+            };
+            return await Subcommands.RunAsync(args, context);
+        }
+        finally
+        {
+            Console.CancelKeyPress -= cancelHandler;
+        }
+    }
+
+    /// <summary><c>kv</c>：只用设置和 Valkey，不加载模型与 MCP.</summary>
+    private static async Task<int> RunKvAsync(string[] args)
+    {
+        FreehandSettings kvSettings;
+        try
+        {
+            kvSettings = FreehandSettings.Load(AppContext.BaseDirectory, new Dictionary<string, string?>(), Environment.GetEnvironmentVariables()).Settings;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"freehand-agents: {ex.Message}");
+            return 2;
+        }
+
+        // 项目为代理会话启动时所在的项目（变量由其设置），否则为当前文件夹.
+        var kvProject = Environment.GetEnvironmentVariable(ValkeyOptions.ProjectVariable) is { Length: > 0 } fromSession
+            ? fromSession
+            : Environment.CurrentDirectory;
+        return await ValkeySession.RunKvAsync(
+            args[1..], kvSettings.Valkey, kvProject, ValkeySession.SelfCommand(ShellName()), Console.In, Console.Out, Console.Error);
+    }
+
+    /// <summary>
+    /// 解析 MCP 服务器的信任（需要时询问）并连接；<c>--no-mcp</c> 时不连接任何服务器。
+    /// 使用 -p 且输入被重定向时无人可询问；询问方式与对话相同：TUI 中按按键，简单模式中输入字符串.
+    /// </summary>
+    private static async Task<McpManager> ConnectMcpAsync(
+        FreehandSettings settings, string home, string workingDirectory, Journal journal, bool noMcp, bool trustProjectMcp, bool cannotAsk, bool useTui)
+    {
+        Func<string, bool>? askTrust = cannotAsk
+            ? null
+            : question =>
+            {
+                Console.Error.Write(question);
+                if (!useTui)
+                {
+                    return Console.In.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes" or "д" or "да";
+                }
+
+                var approved = Console.ReadKey(intercept: true).Key == ConsoleKey.Y;
+                Console.Error.WriteLine(approved ? "y" : "n");
+                return approved;
+            };
+        var mcpTrust = noMcp
+            ? new McpTrustResult(new Dictionary<string, McpServerSettings>(StringComparer.OrdinalIgnoreCase), [])
+            : McpTrust.Resolve(settings.McpServers, workingDirectory, home, trustProjectMcp, askTrust, journal.Write);
+        var mcp = new McpManager(mcpTrust.Configs, workingDirectory, noMcp ? null : settings.McpProviders)
+        {
+            Untrusted = mcpTrust.Untrusted,
+            Warn = message => journal.Write(LogEventLevel.Warning, message),
+        };
+        if (!noMcp && (mcpTrust.Configs.Count > 0 || mcpTrust.Untrusted.Count > 0 || settings.McpProviders.Count > 0))
+        {
+            await mcp.ConnectAllAsync(
+                new HashSet<string>(["bash", "pwsh", "load_skill", "search_skills", "save_skill"], StringComparer.OrdinalIgnoreCase));
+        }
+
+        return mcp;
+    }
+
+    /// <summary>把本次运行的要点写进日志：模式、连接、模型、限制、MCP、技能、会话、钩子、记忆.</summary>
+    private static void WriteStartupLog(
+        Journal journal, FreehandSettings settings, ModelSelection selection, ValkeySession? valkey, McpManager mcp, SkillRegistry skills,
+        FreehandHooks? hooks, string workingDirectory, AgentSession session)
+    {
+        var sessionInfo = session is FreehandSession fs ? fs.Directory : "HarnessAgent";
+        var hyperlightInfo = settings.Hyperlight.Enabled ? $", Hyperlight ({settings.Hyperlight.Backend})" : string.Empty;
+        journal.Write(LogEventLevel.Information,
+            $"freehand-agents: режим {(settings.Harness.Enabled ? "Harness" : "Freehand")}{hyperlightInfo}, "
+            + $"подключение {selection.Name} ({selection.Provider.Name}), модель {selection.Connection.Model}, "
+            + $"лимит контекста {selection.ContextLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
+            + $"лимит ответа {selection.OutputLimit?.ToString(CultureInfo.InvariantCulture) ?? "не задан"}, "
+            + $"MCP {mcp.ConnectedCount}/{mcp.Statuses.Count} ({mcp.Tools.Count} инстр.), скиллы {skills.Skills.Count}, "
+            + $"сессия {sessionInfo}, хуки {(hooks is null ? "выключены" : hooks.Enforce ? "применяются (заглушки)" : "наблюдение (заглушки)")}");
+        journal.Write(LogEventLevel.Information, $"freehand-agents: проект — {workingDirectory}");
+        if (valkey is not null)
+        {
+            journal.Write(LogEventLevel.Information,
+                $"freehand-agents: Valkey {ValkeyConnection.DescribeEndpoint(settings.Valkey)} — память и скиллы синхронизируются, "
+                + $"ключи проекта {valkey.Connection.Keys.Scope(project: true)}"
+                + (settings.Harness.Enabled && settings.Valkey.HarnessChatHistory ? ", история --harness — в Valkey" : string.Empty));
+        }
+        else if (settings.Valkey.Enabled && settings.Harness.Enabled && settings.Valkey.HarnessChatHistory)
+        {
+            journal.Write(LogEventLevel.Warning, "freehand-agents: Valkey недоступен — история --harness хранится только в памяти сессии");
+        }
+
+        // 记忆文件的路径和大小——不包含内容：其中可能有不宜出现在日志中的信息.
+        string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
+        journal.Write(LogEventLevel.Information,
+            settings.Memory.Enabled && !settings.Harness.Enabled
+                ? $"freehand-agents: память — глобальная {MemoryInfo(settings.Memory.GlobalPath)}, проектная {MemoryInfo(settings.Memory.ProjectPath)}"
+                : settings.Harness.Enabled
+                    ? "freehand-agents: память MEMORY.md в режиме --harness не используется"
+                    : "freehand-agents: память выключена");
+        if (!selection.ModelListed)
+        {
+            journal.Write(LogEventLevel.Warning,
+                $"freehand-agents: модели {selection.Connection.Model} нет в списке Models подключения {selection.Name} — "
+                + "лимиты модели не заданы.");
+        }
     }
 }

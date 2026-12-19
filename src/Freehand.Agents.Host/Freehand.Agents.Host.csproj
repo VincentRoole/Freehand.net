@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Freehand.Acp\Freehand.Acp.csproj" />
     <ProjectReference Include="..\Freehand.Agents\Freehand.Agents.csproj" />
+    <ProjectReference Include="..\Freehand.Cli\Freehand.Cli.csproj" />
     <ProjectReference Include="..\Freehand.Catalog\Freehand.Catalog.csproj" />
     <ProjectReference Include="..\Freehand.Auth\Freehand.Auth.csproj" />
     <ProjectReference Include="..\Freehand.Anthropic\Freehand.Anthropic.csproj" />

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using Freehand.Cli;
 using Freehand.Core;
 
 namespace Freehand.Agents.Host;
@@ -17,35 +18,14 @@ public static class MaintenanceCommands
     /// <param name="context">运行上下文。</param>
     public static int Stats(IReadOnlyList<string> args, CommandContext context)
     {
-        var days = 7.0;
-        var byModel = false;
-        for (var i = 0; i < args.Count; i++)
+        var parsed = CliArguments.Stats(args, "freehand-agents");
+        if (parsed.Error is not null)
         {
-            switch (args[i])
-            {
-                case "--by-model":
-                    byModel = true;
-                    break;
-                case "--days" when i + 1 < args.Count:
-                    if (!double.TryParse(args[++i].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out days) || days <= 0)
-                    {
-                        context.Error.WriteLine("freehand-agents: --days должен быть положительным числом");
-                        return 2;
-                    }
-
-                    break;
-                default:
-                    if (args[i].StartsWith("--days=", StringComparison.Ordinal)
-                        && double.TryParse(args[i]["--days=".Length..].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var inline) && inline > 0)
-                    {
-                        days = inline;
-                        break;
-                    }
-
-                    context.Error.WriteLine($"freehand-agents: неизвестный параметр {args[i]}. Справка: freehand-agents --help");
-                    return 2;
-            }
+            context.Error.WriteLine(parsed.Error);
+            return 2;
         }
+
+        var (days, byModel) = parsed.Value!;
 
         // 真正的主目录：Codex 和 Claude Code 取自用户配置文件；在测试主目录中——只有各自的目录。
         var realHome = string.Equals(Path.GetFullPath(context.Home), Path.GetFullPath(FreehandPaths.Home()), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
@@ -74,29 +54,14 @@ public static class MaintenanceCommands
     /// <param name="context">运行上下文。</param>
     public static int Gc(IReadOnlyList<string> args, CommandContext context)
     {
-        var days = 30.0;
-        var dry = false;
-        for (var i = 0; i < args.Count; i++)
+        var parsed = CliArguments.Gc(args, "freehand-agents");
+        if (parsed.Error is not null)
         {
-            switch (args[i])
-            {
-                case "--dry-run":
-                    dry = true;
-                    break;
-                case "--days" when i + 1 < args.Count:
-                    if (!double.TryParse(args[++i].Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out days) || days < 0)
-                    {
-                        context.Error.WriteLine("freehand-agents: --days должен быть неотрицательным числом");
-                        return 2;
-                    }
-
-                    break;
-                default:
-                    context.Error.WriteLine($"freehand-agents: неизвестный параметр {args[i]}. Справка: freehand-agents --help");
-                    return 2;
-            }
+            context.Error.WriteLine(parsed.Error);
+            return 2;
         }
 
+        var (days, dry) = parsed.Value!;
         var home = Path.GetFullPath(context.Home);
         var now = DateTimeOffset.UtcNow;
         var cutoff = now.AddSeconds(-Math.Max(0, days) * 86_400);
@@ -388,13 +353,7 @@ public static class MaintenanceCommands
     /// 将协议之后最后一个 <c>@</c> 之前的内容替换为 <c>***</c>。
     /// </summary>
     /// <param name="value">代理变量的值。</param>
-    public static string ProxyDisplay(string value)
-    {
-        var match = System.Text.RegularExpressions.Regex.Match(value, @"^[A-Za-z][A-Za-z0-9+.-]*://");
-        var start = match.Success ? match.Length : 0;
-        var at = value.LastIndexOf('@');
-        return at >= start ? value[..start] + "***" + value[at..] : value;
-    }
+    public static string ProxyDisplay(string value) => Freehand.Cli.CliSubcommands.ProxyDisplay(value);
 
     private static bool CredentialsConfigured(CommandContext context)
     {

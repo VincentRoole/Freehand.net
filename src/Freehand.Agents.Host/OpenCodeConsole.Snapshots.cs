@@ -131,7 +131,7 @@ public sealed partial class OpenCodeConsole
         this.WriteTranscript($"{Bold}Вернуть файлы к состоянию до «{last.Label}»:{Reset}");
         foreach (var change in changes.Take(30))
         {
-            this.WriteTranscript($"  {Dim}{What(change.Status),-18}{Reset}{change.Path}");
+            this.WriteTranscript($"  {Dim}{TextWidth.PadRight(What(change.Status), 18)}{Reset}{change.Path}");
         }
 
         if (changes.Count > 30)

@@ -230,7 +230,8 @@ public static partial class CliSubcommands
         }
     }
 
-    private static string ProxyDisplay(string value)
+    /// <summary>诊断输出前隐藏代理 URL 中协议之后、最后一个 <c>@</c> 之前的用户名和密码（对应 <c>cli._proxy_display</c>）。</summary>
+    public static string ProxyDisplay(string value)
     {
         var match = Regex.Match(value, @"^[A-Za-z][A-Za-z0-9+.-]*://");
         var start = match.Success ? match.Length : 0;

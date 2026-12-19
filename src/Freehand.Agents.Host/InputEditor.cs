@@ -130,17 +130,17 @@ public sealed class InputEditor
     }
 
     /// <summary>
-    /// 单行显示时的水平滚动窗口：光标之后的文本放不下时，窗口起点右移，使光标可见。
-    /// 换行显示为 <c>↵</c>，长度不变，所以窗口可以按原始文本计算。
+    /// 单行显示时的水平滚动窗口：光标之前放不下时，窗口起点右移，使光标可见。
+    /// 宽度按终端列数计（中文占 2 列，见 <see cref="TextWidth"/>）；换行显示为 <c>↵</c>，字符位置不变。
     /// </summary>
-    /// <param name="maxWidth">可显示的最大字符数（至少 1）。</param>
-    /// <returns>窗口起点与可见文本。</returns>
-    public (int Start, string Visible) Window(int maxWidth)
+    /// <param name="maxWidth">可显示的最大列数（至少 1）。</param>
+    /// <returns>窗口起点、可见文本，以及起点到光标的列数。</returns>
+    public (int Start, string Visible, int CursorColumns) Window(int maxWidth)
     {
         var width = Math.Max(1, maxWidth);
         var display = this.text.ToString().Replace('\n', '↵');
-        var start = this.Cursor > width ? this.Cursor - width : 0;
-        var visible = start < display.Length ? display.Substring(start, Math.Min(width, display.Length - start)) : string.Empty;
-        return (start, visible);
+        var (start, cursorColumns) = TextWidth.WindowStart(display, this.Cursor, width);
+        var visible = TextWidth.Truncate(display[start..], width);
+        return (start, visible, cursorColumns);
     }
 }

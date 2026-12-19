@@ -422,7 +422,7 @@ public static class SessionStats
             group.Unpriced += totals.Unpriced;
         }
 
-        var width = Math.Max(8, groups.Keys.Select(n => n.Length).DefaultIfEmpty(8).Max());
+        var width = Math.Max(8, groups.Keys.Select(TextWidth.Of).DefaultIfEmpty(8).Max());
         var rows = new List<string>
         {
             new string(' ', width) + "  sessions   calls     input  cached    output  est. cost at API prices",
@@ -432,7 +432,7 @@ public static class SessionStats
             var cached = g.Input > 0 ? $"{100.0 * g.Cached / g.Input:F0}%" : "-";
             var cost = "$" + g.Cost.ToString("N2", CultureInfo.InvariantCulture) + (g.Unpriced > 0 ? " + unpriced" : string.Empty);
             rows.Add(
-                name.PadRight(width) + "  "
+                TextWidth.PadRight(name, width) + "  "
                 + g.Sessions.Count.ToString(CultureInfo.InvariantCulture).PadLeft(8) + "  "
                 + g.Calls.ToString(CultureInfo.InvariantCulture).PadLeft(6) + "  "
                 + (g.Input / 1e6).ToString("F2", CultureInfo.InvariantCulture).PadLeft(7) + "M  "
