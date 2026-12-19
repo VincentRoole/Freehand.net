@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -53,6 +54,9 @@ public sealed class ModelRequestException : Exception
 /// <summary>不可重试的模型错误：即 API 响应被翻译成文字后的样子。</summary>
 public sealed class AgentRunException(string message) : Exception(message);
 
+/// <summary>解析后的模型客户端错误：状态码、响应体和 Retry-After。</summary>
+internal sealed record ModelErrorInfo(int Status, string Body, TimeSpan? RetryAfter);
+
 /// <summary>解析 API 错误：来自不同客户端异常的状态码和响应体，以及面向人类的错误文本。</summary>
 internal static class ModelErrors
 {
@@ -100,27 +104,13 @@ internal static class ModelErrors
                 return null;
             }
 
-            if (root.TryGetProperty("error", out var error))
+            if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object
+                && StringProperty(error, "code", "type") is { } inner)
             {
-                if (error.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var key in new[] { "code", "type" })
-                    {
-                        if (error.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String)
-                        {
-                            return value.GetString();
-                        }
-                    }
-                }
+                return inner;
             }
 
-            foreach (var key in new[] { "code", "type" })
-            {
-                if (root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String)
-                {
-                    return value.GetString();
-                }
-            }
+            return StringProperty(root, "code", "type");
         }
         catch (JsonException)
         {
@@ -130,7 +120,24 @@ internal static class ModelErrors
         return null;
     }
 
-    /// <summary>从模型客户端的异常中提取状态码、响应体和 Retry-After。</summary>
+    /// <summary>对象里第一个是字符串的属性。</summary>
+    private static string? StringProperty(JsonElement obj, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (obj.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
+            {
+                return value.GetString();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 从模型客户端的异常中提取状态码、响应体和 Retry-After：本核的 <see cref="ModelRequestException"/> 原样返回，
+    /// <see cref="HttpRequestException"/> 用它的状态码，其他客户端的异常通过反射读取同名的属性。
+    /// </summary>
     public static bool TryParse(Exception exception, out ModelErrorInfo info)
     {
         if (exception is ModelRequestException model)
@@ -145,6 +152,17 @@ internal static class ModelErrors
             return true;
         }
 
+        info = DescribeProviderException(exception) ?? default!;
+        return info is not null;
+    }
+
+    /// <summary>
+    /// 其他提供商客户端的异常：<c>Status</c> 或 <c>StatusCode</c> 属性给出状态码（不在 0–599 内则不是提供商错误），
+    /// <c>Body</c>、<c>RetryAfter</c> 与 <c>GetRawResponse()</c>（其中的 Status、Content、ContentStream、Headers）补充细节。
+    /// 读取细节时出错则保留已经读到的部分。
+    /// </summary>
+    private static ModelErrorInfo? DescribeProviderException(Exception exception)
+    {
         var type = exception.GetType();
         var statusValue = type.GetProperty("Status")?.GetValue(exception)
                           ?? type.GetProperty("StatusCode")?.GetValue(exception);
@@ -154,74 +172,70 @@ internal static class ModelErrors
             System.Net.HttpStatusCode code => (int)code,
             _ => (int?)null,
         };
-        if (status is >= 0 and <= 599)
+        if (status is not (>= 0 and <= 599))
         {
-            string body = exception.Message;
-            TimeSpan? retryAfter = null;
-            try
-            {
-                if (type.GetProperty("Body")?.GetValue(exception) is string declared)
-                {
-                    body = declared;
-                }
-
-                if (type.GetProperty("RetryAfter")?.GetValue(exception) is { } retry)
-                {
-                    retryAfter = retry switch
-                    {
-                        TimeSpan span => span,
-                        int seconds => TimeSpan.FromSeconds(seconds),
-                        double seconds => TimeSpan.FromSeconds(seconds),
-                        string text => ParseRetryAfter(text),
-                        _ => null,
-                    };
-                }
-
-                if (type.GetMethod("GetRawResponse", Type.EmptyTypes)?.Invoke(exception, null) is { } response)
-                {
-                    var responseType = response.GetType();
-                    status = responseType.GetProperty("Status")?.GetValue(response) is int rawStatus ? rawStatus : status;
-                    if (responseType.GetProperty("Content")?.GetValue(response) is { } content)
-                    {
-                        var text = content.ToString();
-                        if (!string.IsNullOrWhiteSpace(text))
-                        {
-                            body = text;
-                        }
-                    }
-                    else if (responseType.GetProperty("ContentStream")?.GetValue(response) is Stream stream)
-                    {
-                        using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
-                        body = reader.ReadToEnd();
-                    }
-
-                    if (responseType.GetProperty("Headers")?.GetValue(response) is { } headers)
-                    {
-                        var tryGet = headers.GetType().GetMethod("TryGetValue", [typeof(string), typeof(string).MakeByRefType()]);
-                        if (tryGet is not null)
-                        {
-                            var args = new object?[] { "Retry-After", null };
-                            if (tryGet.Invoke(headers, args) is true && args[1] is string header)
-                            {
-                                retryAfter = ParseRetryAfter(header);
-                            }
-                        }
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is System.Reflection.TargetInvocationException or IOException or InvalidOperationException)
-            {
-                // 响应体或标头无法读取 —— 保留异常消息
-            }
-
-            info = new ModelErrorInfo(status ?? 0, body, retryAfter);
-            return true;
+            return null;
         }
 
-        info = default!;
-        return false;
+        string body = exception.Message;
+        TimeSpan? retryAfter = null;
+        try
+        {
+            if (type.GetProperty("Body")?.GetValue(exception) is string declared)
+            {
+                body = declared;
+            }
+
+            if (type.GetProperty("RetryAfter")?.GetValue(exception) is { } retry)
+            {
+                retryAfter = retry switch
+                {
+                    TimeSpan span => span,
+                    int seconds => TimeSpan.FromSeconds(seconds),
+                    double seconds => TimeSpan.FromSeconds(seconds),
+                    string text => ParseRetryAfter(text),
+                    _ => null,
+                };
+            }
+
+            if (type.GetMethod("GetRawResponse", Type.EmptyTypes)?.Invoke(exception, null) is { } response)
+            {
+                var responseType = response.GetType();
+                status = responseType.GetProperty("Status")?.GetValue(response) is int rawStatus ? rawStatus : status;
+                if (responseType.GetProperty("Content")?.GetValue(response) is { } content)
+                {
+                    var text = content.ToString();
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        body = text;
+                    }
+                }
+                else if (responseType.GetProperty("ContentStream")?.GetValue(response) is Stream stream)
+                {
+                    using var reader = new StreamReader(stream, Encoding.UTF8, false, 1024, leaveOpen: true);
+                    body = reader.ReadToEnd();
+                }
+
+                if (responseType.GetProperty("Headers")?.GetValue(response) is { } headers
+                    && headers.GetType().GetMethod("TryGetValue", [typeof(string), typeof(string).MakeByRefType()]) is { } tryGet)
+                {
+                    var args = new object?[] { "Retry-After", null };
+                    if (tryGet.Invoke(headers, args) is true && args[1] is string header)
+                    {
+                        retryAfter = ParseRetryAfter(header);
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is TargetInvocationException or IOException or InvalidOperationException)
+        {
+            // 响应体或标头无法读取 —— 保留异常消息
+        }
+
+        return new ModelErrorInfo(status ?? 0, body, retryAfter);
     }
 
+    /// <summary>Retry-After 标头：秒数，或者到 HTTP 日期为止的秒数（不会为负）；无法解析时为 <see langword="null"/>。</summary>
     private static TimeSpan? ParseRetryAfter(string value)
     {
         var text = value.Trim();
@@ -258,8 +272,7 @@ internal static class ModelErrors
 
         return exception is HttpRequestException http
                && http.StatusCode is null
-               && (http.InnerException is SocketException or IOException or TimeoutException
-                   || IsConnectionRefusedText(http.Message));
+               && IsConnectionRefusedText(http.Message);
     }
 
     /// <summary>
@@ -294,12 +307,7 @@ internal static class ModelErrors
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {
-            if (current is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
-            {
-                return true;
-            }
-
-            if (IsConnectionRefusedText(current.Message))
+            if (current is SocketException { SocketErrorCode: SocketError.ConnectionRefused } || IsConnectionRefusedText(current.Message))
             {
                 return true;
             }
@@ -365,37 +373,51 @@ internal static class ModelErrors
                 parsed = array[0];
             }
 
-            if (parsed is JsonObject obj)
+            if (parsed is JsonObject obj && JsonDetail(obj) is { } detail)
             {
-                var inner = obj.TryGetPropertyValue("error", out var errorNode) ? errorNode : obj;
-                if (inner is JsonValue value && value.TryGetValue<string>(out var stringError))
-                {
-                    return Innermost(stringError);
-                }
-
-                if (inner is JsonObject innerObject)
-                {
-                    foreach (var key in new[] { "message", "detail", "error_description" })
-                    {
-                        if (innerObject[key] is JsonValue item && item.TryGetValue<string>(out var message)
-                            && !string.IsNullOrWhiteSpace(message))
-                        {
-                            return Innermost(message);
-                        }
-                    }
-                }
-
-                if (obj["detail"] is JsonValue detail && detail.TryGetValue<string>(out var detailText))
-                {
-                    return Innermost(detailText);
-                }
+                return detail;
             }
         }
         catch (JsonException)
         {
-            // 不是 JSON —— 按下方文本方式解析
+            // 不是 JSON —— 按文本方式解析
         }
 
+        return TextDetail(text);
+    }
+
+    /// <summary>
+    /// JSON 响应体里的错误文本：<c>error</c> 是字符串时就是它；是对象时取它的 <c>message</c>、<c>detail</c> 或
+    /// <c>error_description</c>；否则取顶层的 <c>detail</c>。都没有时为 <see langword="null"/>。
+    /// </summary>
+    private static string? JsonDetail(JsonObject obj)
+    {
+        var inner = obj.TryGetPropertyValue("error", out var errorNode) ? errorNode : obj;
+        if (inner is JsonValue value && value.TryGetValue<string>(out var stringError))
+        {
+            return Innermost(stringError);
+        }
+
+        if (inner is JsonObject innerObject)
+        {
+            foreach (var key in new[] { "message", "detail", "error_description" })
+            {
+                if (innerObject[key] is JsonValue item && item.TryGetValue<string>(out var message)
+                    && !string.IsNullOrWhiteSpace(message))
+                {
+                    return Innermost(message);
+                }
+            }
+        }
+
+        return obj["detail"] is JsonValue detail && detail.TryGetValue<string>(out var detailText)
+            ? Innermost(detailText)
+            : null;
+    }
+
+    /// <summary>非 JSON 响应的文本：HTML 取 <c>&lt;title&gt;</c>（最多 200 字符），否则去掉标签并压缩空白（最多 400 字符）。</summary>
+    private static string TextDetail(string text)
+    {
         var title = Regex.Match(text, "<title>(.*?)</title>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
         if (title.Success)
         {
@@ -407,6 +429,7 @@ internal static class ModelErrors
         return stripped.Length == 0 ? "no details" : stripped.Length > 400 ? stripped[..400] : stripped;
     }
 
+    /// <summary>消息里若还嵌着一段 JSON，取它里面的错误文本；否则压缩空白并截断到 400 字符。</summary>
     private static string Innermost(string message)
     {
         var start = message.IndexOf('{');
@@ -468,68 +491,44 @@ internal static class ModelErrors
     public static string FailureText(ModelRequestException exception, AgentOptions options)
     {
         var host = options.ApiBase?.Host ?? "the service";
-        var detail = exception.Status != 0 ? ErrorDetail(exception.Body) : exception.Body;
-        if (detail.Length > 0 && !detail.EndsWith('.') && !detail.EndsWith('!') && !detail.EndsWith('?')
-            && !Regex.IsMatch(detail, @"https?://\S+$"))
-        {
-            detail += ".";
-        }
-
+        var detail = Punctuated(exception.Status != 0 ? ErrorDetail(exception.Body) : exception.Body);
         var retried = exception.RetriedSeconds > 0
             ? $", still after retrying for {exception.RetriedSeconds.ToString("0", CultureInfo.InvariantCulture)}s"
             : string.Empty;
         var status = exception.Status;
-        if (status == 0)
-        {
-            return $"No answer from {host}{retried}: {detail}";
-        }
 
-        if (status == 401)
-        {
-            return $"{host} did not accept the API key (HTTP 401): {detail} "
-                   + "Check the API key in FREEHAND_API_KEY or OPENAI_API_KEY.";
-        }
-
+        // 余额或配额用完的代码可能伴随任何状态码。
         if (status == 402 || exception.Code == "insufficient_quota")
         {
             return $"{host} says the account has no credit or quota left (HTTP {status}): {detail}";
         }
 
-        if (status == 403)
+        var model = options.Model ?? options.ChatOptions?.ModelId ?? "the model";
+        return status switch
         {
-            return $"{host} refused the request (HTTP 403): {detail}";
+            0 => $"No answer from {host}{retried}: {detail}",
+            401 => $"{host} did not accept the API key (HTTP 401): {detail} "
+                   + "Check the API key in FREEHAND_API_KEY or OPENAI_API_KEY.",
+            403 => $"{host} refused the request (HTTP 403): {detail}",
+            404 => $"{host} does not know the model {model} or the address (HTTP 404): {detail} "
+                   + "Pick another model, or check the API address.",
+            413 => $"The request is too large for {host} (HTTP 413): {detail}",
+            429 => $"{host} is limiting requests from this account (HTTP 429){retried}: {detail}",
+            >= 500 => $"{host} is failing (HTTP {status}){retried}: {detail}",
+            200 => $"{host} sent a reply that could not be read{retried}: {detail}",
+            _ => $"{host} answered HTTP {status}: {detail}",
+        };
+    }
+
+    /// <summary>详情末尾补上句号；已经以句号、感叹号、问号或网址结尾，或者为空时不加。</summary>
+    private static string Punctuated(string detail)
+    {
+        if (detail.Length == 0 || detail.EndsWith('.') || detail.EndsWith('!') || detail.EndsWith('?')
+            || Regex.IsMatch(detail, @"https?://\S+$"))
+        {
+            return detail;
         }
 
-        if (status == 404)
-        {
-            var model = options.Model ?? options.ChatOptions?.ModelId ?? "the model";
-            return $"{host} does not know the model {model} or the address (HTTP 404): {detail} "
-                   + "Pick another model, or check the API address.";
-        }
-
-        if (status == 413)
-        {
-            return $"The request is too large for {host} (HTTP 413): {detail}";
-        }
-
-        if (status == 429)
-        {
-            return $"{host} is limiting requests from this account (HTTP 429){retried}: {detail}";
-        }
-
-        if (status >= 500)
-        {
-            return $"{host} is failing (HTTP {status}){retried}: {detail}";
-        }
-
-        if (status == 200)
-        {
-            return $"{host} sent a reply that could not be read{retried}: {detail}";
-        }
-
-        return $"{host} answered HTTP {status}: {detail}";
+        return detail + ".";
     }
 }
-
-/// <summary>解析后的模型客户端错误：状态码、响应体和 Retry-After。</summary>
-internal sealed record ModelErrorInfo(int Status, string Body, TimeSpan? RetryAfter);
