@@ -273,8 +273,8 @@ public sealed class UserHooks
             process.StandardInput.BaseStream.Write(stdinBytes, 0, stdinBytes.Length);
             process.StandardInput.Close();
             // 输出在进程运行期间就读取：大量输出不会塞满管道，进程退出时输出已经在手。
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            var stderrTask = process.StandardError.ReadToEndAsync();
+            var stdoutTask = ReadToEnd(process.StandardOutput);
+            var stderrTask = ReadToEnd(process.StandardError);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(spec.TimeoutSeconds));
             try
             {
@@ -358,6 +358,13 @@ public sealed class UserHooks
 
         return body.ToJsonString(options);
     }
+
+    /// <summary>
+    /// 在独立线程上读完管道：Windows 的匿名管道只支持阻塞读取，ReadToEndAsync 会占用线程池线程，
+    /// 线程池繁忙时读取会被推迟，钩子退出后输出还没到手。
+    /// </summary>
+    private static Task<string> ReadToEnd(StreamReader reader) =>
+        Task.Factory.StartNew(reader.ReadToEnd, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     /// <summary>结束钩子及其子进程并等待它退出，这样调用方返回时它已不再占用文件。</summary>
     private static void Kill(Process process)
