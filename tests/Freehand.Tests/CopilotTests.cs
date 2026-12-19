@@ -107,7 +107,7 @@ public sealed class CopilotTests : IDisposable
             new JsonObject { ["role"] = "user", ["content"] = "[harness] unchanged" },
         };
         var original = items.ToJsonString();
-        var events = CopilotBridge.History(items);
+        var events = CopilotTranscript.History(items);
 
         Assert.Equal(original, items.ToJsonString());
         Assert.Equal(
@@ -137,15 +137,15 @@ public sealed class CopilotTests : IDisposable
                 }),
             },
         };
-        var imageError = Assert.Throws<CopilotException>(() => CopilotBridge.History(remote));
+        var imageError = Assert.Throws<CopilotException>(() => CopilotTranscript.History(remote));
         Assert.Contains("inline data URLs", imageError.Message);
 
         var roleError = Assert.Throws<CopilotException>(() =>
-            CopilotBridge.History(new JsonArray { new JsonObject { ["role"] = "system", ["content"] = "x" } }));
+            CopilotTranscript.History(new JsonArray { new JsonObject { ["role"] = "system", ["content"] = "x" } }));
         Assert.Contains("role", roleError.Message);
 
         var contentError = Assert.Throws<CopilotException>(() =>
-            CopilotBridge.History(new JsonArray
+            CopilotTranscript.History(new JsonArray
             {
                 new JsonObject
                 {

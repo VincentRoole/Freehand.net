@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -128,152 +127,6 @@ public sealed class CopilotBridge : IDisposable
                 "This Copilot connection has managed settings or unresolved policy. Freehand's external tool loop "
                 + "cannot enforce those controls; use an approved Copilot client instead.", 403);
         }
-    }
-
-    /// <summary>将 Chat Completions 格式的历史转换为 Copilot 导入事件（移植自 <c>copilot_bridge.history</c>）。</summary>
-    internal static JsonArray History(JsonArray items)
-    {
-        var events = new JsonArray();
-        for (var index = 0; index < items.Count; index++)
-        {
-            if (items[index] is not JsonObject item)
-            {
-                throw new CopilotException("Unsupported Copilot transcript role; expected user, assistant or tool.");
-            }
-
-            var role = AuthHelpers.StringField(item, "role") ?? string.Empty;
-            var contentNode = item["content"];
-            var attachments = new JsonArray();
-            string content;
-            if (contentNode is JsonArray parts)
-            {
-                var text = new StringBuilder();
-                foreach (var node in parts)
-                {
-                    if (node is not JsonObject part)
-                    {
-                        throw new CopilotException("Unsupported Copilot message content; use text or inline images.");
-                    }
-
-                    var type = AuthHelpers.StringField(part, "type");
-                    if (type == "text")
-                    {
-                        text.Append(AuthHelpers.StringField(part, "text") ?? string.Empty);
-                    }
-                    else if (type == "image_url")
-                    {
-                        var url = part["image_url"] is JsonObject image
-                            ? AuthHelpers.StringField(image, "url") ?? string.Empty
-                            : string.Empty;
-                        if (!url.StartsWith("data:", StringComparison.Ordinal)
-                            || !url.Contains(";base64,", StringComparison.Ordinal))
-                        {
-                            throw new CopilotException("Copilot image inputs must be inline data URLs, not remote URLs or paths.");
-                        }
-
-                        var split = url.IndexOf(";base64,", StringComparison.Ordinal);
-                        attachments.Add(new JsonObject
-                        {
-                            ["type"] = "blob",
-                            ["mimeType"] = url[5..split],
-                            ["data"] = url[(split + ";base64,".Length)..],
-                            ["displayName"] = "image",
-                        });
-                    }
-                    else
-                    {
-                        throw new CopilotException("Unsupported Copilot message content; use text or inline images.");
-                    }
-                }
-
-                content = text.ToString();
-            }
-            else
-            {
-                content = contentNode is JsonValue value && value.TryGetValue<string>(out var text)
-                    ? text
-                    : contentNode is null ? string.Empty : contentNode.ToString();
-            }
-
-            if (role == "user")
-            {
-                events.Add(new JsonObject
-                {
-                    ["type"] = "user.message",
-                    ["data"] = new JsonObject { ["content"] = content, ["attachments"] = attachments },
-                });
-            }
-            else if (role == "assistant")
-            {
-                var calls = new JsonArray();
-                if (item["tool_calls"] is JsonArray toolCalls)
-                {
-                    foreach (var node in toolCalls)
-                    {
-                        if (node is not JsonObject call)
-                        {
-                            continue;
-                        }
-
-                        var function = call["function"] as JsonObject;
-                        var raw = AuthHelpers.StringField(function, "arguments");
-                        var arguments = string.IsNullOrEmpty(raw) ? new JsonObject() : JsonNode.Parse(raw);
-                        calls.Add(new JsonObject
-                        {
-                            ["toolCallId"] = AuthHelpers.StringField(call, "id") ?? string.Empty,
-                            ["name"] = AuthHelpers.StringField(function, "name") ?? string.Empty,
-                            ["arguments"] = arguments?.DeepClone() ?? new JsonObject(),
-                        });
-                    }
-                }
-
-                events.Add(new JsonObject
-                {
-                    ["type"] = "assistant.message",
-                    ["data"] = new JsonObject
-                    {
-                        ["messageId"] = "freehand-" + index.ToString(CultureInfo.InvariantCulture),
-                        ["content"] = content,
-                        ["toolRequests"] = calls,
-                    },
-                });
-                foreach (var node in calls)
-                {
-                    if (node is JsonObject call)
-                    {
-                        events.Add(new JsonObject
-                        {
-                            ["type"] = "tool.execution_start",
-                            ["data"] = new JsonObject
-                            {
-                                ["toolCallId"] = call["toolCallId"]?.DeepClone(),
-                                ["toolName"] = call["name"]?.DeepClone(),
-                                ["arguments"] = call["arguments"]?.DeepClone(),
-                            },
-                        });
-                    }
-                }
-            }
-            else if (role == "tool")
-            {
-                events.Add(new JsonObject
-                {
-                    ["type"] = "tool.execution_complete",
-                    ["data"] = new JsonObject
-                    {
-                        ["toolCallId"] = AuthHelpers.StringField(item, "tool_call_id") ?? string.Empty,
-                        ["success"] = true,
-                        ["result"] = new JsonObject { ["content"] = content },
-                    },
-                });
-            }
-            else
-            {
-                throw new CopilotException("Unsupported Copilot transcript role; expected user, assistant or tool.");
-            }
-        }
-
-        return events;
     }
 
     private static (long Ticks, long Length)? StatusIdentity(AuthStore store)
@@ -438,69 +291,28 @@ public sealed class CopilotBridge : IDisposable
         {
             while (true)
             {
-                var kind = AuthHelpers.StringField(step, "kind") ?? string.Empty;
-                var result = step["result"] as JsonObject;
-                var outcome = AuthHelpers.StringField(result, "status") ?? string.Empty;
-                if (kind == "completed" && outcome == "completed")
-                {
-                    flowId = null;          // runtime 已关闭流；此时取消只会是一次失败的请求
-                    return await this.StatusAsync(timeout, cancellationToken).ConfigureAwait(false);
-                }
-
                 bool? decision = null;
-                if (outcome == "needs-plaintext-consent")
+                switch (CopilotLoginStep.Read(step))
                 {
-                    if (!allowPlaintext || answered)
-                    {
+                    case CopilotLoginStep.Completed:
+                        flowId = null;          // runtime 已关闭流；此时取消只会是一次失败的请求
+                        return await this.StatusAsync(timeout, cancellationToken).ConfigureAwait(false);
+                    case CopilotLoginStep.NeedsPlaintextConsent when !allowPlaintext || answered:
                         throw new CopilotException(
                             "GitHub authorized the sign-in, but it was not saved. Freehand runs the Copilot runtime with "
                             + $"its system keychain turned off, so the sign-in can only be kept in a file under {Copilot.Storage(this.store)}"
                             + ", and that needs your agreement. Run `freehand login copilot` and agree, or use a supported "
                             + "environment token; see docs/copilot.md.");
-                    }
-
-                    decision = true;
-                    answered = true;
-                }
-                else if (kind == "device-code")
-                {
-                    var verification = AuthHelpers.StringField(step, "verificationUri") ?? string.Empty;
-                    if (verification.TrimEnd('/') != "https://github.com/login/device")
-                    {
-                        throw new CopilotException("Copilot returned an unexpected GitHub verification address.");
-                    }
-
-                    notify?.Invoke(new JsonObject
-                    {
-                        ["login"] = new JsonObject
+                    case CopilotLoginStep.NeedsPlaintextConsent:
+                        decision = true;
+                        answered = true;
+                        break;
+                    case CopilotLoginStep.DeviceCode code:
+                        notify?.Invoke(new JsonObject
                         {
-                            ["url"] = verification,
-                            ["code"] = AuthHelpers.StringField(step, "userCode") ?? string.Empty,
-                        },
-                    });
-                }
-                else if (kind != "awaiting")
-                {
-                    if (kind == "error")
-                    {
-                        throw new CopilotException("GitHub authorization failed or expired. Run `freehand login copilot` again.");
-                    }
-
-                    if (outcome == "declined")
-                    {
-                        throw new CopilotException("The GitHub sign-in was declined; nothing was saved.");
-                    }
-
-                    if (outcome == "needs-account-selection")
-                    {
-                        throw new CopilotException(
-                            "Copilot found several GitHub accounts and Freehand cannot choose between them. "
-                            + "Use a supported environment token instead; see docs/copilot.md.");
-                    }
-
-                    throw new CopilotException(
-                        "Copilot sign-in stopped at a step Freehand cannot answer. Use a supported environment token "
-                        + "instead; see docs/copilot.md.");
+                            ["login"] = new JsonObject { ["url"] = code.VerificationUri, ["code"] = code.UserCode },
+                        });
+                        break;
                 }
 
                 var advance = new JsonObject { ["flowId"] = flowId };
@@ -551,89 +363,17 @@ public sealed class CopilotBridge : IDisposable
     private async Task<JsonObject> CallAsync(
         JsonObject request, Action<JsonObject>? notify, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var model = AuthHelpers.StringField(request, "model") ?? string.Empty;
-        var prompt = AuthHelpers.StringField(request, "prompt") ?? string.Empty;
-        var items = request["items"] as JsonArray ?? new JsonArray();
-        var tools = request["tools"] as JsonArray ?? new JsonArray();
-        var effort = AuthHelpers.StringField(request, "effort") ?? string.Empty;
-
+        var call = CopilotTranscript.ReadCall(request);
         var sessionId = Guid.NewGuid().ToString();
-        var definitions = new JsonArray();
-        var available = new JsonArray();
-        foreach (var node in tools)
+        var (definitions, available) = CopilotTranscript.ToolDefinitions(call.Tools);
+        var payload = CopilotTranscript.SessionPayload(sessionId, call, definitions, available);
+        if (call.Effort.Length > 0)
         {
-            if (node is not JsonObject tool)
-            {
-                continue;
-            }
-
-            var name = AuthHelpers.StringField(tool, "name") ?? string.Empty;
-            var definition = new JsonObject
-            {
-                ["name"] = name,
-                ["description"] = AuthHelpers.StringField(tool, "description") ?? string.Empty,
-                ["defer"] = "never",
-                ["hasHandler"] = false,
-                ["overridesBuiltInTool"] = true,
-            };
-            if (tool["parameters"] is { } parameters)
-            {
-                definition["parameters"] = parameters.DeepClone();
-            }
-
-            definitions.Add(definition);
-            available.Add("custom:" + name);
-        }
-
-        // 禁用 SDK 环境（指令、钩子、记忆、技能、无限会话和自主续接）：
-        // Freehand 的系统提示词和工具模式是唯一来源。
-        var payload = new JsonObject
-        {
-            ["sessionId"] = sessionId,
-            ["model"] = model,
-            ["systemMessage"] = new JsonObject { ["mode"] = "replace", ["content"] = prompt },
-            ["tools"] = definitions,
-            ["availableTools"] = available,
-            ["requestPermission"] = false,
-            ["requestElicitation"] = false,
-            ["requestExitPlanMode"] = false,
-            ["requestAutoModeSwitch"] = false,
-            ["includeSubAgentStreamingEvents"] = true,
-            ["enableConfigDiscovery"] = false,
-            ["streaming"] = true,
-            ["enableManagedSettings"] = true,
-            ["enableSessionTelemetry"] = false,
-            ["enableFileHooks"] = false,
-            ["enableHostHooks"] = false,
-            ["enableHostGitOperations"] = false,
-            ["enableSessionStore"] = false,
-            ["enableSkills"] = false,
-            ["skipEmbeddingRetrieval"] = true,
-            ["infiniteSessions"] = new JsonObject { ["enabled"] = false },
-            ["memory"] = new JsonObject { ["enabled"] = false },
-            ["maxToolTurns"] = 1,
-            ["autopilot"] = new JsonObject { ["continuationEnabled"] = false, ["maxContinues"] = 0 },
-            ["mcpOAuthTokenStorage"] = "in-memory",
-            ["embeddingCacheStorage"] = "in-memory",
-            ["envValueMode"] = "direct",
-            ["customAgentsLocalOnly"] = true,
-            ["isExperimentalMode"] = false,
-            ["enableOnDemandInstructionDiscovery"] = false,
-        };
-
-        if (!string.IsNullOrEmpty(effort))
-        {
+            // 只有模型声明支持时才发送 reasoningEffort。
             var known = await this.ModelsListAsync(timeout, cancellationToken).ConfigureAwait(false);
-            foreach (var node in known)
+            if (!CopilotTranscript.SupportsEffort(known, call.Model))
             {
-                if (node is JsonObject candidate
-                    && AuthHelpers.StringField(candidate, "id") == model
-                    && candidate["capabilities"]?["supports"] is JsonObject supports
-                    && AuthHelpers.BoolField(supports, "reasoningEffort"))
-                {
-                    payload["reasoningEffort"] = effort;
-                    break;
-                }
+                payload.Remove("reasoningEffort");
             }
         }
 
@@ -654,17 +394,7 @@ public sealed class CopilotBridge : IDisposable
         this.rpc.SetNotificationHandler(message =>
         {
             ResetTimeout();
-            if (AuthHelpers.StringField(message, "method") != "session.event")
-            {
-                return;
-            }
-
-            if (message["params"] is not JsonObject parameters || AuthHelpers.StringField(parameters, "sessionId") != sessionId)
-            {
-                return;
-            }
-
-            if (parameters["event"] is JsonObject evt)
+            if (IsSessionEvent(message, sessionId, out var evt))
             {
                 turn.Event(evt);
             }
@@ -675,47 +405,15 @@ public sealed class CopilotBridge : IDisposable
         {
             await this.rpc.RequestAsync("session.create", payload, timeout, cancellationToken).ConfigureAwait(false);
             created = true;
-            await this.rpc.RequestAsync("session.options.update", new JsonObject
-            {
-                ["sessionId"] = sessionId,
-                ["instructions"] = new JsonObject { ["skipCustomInstructions"] = true },
-                ["agents"] = new JsonObject { ["localDiscoveryOnly"] = true },
-                ["git"] = new JsonObject { ["coauthorEnabled"] = false },
-                ["tools"] = new JsonObject { ["manageScheduleEnabled"] = false },
-                ["plugins"] = new JsonObject { ["installed"] = new JsonArray() },
-                ["skills"] = new JsonObject { ["includedBuiltinSkills"] = new JsonArray() },
-            }, timeout, cancellationToken).ConfigureAwait(false);
+            await this.rpc.RequestAsync(
+                "session.options.update", CopilotTranscript.SessionOptions(sessionId), timeout, cancellationToken).ConfigureAwait(false);
             await this.GetManagedSettingsAsync(sessionId, timeout, cancellationToken).ConfigureAwait(false);
-
-            var events = History(items);
             await this.rpc.RequestAsync("session.history.importConversation", new JsonObject
             {
                 ["sessionId"] = sessionId,
-                ["events"] = events,
+                ["events"] = CopilotTranscript.History(call.Items),
             }, timeout, cancellationToken).ConfigureAwait(false);
-
-            try
-            {
-                var attribution = await this.rpc.RequestAsync(
-                    "session.metadata.getContextAttribution", new JsonObject { ["sessionId"] = sessionId },
-                    TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false) as JsonObject;
-                if (attribution?["contextAttribution"] is JsonObject info)
-                {
-                    var limit = AuthHelpers.StrictInt(info["promptTokenLimit"]);
-                    var total = AuthHelpers.StrictInt(info["totalTokens"]);
-                    turn.SetAttribution(limit is > 0 ? limit : null, total is > 0 ? total : null);
-                }
-            }
-            catch (Exception ex) when (ex is CopilotException or CopilotRpcException or OperationCanceledException or IOException)
-            {
-                if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-
-                // 实验性 RPC 可能不可用——这不算回合错误
-            }
-
+            await this.ReadAttributionAsync(sessionId, turn, cancellationToken).ConfigureAwait(false);
             await this.rpc.RequestAsync("session.sendMessages", new JsonObject
             {
                 ["sessionId"] = sessionId,
@@ -734,34 +432,69 @@ public sealed class CopilotBridge : IDisposable
             }
 
             await this.GetManagedSettingsAsync(sessionId, timeout, cancellationToken).ConfigureAwait(false);
-            return turn.Result(model);
+            return turn.Result(call.Model);
         }
         finally
         {
             this.rpc.SetNotificationHandler(null);
             if (created)
             {
-                try
-                {
-                    await this.rpc.RequestAsync(
-                        "session.abort", new JsonObject { ["sessionId"] = sessionId },
-                        TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is CopilotException or CopilotRpcException or OperationCanceledException or IOException)
-                {
-                    // 一次性会话反正也会被删除
-                }
+                await this.DeleteSessionAsync(sessionId).ConfigureAwait(false);
+            }
+        }
+    }
 
-                try
-                {
-                    await this.rpc.RequestAsync(
-                        "session.delete", new JsonObject { ["sessionId"] = sessionId },
-                        TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is CopilotException or CopilotRpcException or OperationCanceledException or IOException)
-                {
-                    // 会话可能还没来得及写入磁盘
-                }
+    /// <summary>只接收本会话的 <c>session.event</c> 通知；其他通知由 runtime 侧的其他会话产生。</summary>
+    internal static bool IsSessionEvent(JsonObject message, string sessionId, [NotNullWhen(true)] out JsonObject? evt)
+    {
+        evt = null;
+        if (AuthHelpers.StringField(message, "method") != "session.event"
+            || message["params"] is not JsonObject parameters
+            || AuthHelpers.StringField(parameters, "sessionId") != sessionId)
+        {
+            return false;
+        }
+
+        evt = parameters["event"] as JsonObject;
+        return evt is not null;
+    }
+
+    // 实验性 RPC 可能不可用——这不算回合错误；成功时记住上下文归因。
+    private async Task ReadAttributionAsync(string sessionId, CopilotTurn turn, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var attribution = await this.rpc.RequestAsync(
+                "session.metadata.getContextAttribution", new JsonObject { ["sessionId"] = sessionId },
+                TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false) as JsonObject;
+            if (attribution?["contextAttribution"] is JsonObject info)
+            {
+                var limit = AuthHelpers.StrictInt(info["promptTokenLimit"]);
+                var total = AuthHelpers.StrictInt(info["totalTokens"]);
+                turn.SetAttribution(limit is > 0 ? limit : null, total is > 0 ? total : null);
+            }
+        }
+        catch (Exception ex) when (ex is CopilotException or OperationCanceledException or IOException)
+        {
+            if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+        }
+    }
+
+    // 一次性会话反正也会被删除；中止和删除的失败都不应掩盖回合的结果。
+    private async Task DeleteSessionAsync(string sessionId)
+    {
+        var parameters = new JsonObject { ["sessionId"] = sessionId };
+        foreach (var method in new[] { "session.abort", "session.delete" })
+        {
+            try
+            {
+                await this.rpc.RequestAsync(method, parameters, TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is CopilotException or OperationCanceledException or IOException)
+            {
             }
         }
     }
