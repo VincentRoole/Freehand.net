@@ -12,6 +12,7 @@ namespace Freehand.Tests;
 public sealed class CompactionPlanTests
 {
     private const string Big = "big task " + "x";
+    private const string FingerprintOfSingleUserMessage = "F82C25C3B3F8FEE4F423625788F076F93F63CE9165036A96D4721EAD71B0704E";
 
     private static ChatMessage U(string text) => new(ChatRole.User, text);
 
@@ -149,6 +150,24 @@ public sealed class CompactionPlanTests
         Assert.Equal(1200, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.User, [new UriContent(new Uri("https://x/y.png"), "image/png")])));
         Assert.Equal(2, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.User, [new TextContent("abcd"), new TextContent("efgh")])));
         Assert.Equal(1, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c", JsonSerializer.SerializeToElement("abcd"))])));
+        // 没有 Text 的内容按 0 字符计。
+        Assert.Equal(0, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.User, [new TextContent((string?)null)])));
+        Assert.Equal(0, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.Assistant, [new TextReasoningContent(null)])));
+        Assert.Equal("", ContextCompaction.Text(new ChatMessage(ChatRole.User, [new TextContent((string?)null)])));
+    }
+
+    [Fact]
+    public void Prepare_ReturnsNull_WhenTheFirstMessageOpensAToolCall_OrLeadsWithContinuations()
+    {
+        Assert.Null(ContextCompaction.Prepare([C("open"), U("a"), U(BigText())], 101));
+        Assert.Null(ContextCompaction.Prepare([A("x"), A("y"), U(BigText())], 102));
+    }
+
+    [Fact]
+    public void Serialize_RendersSingleArgumentsAndSingleCharacters()
+    {
+        Assert.Equal("[Assistant tool call]: bash({\"command\":\"hi\"})", ContextCompaction.Serialize([C("c", args: new Dictionary<string, object?> { ["command"] = "hi" })]));
+        Assert.Equal("[User]: x", ContextCompaction.Serialize([U("x")]));
     }
 
     [Fact]
@@ -232,6 +251,8 @@ public sealed class CompactionPlanTests
     [Fact]
     public void Fingerprint_IsStableForEqualLists_AndDifferentForDifferentOnes()
     {
+        // 序列化格式（不缩进）决定指纹的值：改动它会改变所有会话的压缩基线。
+        Assert.Equal(FingerprintOfSingleUserMessage, ContextCompaction.Fingerprint([U("a")]));
         var a = ContextCompaction.Fingerprint([U("a")]);
         Assert.Equal(a, ContextCompaction.Fingerprint([U("a")]));
         Assert.NotEqual(a, ContextCompaction.Fingerprint([U("b")]));

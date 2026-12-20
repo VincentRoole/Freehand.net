@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Freehand.Core;
@@ -152,8 +153,8 @@ public sealed class AgentToolExecutionTests : IDisposable
             [.. invalid.Select((value, i) => new FunctionCallContent("bad" + i, name, new Dictionary<string, object?> { ["command"] = "echo nope", ["timeout_s"] = value }))])));
         this.model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant,
         [
-            new FunctionCallContent("one", name, new Dictionary<string, object?> { ["command"] = "echo one", ["timeout_s"] = 1 }),
-            new FunctionCallContent("text", name, new Dictionary<string, object?> { ["command"] = "echo text", ["timeout_s"] = "10" }),
+            new FunctionCallContent("one", name, new Dictionary<string, object?> { ["command"] = "echo one", ["timeout_s"] = 1, ["description"] = "runs one" }),
+            new FunctionCallContent("text", name, new Dictionary<string, object?> { ["command"] = "echo text", ["timeout_s"] = "10", ["description"] = "runs text" }),
             new FunctionCallContent("day", name, new Dictionary<string, object?> { ["command"] = "echo day", ["timeout_s"] = 86_400 }),
             new FunctionCallContent("none", name, new Dictionary<string, object?> { ["command"] = "echo none", ["timeout_s"] = null }),
         ])));
@@ -168,7 +169,27 @@ public sealed class AgentToolExecutionTests : IDisposable
         var second = ToolResults(this.model, 2)[^4..];
         Assert.Equal(["one", "text", "day", "none"], second.Select(r => r[..r.IndexOf('\n')]));
         Assert.All(second, r => Assert.Matches(@"\n\[exit 0, \d+\.\ds\]$", r));
-        Assert.Equal(4, this.events.OfType<CommandStartedEvent>().Count());
+        var started = this.events.OfType<CommandStartedEvent>().ToList();
+        Assert.Equal(["echo one", "echo text", "echo day", "echo none"], started.Select(e => e.Command));
+        Assert.Equal(["runs one", "runs text", null, null], started.Select(e => e.Description));
+        Assert.Equal([1, 10, 86_400, 120], started.Select(e => e.TimeoutSeconds));
+
+        // 完整输出保存在 log/outputs 里：以命令开头、不带 BOM。
+        var outputs = Directory.GetFiles(Path.Combine(this.root, "session", "log", "outputs"));
+        Assert.Equal(4, outputs.Length);
+        Assert.All(outputs, path => Assert.Matches(@"^t\d{3}_c\d\.txt$", Path.GetFileName(path)));
+        Assert.Equal(["t002_c1.txt", "t002_c2.txt", "t002_c3.txt", "t002_c4.txt"], outputs.Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        var output = File.ReadAllBytes(outputs.Single(path => Path.GetFileName(path).EndsWith("_c1.txt")));
+        Assert.StartsWith("$ echo one\n", Encoding.UTF8.GetString(output), StringComparison.Ordinal);
+        Assert.NotEqual([0xEF, 0xBB, 0xBF], output.Take(3));
+
+        // 声明给模型的 shell 工具：三个参数、不允许额外属性、command 与 description 必填。
+        var schema = this.model.Requests[^1].Options!.Tools!.OfType<AIFunctionDeclaration>().Single(tool => tool.Name == name).JsonSchema;
+        Assert.Equal("object", schema.GetProperty("type").GetString());
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Equal(["command", "timeout_s", "description"], schema.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["command", "description"], schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal("integer", schema.GetProperty("properties").GetProperty("timeout_s").GetProperty("type").GetString());
     }
 
     [Fact]

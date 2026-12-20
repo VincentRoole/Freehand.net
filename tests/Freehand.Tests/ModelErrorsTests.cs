@@ -276,6 +276,27 @@ public sealed class ModelErrorsTests
     }
 
     [Fact]
+    public void EdgeLengths_PastRetryAfterDates_AndUnrelatedValidationDetails()
+    {
+        Assert.Equal(new string('t', 200), ModelErrors.ErrorDetail("<title>" + new string('t', 200) + "</title>"));
+        Assert.Equal(new string('t', 200), ModelErrors.ErrorDetail("<title>" + new string('t', 201) + "</title>"));
+        Assert.Equal(new string('p', 400), ModelErrors.ErrorDetail(new string('p', 400)));
+        Assert.Equal(new string('p', 400), ModelErrors.ErrorDetail(new string('p', 401)));
+
+        // 嵌入的 JSON 没有可用细节（空对象或只有“no details”）时回到外层消息。
+        Assert.Equal("prefix {\"a\": 1} suffix", ModelErrors.ErrorDetail("""{"error":{"message":"prefix {\"a\": 1} suffix"}}"""));
+        Assert.Equal("litellm: {\"error\": {\"message\": \"no details\"}} model failed", ModelErrors.ErrorDetail("""{"error":{"message":"litellm: {\"error\": {\"message\": \"no details\"}} model failed"}}"""));
+
+        // Retry-After 是过去的 HTTP 日期时等待 0 秒；不足 1 秒的重试也写进文字。
+        Assert.True(ModelErrors.TryParse(new ProviderException(429, "b") { RetryAfter = "Tue, 17 Dec 2019 00:00:00 GMT" }, out var past));
+        Assert.Equal(TimeSpan.Zero, past.RetryAfter);
+        Assert.Contains("still after retrying for", ModelErrors.FailureText(new ModelRequestException(0, "x", null, 0.5), Options), StringComparison.Ordinal);
+
+        // 200 的校验错误里没有“工具调用无结果”的措辞时不算记录编辑。
+        Assert.False(ModelErrors.RejectsTranscriptEdit(new ModelRequestException(200, """{"error":{"code":"validation_error","message":"something else"}}""")));
+    }
+
+    [Fact]
     public void RejectsTranscriptEdit_400Always_422OnlyForSchemaErrors_200OnlyForValidationOfToolPairs()
     {
         Assert.True(ModelErrors.RejectsTranscriptEdit(new ModelRequestException(400, "anything")));

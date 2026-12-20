@@ -339,6 +339,91 @@ public sealed class SkillParsingTests : IDisposable
     }
 
     [Fact]
+    public void SaveSkill_WithSingleElementLists_WritesThemAll()
+    {
+        var registry = new SkillRegistry([new SkillDefinition("first", "d", "f.md", "f")], null, Path.Combine(this.root, "global"));
+        var saved = registry.SaveSkill("solo", "d", "i", tags: ["only"], chain: ["only"], entrypoint: "run", scriptFileName: "one.py", scriptContent: "x");
+        Assert.Equal(["only"], saved.Tags);
+        Assert.Equal(["only"], saved.Chain);
+        var text = File.ReadAllText(saved.FilePath).ReplaceLineEndings("\n");
+        Assert.Contains("tags: [\"only\"]\n", text, StringComparison.Ordinal);
+        Assert.Contains("chain: [\"only\"]\n", text, StringComparison.Ordinal);
+        Assert.Equal(["only"], ParseAt(saved.FilePath).Tags);
+        Assert.Equal(["only"], ParseAt(saved.FilePath).Chain);
+
+        // 索引文件是缩进 JSON。
+        // 索引文件是缩进 JSON（属性名按记录的定义大写）。
+        Assert.StartsWith("[\r\n  {\r\n    \"Name\": \"solo\",\r\n    \"Description\": \"d\",\r\n", File.ReadAllText(Path.Combine(this.root, "global", "index.json")), StringComparison.Ordinal);
+
+        var rendered = LoadText(registry, "solo");
+        Assert.Contains("Tags: only\n", rendered, StringComparison.Ordinal);
+        Assert.Contains("Chain: only\n", rendered, StringComparison.Ordinal);
+        Assert.Contains($"Scripts: {Path.Combine(saved.Directory, "scripts", "one.py")}\n", rendered, StringComparison.Ordinal);
+        Assert.Equal("Found 1 skill(s):\n- solo: d | tags: only | chain: only | entrypoint: run", SearchText(registry, "solo"));
+        // 只有一项的逗号分隔列表也要保留。
+        Assert.Equal($"Saved and indexed skill 'solo' at {saved.FilePath}.", SaveText(registry, "solo", "d", "i"));
+        Assert.Equal($"Saved and indexed skill 'solo' at {saved.FilePath} (chain: single).", SaveText(registry, "solo", "d", "i", tags: "single", chain: "single"));
+        Assert.Equal(["single"], registry.Skills.Single(s => s.Name == "solo").Tags);
+        Assert.Equal("Found 1 skill(s):\n- solo: d | tags: single | chain: single", SearchText(registry, "solo"));
+
+        // 替换第一个技能时保留它的位置。
+        registry.SaveSkill("FIRST", "d2", "i2");
+        Assert.Equal(["first", "solo"], registry.Skills.Select(s => s.Name));
+        Assert.Equal("d2", registry.Skills[0].Description);
+    }
+
+    [Fact]
+    public void Renderers_SkipEmptyLists_AndKeepSingleCharacterTexts()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(this.root, "empty")).FullName;
+        Directory.CreateDirectory(Path.Combine(directory, "scripts"));
+        File.WriteAllText(Path.Combine(directory, "SKILL.md"), "---\nname: e\ndescription: x\nentrypoint: r\n---\nbody of e\n");
+        var emptyLists = new SkillDefinition("e", "x", Path.Combine(directory, "SKILL.md"), directory, null, [], [], "r");
+        var registry = new SkillRegistry([emptyLists, new SkillDefinition("b", new string('d', 241), "b.md", "b", null, null, ["c"])]);
+        Assert.Equal($"# Skill: e\nDirectory: {directory}\nEntrypoint: r\n\n{SkillRegistry.ReadBody(emptyLists)}", LoadText(registry, "e").ReplaceLineEndings("\n"));
+        Assert.Equal("Found 1 skill(s):\n- e: x | entrypoint: r", SearchText(registry, "e"));
+        Assert.Equal(
+            "Available indexed skills (use `search_skills` to filter or `load_skill` with the exact name to load full replay instructions):\n"
+            + "- e: x\n- b: " + new string('d', 240) + "… (chain: c)",
+            registry.BuildSystemPromptSection()!.ReplaceLineEndings("\n"));
+        var one = new SkillRegistry([], null, Path.Combine(this.root, "g")).SaveSkill("one-char", "y", "body");
+        Assert.EndsWith("\n- one-char: y", new SkillRegistry([one]).BuildSystemPromptSection()!.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Frontmatter_Lists_KeepItemsThatOnlyEndWithABracket()
+    {
+        Assert.Equal(["a]"], Parse("---\nname: n\ntags: a]\n---\n").Tags);
+        Assert.Equal("'it", SkillRegistry.UnquoteYaml("'it"));
+    }
+
+    [Fact]
+    public void Search_WeightsEachField_Differently()
+    {
+        SkillDefinition S(string name, string description, string? category = null, string[]? tags = null, string[]? chain = null, string? entrypoint = null) =>
+            new(name, description, name + ".md", name, category, tags, chain, entrypoint);
+        var registry = new SkillRegistry([
+            S("plain", "nothing at all", entrypoint: "token"),              // 入口命令 1
+            S("desc", "token in description only"),                          // 描述 2
+            S("chain", "nothing here", chain: ["token"]),                    // 链条 3
+            S("tagged", "nothing here", tags: ["token"]),                    // 标签 4
+            S("categorised", "nothing here", category: "token"),             // 类别 4
+            S("contains-token", "nothing here"),                             // 名字包含 5
+            S("token", "nothing here"),                                      // 名字完全匹配 10
+        ]);
+        Assert.Equal(["token", "contains-token", "categorised", "tagged", "chain", "desc", "plain"], registry.Search("token").Select(s => s.Name));
+    }
+
+    private static string LoadText(SkillRegistry registry, string name) =>
+        registry.CreateLoadTool().InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?> { ["name"] = name }), CancellationToken.None).GetAwaiter().GetResult()!.ToString()!.ReplaceLineEndings("\n");
+
+    private static string SearchText(SkillRegistry registry, string query) =>
+        registry.CreateSearchTool().InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?> { ["query"] = query }), CancellationToken.None).GetAwaiter().GetResult()!.ToString()!.ReplaceLineEndings("\n");
+
+    private static string SaveText(SkillRegistry registry, string name, string description, string instructions, string? tags = null, string? chain = null) =>
+        registry.CreateSaveTool().InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?> { ["name"] = name, ["description"] = description, ["instructions"] = instructions, ["tags"] = tags, ["chain"] = chain }), CancellationToken.None).GetAwaiter().GetResult()!.ToString()!;
+
+    [Fact]
     public void SaveSkill_OmitsOptionalFields_AndEscapesYaml()
     {
         var registry = new SkillRegistry([], null, Path.Combine(this.root, "global"));

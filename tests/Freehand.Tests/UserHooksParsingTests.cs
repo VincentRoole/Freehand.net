@@ -46,6 +46,8 @@ public sealed class UserHooksParsingTests : IDisposable
             """);
 
         Assert.False(hooks.IsEmpty);
+        // 只配置了一个钩子也不算空。
+        Assert.False(UserHooks.Parse("""{"hooks": {"pre_bash": ["x"]}}""").IsEmpty);
         Assert.Equal([("echo hi", 15.0)], hooks.Specs(UserHooks.PreBash).Select(spec => (spec.Command, spec.TimeoutSeconds)));
         Assert.Equal([("a", 15.0), ("b", 15.0), ("c", 10.0)], hooks.Specs(UserHooks.PostBash).Select(Spec));
         Assert.Equal([("ok", 15.0), ("trim", 2.5)], hooks.Specs(UserHooks.PostTurn).Select(Spec));
