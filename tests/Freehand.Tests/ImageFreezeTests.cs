@@ -126,7 +126,8 @@ public sealed class ImageFreezeTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => AgentImage.FromDataContent(null!));
         Assert.Equal("image/jpeg", AgentImage.FromBase64(Convert.ToBase64String(Jpeg), "image/jpeg").Freeze(this.Work, this.Session, 0).MediaType);
 
-        var existing = new DataContent([.. Gif89, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x3B], "image/gif") { Name = "old.gif" };
+        var existingBytes = new byte[] { .. Gif89, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x3B };
+        var existing = new DataContent(existingBytes, "image/gif") { Name = "old.gif" };
         var frozen = AgentImage.FromDataContent(existing).Freeze(this.Work, this.Session, 0);
         Assert.Equal("image/gif", frozen.MediaType);
         Assert.Equal("old.gif", frozen.Name);
