@@ -62,7 +62,7 @@ internal sealed class ProviderStubHandler : HttpMessageHandler
         this.Requests.Add(new RecordedRequest(request.Method, request.RequestUri!, headers, body));
         if (this.responders.Count == 0)
         {
-            throw new InvalidOperationException("Сценарий подставного HTTP-обработчика исчерпан.");
+            throw new InvalidOperationException("假 HTTP 处理器的脚本已用完。");
         }
 
         return this.responders.Dequeue()(request, body);

@@ -80,7 +80,7 @@ public sealed class ProjectContextTests : IDisposable
         });
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         var task = this.model.Requests[0].Messages[1].Text;
         Assert.StartsWith(
@@ -94,7 +94,7 @@ public sealed class ProjectContextTests : IDisposable
             task,
             StringComparison.Ordinal);
         Assert.DoesNotContain("<project_instructions", task, StringComparison.Ordinal);
-        Assert.EndsWith("</context>\n\nзадача", task, StringComparison.Ordinal);
+        Assert.EndsWith("</context>\n\n任务", task, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class ProjectContextTests : IDisposable
         Directory.CreateDirectory(deep);
         if (!GitAvailable(repo))
         {
-            Assert.Skip("git недоступен");
+            Assert.Skip("git 不可用");
         }
 
         File.WriteAllText(Path.Combine(repo, "AGENTS.md"), "root agents");
@@ -209,7 +209,7 @@ public sealed class ProjectContextTests : IDisposable
         Directory.CreateDirectory(sub);
         if (!GitAvailable(repo))
         {
-            Assert.Skip("git недоступен");
+            Assert.Skip("git 不可用");
         }
 
         var home = Path.Combine(this.root, "home");

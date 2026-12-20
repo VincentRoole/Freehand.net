@@ -32,11 +32,11 @@ public sealed class FreehandAgentTests : IDisposable
     {
         AIAgent agent = this.NewAgent();
         this.model.Script.Enqueue(_ => FakeChatClient.Call(ShellName, "echo hi"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        var response = await agent.RunAsync("скажи hi", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("说出 hi", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", response.Text);
+        Assert.Equal("完成", response.Text);
         Assert.Equal(ChatRole.Assistant, Assert.Single(response.Messages).Role);
         Assert.Equal(2, this.model.Requests.Count);
         // 框架没有添加任何工具或指令：只有一个 shell 工具和内核系统提示词。
@@ -54,11 +54,11 @@ public sealed class FreehandAgentTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(ShellName, "echo hi"));
         // 模型的第二轮等待流读取器看到命令输出：没有真实流式传输，它就等不到。
         this.model.Script.Enqueue(_ => gate.Wait(TimeSpan.FromSeconds(20))
-            ? FakeChatClient.Reply("готово")
-            : throw new TimeoutException("обновления не пришли до завершения задачи"));
+            ? FakeChatClient.Reply("完成")
+            : throw new TimeoutException("任务结束前更新没有到达"));
         var kinds = new List<string>();
 
-        await foreach (var update in agent.RunStreamingAsync("скажи hi", cancellationToken: TestContext.Current.CancellationToken))
+        await foreach (var update in agent.RunStreamingAsync("说出 hi", cancellationToken: TestContext.Current.CancellationToken))
         {
             var kind = update.RawRepresentation switch
             {
@@ -77,7 +77,7 @@ public sealed class FreehandAgentTests : IDisposable
             }
         }
 
-        Assert.Equal(["text:запускаю", "call:echo hi", "result:hi", "meter", "text:готово", "meter", "final:готово"], kinds);
+        Assert.Equal(["text:正在运行", "call:echo hi", "result:hi", "meter", "text:完成", "meter", "final:完成"], kinds);
     }
 
     [Fact]
@@ -90,15 +90,15 @@ public sealed class FreehandAgentTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("2"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("3"));
 
-        await agent.RunAsync("раз", first, cancellationToken: TestContext.Current.CancellationToken);
-        await agent.RunAsync("два", second, cancellationToken: TestContext.Current.CancellationToken);
-        await agent.RunAsync("три", first, cancellationToken: TestContext.Current.CancellationToken);
+        await agent.RunAsync("一次", first, cancellationToken: TestContext.Current.CancellationToken);
+        await agent.RunAsync("两次", second, cancellationToken: TestContext.Current.CancellationToken);
+        await agent.RunAsync("三", first, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotEqual(((FreehandSession)first).Directory, ((FreehandSession)second).Directory);
         var texts = this.model.Requests[2].Messages.Select(m => m.Text).ToList();
-        Assert.Contains("раз", texts);
-        Assert.DoesNotContain("два", texts);
-        Assert.DoesNotContain("раз", this.model.Requests[1].Messages.Select(m => m.Text));
+        Assert.Contains("一次", texts);
+        Assert.DoesNotContain("两次", texts);
+        Assert.DoesNotContain("一次", this.model.Requests[1].Messages.Select(m => m.Text));
     }
 
     [Fact]
@@ -107,19 +107,19 @@ public sealed class FreehandAgentTests : IDisposable
         AIAgent agent = this.NewAgent();
         var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("1"));
-        await agent.RunAsync("раз", session, cancellationToken: TestContext.Current.CancellationToken);
+        await agent.RunAsync("一次", session, cancellationToken: TestContext.Current.CancellationToken);
         var json = await agent.SerializeSessionAsync(session, cancellationToken: TestContext.Current.CancellationToken);
 
         AIAgent restoredAgent = this.NewAgent();
         var restored = await restoredAgent.DeserializeSessionAsync(json, cancellationToken: TestContext.Current.CancellationToken);
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("2"));
-        await restoredAgent.RunAsync("два", restored, cancellationToken: TestContext.Current.CancellationToken);
+        await restoredAgent.RunAsync("两次", restored, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(((FreehandSession)session).Directory, ((FreehandSession)restored).Directory);
         var texts = this.model.Requests[1].Messages.Select(m => m.Text).ToList();
-        Assert.Contains("раз", texts);
-        Assert.Equal("два", texts[^1]);
-        Assert.Contains("два", File.ReadAllText(Path.Combine(((FreehandSession)restored).Directory, "context.json")));
+        Assert.Contains("一次", texts);
+        Assert.Equal("两次", texts[^1]);
+        Assert.Contains("两次", File.ReadAllText(Path.Combine(((FreehandSession)restored).Directory, "context.json")));
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class FreehandAgentTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
         {
-            await foreach (var update in agent.RunStreamingAsync("долгая", session, cancellationToken: cts.Token))
+            await foreach (var update in agent.RunStreamingAsync("漫长", session, cancellationToken: cts.Token))
             {
                 if (update.RawRepresentation is CommandStartedEvent)
                 {
@@ -143,7 +143,7 @@ public sealed class FreehandAgentTests : IDisposable
             }
         });
 
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"команда не прервана: {clock.Elapsed}");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"命令未被中断：{clock.Elapsed}");
         Assert.Contains("[cancelled by the user]", File.ReadAllText(Path.Combine(session.Directory, "context.json")));
     }
 
@@ -153,10 +153,10 @@ public sealed class FreehandAgentTests : IDisposable
         AIAgent agent = this.NewAgent();
         var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
         var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("вижу"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("看到了"));
         var message = new ChatMessage(ChatRole.User, new List<AIContent>
         {
-            new TextContent("смотри"),
+            new TextContent("看"),
             new DataContent(png, "image/png") { Name = "dot.png" },
         });
 
@@ -165,7 +165,7 @@ public sealed class FreehandAgentTests : IDisposable
         }
 
         var user = this.model.Requests[0].Messages.Last(m => m.Role == ChatRole.User);
-        Assert.Equal("смотри", Assert.Single(user.Contents.OfType<TextContent>()).Text);
+        Assert.Equal("看", Assert.Single(user.Contents.OfType<TextContent>()).Text);
         var image = Assert.Single(user.Contents.OfType<DataContent>());
         Assert.Equal(png, image.Data.ToArray());
         Assert.Contains("data:image/png;base64,", File.ReadAllText(Path.Combine(((FreehandSession)session).Directory, "context.json")));
@@ -178,24 +178,24 @@ public sealed class FreehandAgentTests : IDisposable
         var session = (FreehandSession)await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
         this.model.Script.Enqueue(_ =>
         {
-            Assert.True(agent.QueueMessage(session, "во время хода"));
+            Assert.True(agent.QueueMessage(session, "回合进行中"));
             return FakeChatClient.Call(ShellName, "echo hi");
         });
-        this.model.Script.Enqueue(messages => messages.Any(m => m.Role == ChatRole.User && m.Text == "во время хода")
+        this.model.Script.Enqueue(messages => messages.Any(m => m.Role == ChatRole.User && m.Text == "回合进行中")
             ? FakeChatClient.Reply("ok")
-            : throw new InvalidOperationException("очередное сообщение не дошло до модели"));
+            : throw new InvalidOperationException("排队的消息没有到达模型"));
 
-        var response = await agent.RunAsync("задача", session, cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("任务", session, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("ok", response.Text);
         Assert.Equal(2, this.model.Requests.Count);
 
         agent.AddUserContext(session, "I ran this command myself:\n$ echo shared\nshared");
         Assert.Equal(2, this.model.Requests.Count);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("дальше"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("继续"));
         response = await agent.RunAsync("next", session, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("дальше", response.Text);
+        Assert.Equal("继续", response.Text);
         Assert.Contains(this.model.Requests[2].Messages, m =>
             m.Role == ChatRole.User && m.Text.Contains("echo shared", StringComparison.Ordinal));
         Assert.Contains("echo shared", File.ReadAllText(Path.Combine(session.Directory, "context.json")), StringComparison.Ordinal);

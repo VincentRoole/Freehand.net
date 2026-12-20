@@ -46,12 +46,12 @@ public sealed class Round2AgentDetailsTests : IDisposable
             model.Script.Enqueue(_ => throw DnsFailure());
         }
 
-        model.Script.Enqueue(_ => FakeChatClient.Reply("после сети"));
+        model.Script.Enqueue(_ => FakeChatClient.Reply("网络恢复后"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
-        Assert.Equal("после сети", result.Summary);
+        Assert.Equal("网络恢复后", result.Summary);
         Assert.Equal(5, model.Requests.Count);
         var retries = events.OfType<RetryEvent>().Where(e => e.Layer == "connection").ToList();
         Assert.Equal(4, retries.Count);
@@ -67,7 +67,7 @@ public sealed class Round2AgentDetailsTests : IDisposable
         model.Script.Enqueue(_ => throw DnsFailure());
         model.Script.Enqueue(_ => throw DnsFailure());
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Equal(2, model.Requests.Count);
@@ -85,25 +85,25 @@ public sealed class Round2AgentDetailsTests : IDisposable
         {
             entered.Release();
             release.Wait(TimeSpan.FromSeconds(10));
-            return FakeChatClient.Reply("первый");
+            return FakeChatClient.Reply("第一个");
         });
-        var run = Task.Run(() => firstAgent.RunAsync("раз", TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
+        var run = Task.Run(() => firstAgent.RunAsync("一次", TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
         await entered.WaitAsync(TestContext.Current.CancellationToken);
 
         var secondModel = new FakeChatClient();
         var secondAgent = this.NewAgent(secondModel);
         var busy = await Assert.ThrowsAsync<SessionBusyException>(
-            () => secondAgent.RunAsync("два", TestContext.Current.CancellationToken));
+            () => secondAgent.RunAsync("两次", TestContext.Current.CancellationToken));
         Assert.Contains("already running in another Freehand process", busy.Message, StringComparison.Ordinal);
-        Assert.Throws<SessionBusyException>(() => secondAgent.AddUserContext("общий вывод"));
+        Assert.Throws<SessionBusyException>(() => secondAgent.AddUserContext("共享输出"));
         Assert.Empty(secondModel.Requests);
 
         release.Release();
-        Assert.Equal("первый", await run);
+        Assert.Equal("第一个", await run);
 
-        secondModel.Script.Enqueue(_ => FakeChatClient.Reply("второй"));
-        var reply = await secondAgent.RunAsync("два", TestContext.Current.CancellationToken);
-        Assert.Equal("второй", reply);
+        secondModel.Script.Enqueue(_ => FakeChatClient.Reply("第二个"));
+        var reply = await secondAgent.RunAsync("两次", TestContext.Current.CancellationToken);
+        Assert.Equal("第二个", reply);
         Assert.Single(secondModel.Requests);
     }
 }

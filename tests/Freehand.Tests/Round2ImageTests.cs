@@ -38,14 +38,14 @@ public sealed class Round2ImageTests : IDisposable
     public async Task RunAsync_WithImageBytes_FreezesBlobAndKeepsImageInContext()
     {
         var agent = this.NewAgent();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("вижу"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("看到了"));
 
-        var reply = await agent.RunAsync("смотри", [AgentImage.FromBytes(Png, "image/png")], TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("看", [AgentImage.FromBytes(Png, "image/png")], TestContext.Current.CancellationToken);
 
-        Assert.Equal("вижу", reply);
+        Assert.Equal("看到了", reply);
         var user = this.model.Requests[0].Messages[1];
         Assert.Equal(ChatRole.User, user.Role);
-        Assert.Equal("смотри", Assert.Single(user.Contents.OfType<TextContent>()).Text);
+        Assert.Equal("看", Assert.Single(user.Contents.OfType<TextContent>()).Text);
         var image = Assert.Single(user.Contents.OfType<DataContent>());
         Assert.Equal("image/png", image.MediaType);
         Assert.Equal(Png, image.Data.ToArray());
@@ -64,7 +64,7 @@ public sealed class Round2ImageTests : IDisposable
             .ToList();
         var userEvent = journal.First(e => e["kind"]!.GetValue<string>() == "user");
         Assert.Equal(1, userEvent["images"]!.GetValue<int>());
-        Assert.Equal("смотри", userEvent["text"]!.GetValue<string>());
+        Assert.Equal("看", userEvent["text"]!.GetValue<string>());
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class Round2ImageTests : IDisposable
         var agent = this.NewAgent();
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("картинка", AgentImage.FromPath("dot.png"), TestContext.Current.CancellationToken);
+        await agent.RunAsync("图片", AgentImage.FromPath("dot.png"), TestContext.Current.CancellationToken);
 
         var image = Assert.Single(this.model.Requests[0].Messages[1].Contents.OfType<DataContent>());
         Assert.Equal("image/png", image.MediaType);
@@ -87,13 +87,13 @@ public sealed class Round2ImageTests : IDisposable
     public async Task RunAsync_WithDataContent_AndQueueMessage_FreezesAndSends()
     {
         var agent = this.NewAgent();
-        agent.QueueMessage("из очереди", [AgentImage.FromDataContent(new DataContent(Png, "image/png"))]);
+        agent.QueueMessage("来自队列", [AgentImage.FromDataContent(new DataContent(Png, "image/png"))]);
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("первое", TestContext.Current.CancellationToken);
+        await agent.RunAsync("第一条", TestContext.Current.CancellationToken);
 
         var second = this.model.Requests[0].Messages[2];
-        Assert.Equal("из очереди", Assert.Single(second.Contents.OfType<TextContent>()).Text);
+        Assert.Equal("来自队列", Assert.Single(second.Contents.OfType<TextContent>()).Text);
         Assert.Single(second.Contents.OfType<DataContent>());
     }
 
@@ -103,7 +103,7 @@ public sealed class Round2ImageTests : IDisposable
         Directory.CreateDirectory(this.Work);
         File.WriteAllText(Path.Combine(this.Work, "fake.png"), "<html>not an image</html>");
         var agent = this.NewAgent();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("не должно быть"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("不应出现"));
 
         var notImage = await Assert.ThrowsAsync<InvalidOperationException>(
             () => agent.RunAsync("x", AgentImage.FromPath("fake.png"), TestContext.Current.CancellationToken));

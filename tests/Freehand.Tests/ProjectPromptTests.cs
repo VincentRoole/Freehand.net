@@ -33,7 +33,7 @@ public sealed class ProjectPromptTests : IDisposable
         });
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         var system = this.model.Requests[0].Messages[0];
         Assert.Equal(ChatRole.System, system.Role);
@@ -88,7 +88,7 @@ public sealed class ProjectPromptTests : IDisposable
             directory => new AgentOptions { SessionDirectory = directory, WorkingDirectory = work });
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("задача", cancellationToken: TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Contains(
             $"Project: {work} is the project — ",

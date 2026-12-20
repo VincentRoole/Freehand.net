@@ -258,7 +258,7 @@ public sealed partial class Agent
         var root = JsonNode.Parse(raw);
         var items = root is JsonArray ? root : root?["items"];
         return items?.Deserialize<List<ChatMessage>>(JsonOptions)
-               ?? throw new JsonException("ожидается {\"items\": [ {...}, ... ]}");
+               ?? throw new JsonException("上下文内容应形如 {\"items\": [ {...}, ... ]}");
     }
 
 }

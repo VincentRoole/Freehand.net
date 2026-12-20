@@ -28,38 +28,38 @@ public sealed class SkillTests : IDisposable
         File.WriteAllText(Path.Combine(localDir, "SKILL.md"), """
             ---
             name: deploy
-            description: Локальный деплой проекта
+            description: 项目的本地部署
             ---
-            # Инструкция локального деплоя
-            Запусти deploy.sh
+            # 本地部署说明
+            运行 deploy.sh
             """);
 
         File.WriteAllText(Path.Combine(globalDir, "SKILL.md"), """
             ---
             name: deploy
-            description: Глобальный деплой
+            description: 全局部署
             ---
-            Глобальная инструкция
+            全局说明
             """);
 
         File.WriteAllText(Path.Combine(extraDir, "SKILL.md"), """
             ---
             name: lint
             description: >
-              Проверка стиля кода
-              перед коммитом
+              代码风格检查
+              提交之前
             ---
-            Запусти dotnet format
+            运行 dotnet format
             """);
 
         var registry = SkillRegistry.Discover(workdir, home);
 
         Assert.True(registry.TryGet("deploy", out var deploy));
         Assert.NotNull(deploy);
-        Assert.Equal("Локальный деплой проекта", deploy.Description);
+        Assert.Equal("项目的本地部署", deploy.Description);
         Assert.True(registry.TryGet("lint", out var lint));
         Assert.NotNull(lint);
-        Assert.Contains("Проверка стиля кода", lint.Description);
+        Assert.Contains("代码风格检查", lint.Description);
 
         var prompt = registry.BuildSystemPromptSection();
         Assert.NotNull(prompt);
@@ -72,8 +72,8 @@ public sealed class SkillTests : IDisposable
             new AIFunctionArguments(new Dictionary<string, object?> { ["name"] = "deploy" }),
             TestContext.Current.CancellationToken);
         var loadedText = loaded?.ToString() ?? string.Empty;
-        Assert.Contains("Инструкция локального деплоя", loadedText);
-        Assert.DoesNotContain("Глобальная инструкция", loadedText);
+        Assert.Contains("本地部署说明", loadedText);
+        Assert.DoesNotContain("全局说明", loadedText);
 
         var missing = await tool.InvokeAsync(
             new AIFunctionArguments(new Dictionary<string, object?> { ["name"] = "unknown" }),
@@ -105,8 +105,8 @@ public sealed class SkillTests : IDisposable
             new AIFunctionArguments(new Dictionary<string, object?>
             {
                 ["name"] = "PDF to Markdown Pipeline",
-                ["description"] = "Конвертирует PDF в Markdown и очищает таблицы",
-                ["instructions"] = "1. Запусти scripts/convert.py input.pdf\n2. Проверь выходной .md",
+                ["description"] = "把 PDF 转为 Markdown 并清理表格",
+                ["instructions"] = "1. 运行 scripts/convert.py input.pdf\n2. 检查输出的 .md",
                 ["category"] = "pipeline",
                 ["tags"] = "pdf, markdown, converter",
                 ["chain"] = "extract-pdf-text, clean-markdown",

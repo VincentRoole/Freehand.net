@@ -34,7 +34,7 @@ public sealed class ToolPairRepairTests : IDisposable
         new FunctionCallContent(id, tool, new Dictionary<string, object?>
         {
             ["command"] = JsonSerializer.SerializeToElement("echo hi"),
-            ["description"] = JsonSerializer.SerializeToElement("проверка"),
+            ["description"] = JsonSerializer.SerializeToElement("检查"),
         }),
     ]);
 
@@ -54,12 +54,12 @@ public sealed class ToolPairRepairTests : IDisposable
     public async Task Resume_WithOpenToolCall_AddsNoResultAndNote()
     {
         var agent = this.NewAgent();
-        this.WriteContext(new ChatMessage(ChatRole.User, "старая задача"), OpenCall("call-1", agent.Shell.Name));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.WriteContext(new ChatMessage(ChatRole.User, "旧任务"), OpenCall("call-1", agent.Shell.Name));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        var result = await agent.RunAsync("новая", TestContext.Current.CancellationToken);
+        var result = await agent.RunAsync("新", TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", result);
+        Assert.Equal("完成", result);
         var request = this.model.Requests[0].Messages;
         var callIndex = request.ToList().FindIndex(m => m.Contents.OfType<FunctionCallContent>().Any(c => c.CallId == "call-1"));
         var resultMessage = request[callIndex + 1];
@@ -76,17 +76,17 @@ public sealed class ToolPairRepairTests : IDisposable
     public async Task Error400Unpaired_RepairsPairsAndRetries()
     {
         var agent = this.NewAgent();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый"));
-        await agent.RunAsync("раз", TestContext.Current.CancellationToken);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个"));
+        await agent.RunAsync("一次", TestContext.Current.CancellationToken);
         File.Delete(Path.Combine(this.Session, "context.last_good.json"));
-        this.WriteContext(new ChatMessage(ChatRole.User, "старая задача"), OpenCall("call-9", agent.Shell.Name));
+        this.WriteContext(new ChatMessage(ChatRole.User, "旧任务"), OpenCall("call-9", agent.Shell.Name));
         this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "No tool output found for function call call-9"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个"));
 
-        var result = await agent.RunTurnAsync("два", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("两次", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
-        Assert.Equal("второй", result.Summary);
+        Assert.Equal("第二个", result.Summary);
         Assert.Equal(3, this.model.Requests.Count);
         var request = this.model.Requests[2].Messages;
         var toolResult = request.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single(r => r.CallId == "call-9");

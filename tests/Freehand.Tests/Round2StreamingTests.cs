@@ -52,42 +52,42 @@ public sealed class Round2StreamingTests : IDisposable
         var args = new Dictionary<string, object?>
         {
             ["command"] = JsonSerializer.SerializeToElement("echo streamed"),
-            ["description"] = JsonSerializer.SerializeToElement("проверка"),
+            ["description"] = JsonSerializer.SerializeToElement("检查"),
         };
         client.Script.Enqueue((_, _) => Yield([
-            new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("Смотрю ")]),
-            new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent("Думаю")]),
+            new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("正在看 ")]),
+            new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent("思考中")]),
             new ChatResponseUpdate(ChatRole.Assistant, [new FunctionCallContent("call_1", agent.Shell.Name, args)])
             {
                 FinishReason = ChatFinishReason.ToolCalls,
             },
         ]));
         client.Script.Enqueue((_, _) => Yield([
-            new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("гото")]),
-            new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("во")])
+            new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("完")]),
+            new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("成")])
             {
                 FinishReason = ChatFinishReason.Stop,
-                Contents = [new TextContent("во")],
+                Contents = [new TextContent("成")],
             },
         ]));
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", reply);
+        Assert.Equal("完成", reply);
         Assert.Equal(2, client.StreamRequests.Count);
         Assert.Equal(0, client.ResponseRequests);
         var deltas = events.OfType<ModelTextDeltaEvent>().Select(e => e.Text).ToList();
-        Assert.Contains("Смотрю ", deltas);
-        Assert.Contains("гото", deltas);
-        Assert.Contains("во", deltas);
-        Assert.Equal("Думаю", Assert.Single(events.OfType<ModelThinkingDeltaEvent>()).Text);
+        Assert.Contains("正在看 ", deltas);
+        Assert.Contains("完", deltas);
+        Assert.Contains("成", deltas);
+        Assert.Equal("思考中", Assert.Single(events.OfType<ModelThinkingDeltaEvent>()).Text);
         var toolDelta = Assert.Single(events.OfType<ModelToolCallDeltaEvent>());
         Assert.Equal("call_1", toolDelta.CallId);
         Assert.Equal(agent.Shell.Name, toolDelta.Name);
         Assert.Contains("echo streamed", toolDelta.ArgumentsDelta);
         // 完整事件仍保留给原有的监听器
-        Assert.Contains(events.OfType<ModelThinkingEvent>(), e => e.Text == "Думаю");
-        Assert.Contains(events.OfType<ModelTextEvent>(), e => e.Text == "готово");
+        Assert.Contains(events.OfType<ModelThinkingEvent>(), e => e.Text == "思考中");
+        Assert.Contains(events.OfType<ModelTextEvent>(), e => e.Text == "完成");
         var result = client.StreamRequests[1]
             .SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single().Result?.ToString();
         Assert.StartsWith("streamed\n[exit 0, ", result);
@@ -109,7 +109,7 @@ public sealed class Round2StreamingTests : IDisposable
             },
         ]));
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("ok", reply);
         Assert.Equal(2, client.StreamRequests.Count);
@@ -133,22 +133,22 @@ public sealed class Round2StreamingTests : IDisposable
         agent.Event += events.Add;
         client.Script.Enqueue((_, _) => Broken());
         client.Script.Enqueue((_, _) => Yield([
-            new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("готово")])
+            new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("完成")])
             {
                 FinishReason = ChatFinishReason.Stop,
             },
         ]));
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", reply);
+        Assert.Equal("完成", reply);
         Assert.Equal(2, client.StreamRequests.Count);
-        Assert.Equal("готово", Assert.Single(events.OfType<ModelTextEvent>()).Text);
+        Assert.Equal("完成", Assert.Single(events.OfType<ModelTextEvent>()).Text);
 
         static async IAsyncEnumerable<ChatResponseUpdate> Broken()
         {
             await Task.Yield();
-            yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("обрыв")]);
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("中断")]);
             throw new IOException("stream reset");
         }
     }
@@ -161,7 +161,7 @@ public sealed class Round2StreamingTests : IDisposable
         client.Script.Enqueue((_, _) => Broken());
         client.Script.Enqueue((_, _) => Broken());
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Equal(2, client.StreamRequests.Count);
@@ -170,7 +170,7 @@ public sealed class Round2StreamingTests : IDisposable
         static async IAsyncEnumerable<ChatResponseUpdate> Broken()
         {
             await Task.Yield();
-            yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("капля")]);
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextContent("水滴")]);
             throw new IOException("stream reset");
         }
     }
@@ -179,16 +179,16 @@ public sealed class Round2StreamingTests : IDisposable
     public async Task NonStreaming_IsStillUsedByDefault()
     {
         var model = new FakeChatClient();
-        model.Script.Enqueue(_ => FakeChatClient.Reply("обычный"));
+        model.Script.Enqueue(_ => FakeChatClient.Reply("普通"));
         var agent = new Agent(model, new AgentOptions
         {
             WorkingDirectory = Path.Combine(this.root, "work"),
             SessionDirectory = Path.Combine(this.root, "session"),
         });
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
-        Assert.Equal("обычный", reply);
+        Assert.Equal("普通", reply);
         Assert.Single(model.Requests);
     }
 }
@@ -206,7 +206,7 @@ internal sealed class StreamingChatClient : IChatClient
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         this.ResponseRequests++;
-        throw new NotSupportedException("ожидался стриминг");
+        throw new NotSupportedException("应出现流式输出");
     }
 
     public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
@@ -216,7 +216,7 @@ internal sealed class StreamingChatClient : IChatClient
         this.StreamRequests.Add(list);
         if (this.Script.Count == 0)
         {
-            throw new InvalidOperationException("Сценарий потоковой модели исчерпан.");
+            throw new InvalidOperationException("流式模型的脚本已用完。");
         }
 
         return this.Script.Dequeue()(list, cancellationToken);

@@ -39,15 +39,15 @@ public sealed class AgentTests : IDisposable
     {
         var agent = this.NewAgent();
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo hi"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        var result = await agent.RunAsync("скажи hi", TestContext.Current.CancellationToken);
+        var result = await agent.RunAsync("说出 hi", TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", result);
+        Assert.Equal("完成", result);
         Assert.Equal(2, this.model.Requests.Count);
         var second = this.model.Requests[1].Messages;
         Assert.Equal(ChatRole.System, second[0].Role);
-        Assert.Equal("скажи hi", second[1].Text);
+        Assert.Equal("说出 hi", second[1].Text);
         var toolResult = second.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single();
         Assert.StartsWith("hi\n[exit 0, ", toolResult.Result?.ToString());
         var tool = Assert.Single(this.model.Requests[0].Options!.Tools!);
@@ -73,11 +73,11 @@ public sealed class AgentTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo first"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         var second = this.model.Requests[1].Messages;
         Assert.Equal("EDITED", second[1].Text);
-        Assert.DoesNotContain(second, m => m.Text == "задача");
+        Assert.DoesNotContain(second, m => m.Text == "任务");
         Assert.Contains(second[1].Contents, c => c is DataContent { MediaType: "image/png" });
         // 当前回合的消息（调用及其结果）位于文件中版本之后
         Assert.IsType<FunctionCallContent>(Assert.Single(second[2].Contents, c => c is FunctionCallContent));
@@ -89,32 +89,32 @@ public sealed class AgentTests : IDisposable
     public async Task ContextFileEditedBetweenTasks_IsPickedUp()
     {
         var agent = this.NewAgent();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый"));
-        await agent.RunAsync("раз", TestContext.Current.CancellationToken);
-        File.WriteAllText(agent.ContextPath, """{"items": [{"role": "user", "contents": [{"$type": "text", "text": "ПРАВКА"}]}]}""");
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个"));
+        await agent.RunAsync("一次", TestContext.Current.CancellationToken);
+        File.WriteAllText(agent.ContextPath, """{"items": [{"role": "user", "contents": [{"$type": "text", "text": "修改"}]}]}""");
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个"));
 
-        await agent.RunAsync("два", TestContext.Current.CancellationToken);
+        await agent.RunAsync("两次", TestContext.Current.CancellationToken);
 
         var texts = this.model.Requests[1].Messages.Skip(1).Select(m => m.Text).ToList();
-        Assert.Equal("ПРАВКА", texts[0]);
-        Assert.DoesNotContain("раз", texts);
-        Assert.Equal("два", texts[^1]);
+        Assert.Equal("修改", texts[0]);
+        Assert.DoesNotContain("一次", texts);
+        Assert.Equal("两次", texts[^1]);
     }
 
     [Fact]
     public async Task BrokenContextFile_KeepsPreviousContext_AndTellsModel()
     {
         var agent = this.NewAgent();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый"));
-        await agent.RunAsync("раз", TestContext.Current.CancellationToken);
-        File.WriteAllText(agent.ContextPath, "{ не json");
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个"));
+        await agent.RunAsync("一次", TestContext.Current.CancellationToken);
+        File.WriteAllText(agent.ContextPath, "{ 不是 json");
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个"));
 
-        await agent.RunAsync("два", TestContext.Current.CancellationToken);
+        await agent.RunAsync("两次", TestContext.Current.CancellationToken);
 
         var messages = this.model.Requests[1].Messages;
-        Assert.Contains(messages, m => m.Text == "раз");
+        Assert.Contains(messages, m => m.Text == "一次");
         Assert.Contains(messages, m => m.Text.Contains("could not be loaded"));
     }
 
@@ -125,7 +125,7 @@ public sealed class AgentTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo a"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         var lines = this.events.OfType<MeterEvent>().Select(e => e.Line).ToList();
         Assert.Equal(2, lines.Count);
@@ -148,7 +148,7 @@ public sealed class AgentTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo a"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         var lines = this.events.OfType<MeterEvent>().Select(e => e.Line).ToList();
         Assert.Contains(" | $1.80 | ", lines[0]);
@@ -170,7 +170,7 @@ public sealed class AgentTests : IDisposable
         ])));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         var results = this.model.Requests[1].Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>()
             .Select(r => r.Result?.ToString()).ToList();
@@ -195,9 +195,9 @@ public sealed class AgentTests : IDisposable
         };
         var watch = Stopwatch.StartNew();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => agent.RunAsync("долгая", cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => agent.RunAsync("漫长", cts.Token));
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"отмена заняла {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15), $"取消耗时 {watch.Elapsed}");
         var last = agent.Messages[^1];
         Assert.Equal(ChatRole.Tool, last.Role);
         Assert.Equal("[cancelled by the user]", Assert.IsType<FunctionResultContent>(Assert.Single(last.Contents)).Result);
@@ -208,16 +208,16 @@ public sealed class AgentTests : IDisposable
     public async Task NewAgent_ContinuesSessionFromContextFile()
     {
         var first = this.NewAgent();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый"));
-        await first.RunAsync("раз", TestContext.Current.CancellationToken);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个"));
+        await first.RunAsync("一次", TestContext.Current.CancellationToken);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个"));
 
-        await this.NewAgent().RunAsync("два", TestContext.Current.CancellationToken);
+        await this.NewAgent().RunAsync("两次", TestContext.Current.CancellationToken);
 
         var texts = this.model.Requests[1].Messages.Select(m => m.Text).ToList();
-        Assert.Contains("раз", texts);
-        Assert.Contains("первый", texts);
-        Assert.Equal("два", texts[^1]);
+        Assert.Contains("一次", texts);
+        Assert.Contains("第一个", texts);
+        Assert.Equal("两次", texts[^1]);
     }
 
     [Fact]
@@ -234,9 +234,9 @@ public sealed class AgentTests : IDisposable
     public async Task MeterEvent_IncludesStructuredUsageSnapshot()
     {
         var agent = this.NewAgent(new ModelPricing(2000m, 8000m, 500m));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        await agent.RunAsync("привет", TestContext.Current.CancellationToken);
+        await agent.RunAsync("你好", TestContext.Current.CancellationToken);
 
         var meter = Assert.Single(this.events.OfType<MeterEvent>());
         Assert.NotNull(meter.Usage);
@@ -271,7 +271,7 @@ public sealed class AgentTests : IDisposable
         ])));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("done"));
 
-        var reply = await agent.RunAsync("проверь инструменты", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("检查工具", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", reply);
         Assert.Contains("Extra prompt section", agent.SystemPrompt);
@@ -288,21 +288,21 @@ public sealed class AgentTests : IDisposable
     public async Task SwitchClient_PreservesConversationHistoryAndUpdatesLimits()
     {
         var agent = this.NewAgent();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ первой модели"));
-        await agent.RunAsync("первый вопрос", TestContext.Current.CancellationToken);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个模型的回答"));
+        await agent.RunAsync("第一个问题", TestContext.Current.CancellationToken);
 
         var secondModel = new FakeChatClient();
-        secondModel.Script.Enqueue(_ => FakeChatClient.Reply("ответ второй модели"));
+        secondModel.Script.Enqueue(_ => FakeChatClient.Reply("第二个模型的回答"));
         agent.SwitchClient(secondModel, contextWindow: 200_000, maxOutputTokens: 16_000);
 
-        var secondReply = await agent.RunAsync("второй вопрос", TestContext.Current.CancellationToken);
+        var secondReply = await agent.RunAsync("第二个问题", TestContext.Current.CancellationToken);
 
-        Assert.Equal("ответ второй модели", secondReply);
+        Assert.Equal("第二个模型的回答", secondReply);
         Assert.Single(secondModel.Requests);
         var sentTexts = secondModel.Requests[0].Messages.Select(m => m.Text).ToList();
-        Assert.Contains("первый вопрос", sentTexts);
-        Assert.Contains("ответ первой модели", sentTexts);
-        Assert.Equal("второй вопрос", sentTexts[^1]);
+        Assert.Contains("第一个问题", sentTexts);
+        Assert.Contains("第一个模型的回答", sentTexts);
+        Assert.Equal("第二个问题", sentTexts[^1]);
         Assert.Equal(200_000, agent.Usage.ContextWindow);
         Assert.Equal(2, agent.Usage.Turn);
     }
@@ -315,18 +315,18 @@ public sealed class AgentTests : IDisposable
 
         this.model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant,
         [
-            new TextReasoningContent("Сначала подумаю о задаче."),
-            new TextContent("<think>Дополнительная мысль</think>\nИтоговый ответ."),
+            new TextReasoningContent("先思考一下任务。"),
+            new TextContent("<think>补充思考</think>\n最终回答。"),
         ])));
 
-        var reply = await agent.RunAsync("подумай", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("想一想", TestContext.Current.CancellationToken);
 
-        Assert.Equal("Итоговый ответ.", reply);
+        Assert.Equal("最终回答。", reply);
         Assert.Equal(ReasoningEffort.Low, this.model.Requests[0].Options?.Reasoning?.Effort);
         var thinking = Assert.Single(this.events.OfType<ModelThinkingEvent>());
-        Assert.Contains("Сначала подумаю о задаче.", thinking.Text);
-        Assert.Contains("Дополнительная мысль", thinking.Text);
+        Assert.Contains("先思考一下任务。", thinking.Text);
+        Assert.Contains("补充思考", thinking.Text);
         var textEvent = Assert.Single(this.events.OfType<ModelTextEvent>());
-        Assert.Equal("Итоговый ответ.", textEvent.Text);
+        Assert.Equal("最终回答。", textEvent.Text);
     }
 }

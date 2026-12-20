@@ -74,7 +74,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options());
         this.model.Script.Enqueue(_ => throw new ModelRequestException(401, "bad key"));
 
-        var error = await Assert.ThrowsAsync<AgentRunException>(() => agent.RunAsync("задача", this.Token));
+        var error = await Assert.ThrowsAsync<AgentRunException>(() => agent.RunAsync("任务", this.Token));
 
         Assert.Contains("did not accept the API key (HTTP 401): bad key", error.Message, StringComparison.Ordinal);
     }
@@ -109,7 +109,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options());
         this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "Unsupported parameter: reasoning_effort"));
 
-        var result = await agent.RunTurnAsync("задача", this.Token);
+        var result = await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal("error", result.Status);
         Assert.Contains("HTTP 400", result.Summary, StringComparison.Ordinal);
@@ -123,7 +123,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options());
         this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "the model's context window is full"));
 
-        var result = await agent.RunTurnAsync("задача", this.Token);
+        var result = await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal("context_full", result.Status);
         Assert.Contains("the context no longer fits the model's window", result.Summary, StringComparison.Ordinal);
@@ -146,7 +146,7 @@ public sealed class CoreAgentPinTests : IDisposable
             Usage = new UsageDetails { InputTokenCount = 10, OutputTokenCount = 2 },
         });
 
-        var result = await agent.RunTurnAsync("задача", this.Token);
+        var result = await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal("answer", result.Summary);
         Assert.Contains(events.OfType<ModelThinkingEvent>(), e => e.Text == "secret reasoning");
@@ -166,7 +166,7 @@ public sealed class CoreAgentPinTests : IDisposable
             FinishReason = ChatFinishReason.Stop,
         });
 
-        await agent.RunTurnAsync("задача", this.Token);
+        await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Contains(
             agent.Messages.SelectMany(m => m.Contents).OfType<TextReasoningContent>(),
@@ -182,7 +182,7 @@ public sealed class CoreAgentPinTests : IDisposable
         agent.Event += events.Add;
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("visible <think>hidden to the end"));
 
-        var result = await agent.RunTurnAsync("задача", this.Token);
+        var result = await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal("visible", result.Summary);
         Assert.Equal("hidden to the end", Assert.Single(events.OfType<ModelThinkingEvent>()).Text);
@@ -199,7 +199,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options(globalMemory: globalMemory, projectMemory: projectMemory));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunTurnAsync("задача", this.Token);
+        await agent.RunTurnAsync("任务", this.Token);
 
         var first = this.model.Requests[0].Messages[1].Text;
         Assert.StartsWith("[harness] Memory files, loaded at the start of this session.", first, StringComparison.Ordinal);
@@ -221,7 +221,7 @@ public sealed class CoreAgentPinTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
         using var held = new FileStream(globalMemory, FileMode.Open, FileAccess.Read, FileShare.None);
 
-        await agent.RunTurnAsync("задача", this.Token);
+        await agent.RunTurnAsync("任务", this.Token);
 
         var first = this.model.Requests[0].Messages[1].Text;
         Assert.Contains("(could not be read: ", first, StringComparison.Ordinal);
@@ -314,13 +314,13 @@ public sealed class CoreAgentPinTests : IDisposable
             new FunctionCallContent("call-1", shell, new Dictionary<string, object?>
             {
                 ["command"] = JsonSerializer.SerializeToElement("echo hi"),
-                ["description"] = JsonSerializer.SerializeToElement("проверка"),
+                ["description"] = JsonSerializer.SerializeToElement("检查"),
             }),
         ]);
         Directory.CreateDirectory(this.Session);
         File.WriteAllText(
             Path.Combine(this.Session, "context.json"),
-            new JsonObject { ["items"] = JsonSerializer.SerializeToNode(new List<ChatMessage> { new(ChatRole.User, "старая задача"), open }, options) }.ToJsonString(options));
+            new JsonObject { ["items"] = JsonSerializer.SerializeToNode(new List<ChatMessage> { new(ChatRole.User, "旧任务"), open }, options) }.ToJsonString(options));
         var agent = new Agent(this.model, this.Options());
 
         agent.AddUserContext("my own note");
@@ -352,7 +352,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options());
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunTurnAsync("задача", this.Token);
+        await agent.RunTurnAsync("任务", this.Token);
 
         var options = this.model.Requests[0].Options!;
         var extra = JsonNode.Parse(options.AdditionalProperties!["request_extra"]!.ToString()!)!.AsObject();
@@ -378,7 +378,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options());
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunTurnAsync("задача", this.Token);
+        await agent.RunTurnAsync("任务", this.Token);
 
         var additional = this.model.Requests[0].Options!.AdditionalProperties!;
         Assert.Equal("{\"temperature\":0}", additional["request_extra"]);
@@ -403,7 +403,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options());
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunTurnAsync("задача", this.Token);
+        await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal(expected, this.model.Requests[0].Options!.Reasoning?.Effort);
     }
@@ -414,7 +414,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options(retryBudget: 0.001, retryDelay: TimeSpan.FromSeconds(1)));
         this.model.Script.Enqueue(_ => throw new ModelRequestException(500, "boom", TimeSpan.FromSeconds(60)));
 
-        var result = await agent.RunTurnAsync("задача", this.Token);
+        var result = await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal("error", result.Status);
         Assert.Contains("is failing (HTTP 500): boom", result.Summary, StringComparison.Ordinal);
@@ -427,7 +427,7 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options(retryBudget: 0.5, retryDelay: TimeSpan.FromSeconds(1)));
         this.model.Script.Enqueue(_ => throw new IOException("connection reset by peer"));
 
-        var result = await agent.RunTurnAsync("задача", this.Token);
+        var result = await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal("error", result.Status);
         Assert.Contains("No answer from the service: the connection failed (IOException: connection reset by peer)", result.Summary, StringComparison.Ordinal);
@@ -442,7 +442,7 @@ public sealed class CoreAgentPinTests : IDisposable
         this.model.Script.Enqueue(_ => throw new HttpRequestException(
             "Connection refused", new SocketException((int)SocketError.ConnectionRefused)));
 
-        var result = await agent.RunTurnAsync("задача", this.Token);
+        var result = await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal("error", result.Status);
         Assert.Contains("No answer from 127.0.0.1: the connection was refused (is the service running at that address?)", result.Summary, StringComparison.Ordinal);
@@ -457,7 +457,7 @@ public sealed class CoreAgentPinTests : IDisposable
         this.model.Script.Enqueue(_ => throw new HttpRequestException(
             "name resolution", new SocketException((int)SocketError.HostNotFound)));
 
-        var result = await agent.RunTurnAsync("задача", this.Token);
+        var result = await agent.RunTurnAsync("任务", this.Token);
 
         Assert.Equal("error", result.Status);
         Assert.Contains("No answer from api.example.test: the service's address could not be found (DNS); check the network or api_base", result.Summary, StringComparison.Ordinal);
@@ -470,27 +470,27 @@ public sealed class CoreAgentPinTests : IDisposable
         var agent = new Agent(this.model, this.Options(compaction: new CompactionOptions { Enabled = true, ThresholdTokens = 1500, KeepRecentTokens = 10 }));
         var events = new List<AgentEvent>();
         agent.Event += events.Add;
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый ответ " + new string('b', 3000)));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个回答 " + new string('b', 3000)));
         this.model.Script.Enqueue(messages =>
         {
             if (messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal))
             {
                 // 摘要生成期间用户编辑了上下文文件。
                 File.AppendAllText(agent.ContextPath, " ");
-                return FakeChatClient.Reply("СВОДКА");
+                return FakeChatClient.Reply("摘要");
             }
 
-            return FakeChatClient.Reply("не ожидался основной запрос");
+            return FakeChatClient.Reply("不应出现主请求");
         });
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("третий ответ"));
-        await agent.RunTurnAsync("первый вопрос " + new string('q', 3000), this.Token);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第三个回答"));
+        await agent.RunTurnAsync("第一个问题 " + new string('q', 3000), this.Token);
 
-        var result = await agent.RunTurnAsync("второй вопрос " + new string('x', 30_000), this.Token);
+        var result = await agent.RunTurnAsync("第二个问题 " + new string('x', 30_000), this.Token);
 
-        Assert.Equal(("done", "третий ответ"), (result.Status, result.Summary));
+        Assert.Equal(("done", "第三个回答"), (result.Status, result.Summary));
         Assert.Contains(events.OfType<CompactionEvent>(), e => e.Kind == "failed"
                                                                && e.Error == "the transcript changed while summarizing; kept the edit");
-        Assert.Contains("первый вопрос", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.Contains("第一个问题", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(Path.Combine(this.Session, "log", "outputs"), "compaction-*.json"));
     }
 
@@ -501,19 +501,19 @@ public sealed class CoreAgentPinTests : IDisposable
         var events = new List<AgentEvent>();
         agent.Event += events.Add;
         var huge = new string('s', 20_000);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый ответ " + new string('b', 3000)));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个回答 " + new string('b', 3000)));
         this.model.Script.Enqueue(messages => messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal)
             ? FakeChatClient.Reply(huge)
-            : FakeChatClient.Reply("не ожидался основной запрос"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("третий ответ"));
-        await agent.RunTurnAsync("первый вопрос " + new string('q', 3000), this.Token);
+            : FakeChatClient.Reply("不应出现主请求"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第三个回答"));
+        await agent.RunTurnAsync("第一个问题 " + new string('q', 3000), this.Token);
 
-        var result = await agent.RunTurnAsync("второй вопрос " + new string('x', 30_000), this.Token);
+        var result = await agent.RunTurnAsync("第二个问题 " + new string('x', 30_000), this.Token);
 
-        Assert.Equal(("done", "третий ответ"), (result.Status, result.Summary));
+        Assert.Equal(("done", "第三个回答"), (result.Status, result.Summary));
         Assert.Contains(events.OfType<CompactionEvent>(), e => e.Kind == "failed"
                                                                && e.Error == "the summary would not reduce the context");
-        Assert.Contains("первый вопрос", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.Contains("第一个问题", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
         Assert.DoesNotContain(huge, File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
     }
 
@@ -528,14 +528,14 @@ public sealed class CoreAgentPinTests : IDisposable
                                "response_format": {}, "text": "t", "keep_me": "yes"}}
             """);
         var agent = new Agent(this.model, this.Options());
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый ответ " + new string('b', 3000)));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个回答 " + new string('b', 3000)));
         this.model.Script.Enqueue(messages => messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal)
-            ? FakeChatClient.Reply("СВОДКА")
-            : FakeChatClient.Reply("не ожидался основной запрос"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("третий ответ"));
-        await agent.RunTurnAsync("первый вопрос " + new string('q', 3000), this.Token);
+            ? FakeChatClient.Reply("摘要")
+            : FakeChatClient.Reply("不应出现主请求"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第三个回答"));
+        await agent.RunTurnAsync("第一个问题 " + new string('q', 3000), this.Token);
 
-        await agent.RunTurnAsync("второй вопрос " + new string('x', 30_000), this.Token);
+        await agent.RunTurnAsync("第二个问题 " + new string('x', 30_000), this.Token);
 
         Assert.Equal(3, this.model.Requests.Count);
         var summaryOptions = this.model.Requests[1].Options!;
@@ -554,13 +554,13 @@ public sealed class CoreAgentPinTests : IDisposable
             compaction: new CompactionOptions { KeepRecentTokens = 10 }));
         var events = new List<AgentEvent>();
         agent.Event += events.Add;
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый ответ"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй ответ"));
-        await agent.RunTurnAsync("первый вопрос " + new string('q', 20_000), this.Token);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个回答"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个回答"));
+        await agent.RunTurnAsync("第一个问题 " + new string('q', 20_000), this.Token);
 
-        var result = await agent.RunTurnAsync("второй вопрос", this.Token);
+        var result = await agent.RunTurnAsync("第二个问题", this.Token);
 
-        Assert.Equal(("done", "второй ответ"), (result.Status, result.Summary));
+        Assert.Equal(("done", "第二个回答"), (result.Status, result.Summary));
         Assert.Equal(2, this.model.Requests.Count);
         Assert.Contains(events.OfType<CompactionEvent>(), e => e.Kind == "failed"
                                                                && e.Error == "not enough context space to generate a summary");

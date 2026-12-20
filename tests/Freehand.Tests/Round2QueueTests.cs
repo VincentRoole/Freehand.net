@@ -36,26 +36,26 @@ public sealed class Round2QueueTests : IDisposable
         agent.Event += events.Add;
         this.model.Script.Enqueue(_ =>
         {
-            agent.QueueMessage("добавь это");
+            agent.QueueMessage("添加这个");
             return FakeChatClient.Call(agent.Shell.Name, "echo first");
         });
         this.model.Script.Enqueue(messages =>
         {
-            Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text == "добавь это");
-            return FakeChatClient.Reply("готово");
+            Assert.Contains(messages, m => m.Role == ChatRole.User && m.Text == "添加这个");
+            return FakeChatClient.Reply("完成");
         });
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", reply);
+        Assert.Equal("完成", reply);
         var second = this.model.Requests[1].Messages;
-        var queued = second.Last(m => m.Text == "добавь это");
+        var queued = second.Last(m => m.Text == "添加这个");
         Assert.Equal(ChatRole.User, queued.Role);
-        Assert.Single(events.OfType<QueuedMessageDeliveredEvent>(), e => e.Text == "добавь это");
+        Assert.Single(events.OfType<QueuedMessageDeliveredEvent>(), e => e.Text == "添加这个");
         var journal = File.ReadAllLines(Path.Combine(this.Session, "log", "journal.jsonl"))
             .Select(line => JsonNode.Parse(line)!.AsObject()).ToList();
         Assert.Contains(journal, e => e["kind"]!.GetValue<string>() == "user" &&
-                                      e["text"]!.GetValue<string>() == "добавь это" &&
+                                      e["text"]!.GetValue<string>() == "添加这个" &&
                                       e["queued"]!.GetValue<bool>());
     }
 
@@ -67,7 +67,7 @@ public sealed class Round2QueueTests : IDisposable
         agent.QueueMessage("b");
         agent.QueueMessage("b");
         Assert.True(agent.Unqueue("b"));
-        Assert.False(agent.Unqueue("нет"));
+        Assert.False(agent.Unqueue("无"));
         Assert.Equal(["a", "b"], agent.TakePending().Select(m => m.Text));
         Assert.Empty(agent.TakePending());
 
@@ -81,8 +81,8 @@ public sealed class Round2QueueTests : IDisposable
     public async Task AddUserContext_AppendsMessageWithoutModelTurn_AndIsSentNextTurn()
     {
         var agent = this.NewAgent();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый"));
-        await agent.RunAsync("раз", TestContext.Current.CancellationToken);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个"));
+        await agent.RunAsync("一次", TestContext.Current.CancellationToken);
 
         agent.AddUserContext("I ran this command myself:\n$ echo shared\nshared");
 
@@ -96,13 +96,13 @@ public sealed class Round2QueueTests : IDisposable
                                       e["text"]!.GetValue<string>().Contains("echo shared", StringComparison.Ordinal) &&
                                       e["context_only"]!.GetValue<bool>());
 
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй"));
-        var reply = await agent.RunAsync("дальше", TestContext.Current.CancellationToken);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个"));
+        var reply = await agent.RunAsync("继续", TestContext.Current.CancellationToken);
 
-        Assert.Equal("второй", reply);
+        Assert.Equal("第二个", reply);
         var texts = this.model.Requests[1].Messages.Select(m => m.Text).ToList();
         Assert.Contains(texts, t => t.Contains("echo shared", StringComparison.Ordinal));
-        Assert.Equal("дальше", texts[^1]);
+        Assert.Equal("继续", texts[^1]);
     }
 
     [Fact]
@@ -110,21 +110,21 @@ public sealed class Round2QueueTests : IDisposable
     {
         var agent = this.NewAgent();
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo first"));
-        this.model.Script.Enqueue(messages => messages.Any(m => m.Role == ChatRole.User && m.Text == "из другого потока")
-            ? FakeChatClient.Reply("второй")
-            : throw new InvalidOperationException("очередное сообщение не дошло"));
+        this.model.Script.Enqueue(messages => messages.Any(m => m.Role == ChatRole.User && m.Text == "来自另一个线程")
+            ? FakeChatClient.Reply("第二个")
+            : throw new InvalidOperationException("排队的消息未到达"));
         agent.Event += e =>
         {
             if (e is CommandStartedEvent)
             {
-                Task.Run(() => agent.QueueMessage("из другого потока"), TestContext.Current.CancellationToken).Wait();
+                Task.Run(() => agent.QueueMessage("来自另一个线程"), TestContext.Current.CancellationToken).Wait();
             }
         };
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
-        Assert.Equal("второй", reply);
+        Assert.Equal("第二个", reply);
         Assert.Equal(2, this.model.Requests.Count);
-        Assert.Contains("из другого потока", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.Contains("来自另一个线程", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
     }
 }

@@ -311,7 +311,9 @@ public sealed class UserHooks
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
-            return (-1, string.Empty, string.Empty, $"hook could not run ({ex.Message})");
+            // 带上 Win32 错误码：CreateProcess 的失败信息只有一句通用文字，错误码才能区分文件被占用、目录无效等原因。
+            var code = ex is System.ComponentModel.Win32Exception win32 ? $" (Win32 error {win32.NativeErrorCode})" : string.Empty;
+            return (-1, string.Empty, string.Empty, $"hook could not run ({ex.Message}{code})");
         }
         finally
         {

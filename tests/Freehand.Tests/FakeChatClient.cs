@@ -19,7 +19,7 @@ internal sealed class FakeChatClient : IChatClient
         this.Requests.Add((list, options));
         if (this.Script.Count == 0)
         {
-            throw new InvalidOperationException("Сценарий подставной модели исчерпан.");
+            throw new InvalidOperationException("假模型的脚本已用完。");
         }
 
         return Task.FromResult(this.Script.Dequeue()(list));
@@ -41,7 +41,7 @@ internal sealed class FakeChatClient : IChatClient
         var args = new Dictionary<string, object?>
         {
             ["command"] = JsonSerializer.SerializeToElement(command),
-            ["description"] = JsonSerializer.SerializeToElement("проверка"),
+            ["description"] = JsonSerializer.SerializeToElement("检查"),
         };
         if (timeoutSeconds is { } t)
         {
@@ -50,7 +50,7 @@ internal sealed class FakeChatClient : IChatClient
 
         return new ChatResponse(new ChatMessage(
             ChatRole.Assistant,
-            [new TextContent("запускаю"), new FunctionCallContent(Guid.NewGuid().ToString("N"), tool, args)]))
+            [new TextContent("正在运行"), new FunctionCallContent(Guid.NewGuid().ToString("N"), tool, args)]))
         {
             Usage = new UsageDetails { InputTokenCount = input, CachedInputTokenCount = cached, OutputTokenCount = output },
             FinishReason = ChatFinishReason.ToolCalls,

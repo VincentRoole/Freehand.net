@@ -45,7 +45,7 @@ public sealed class RetryTests : IDisposable
         this.model.Script.Enqueue(_ => throw new ModelRequestException(503, "busy"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
         Assert.Equal("ok", result.Summary);
@@ -61,7 +61,7 @@ public sealed class RetryTests : IDisposable
             this.model.Script.Enqueue(_ => throw new ModelRequestException(500, "server exploded"));
         }
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Equal(3, this.model.Requests.Count);
@@ -75,7 +75,7 @@ public sealed class RetryTests : IDisposable
         var agent = this.AgentWith();
         this.model.Script.Enqueue(_ => throw new ModelRequestException(401, "{\"error\":{\"message\":\"bad key\"}}"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Single(this.model.Requests);
@@ -91,7 +91,7 @@ public sealed class RetryTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
         var watch = Stopwatch.StartNew();
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
         Assert.Equal(2, this.model.Requests.Count);
@@ -105,7 +105,7 @@ public sealed class RetryTests : IDisposable
         this.model.Script.Enqueue(_ => throw new ModelRequestException(429, "rate limited"));
         this.model.Script.Enqueue(_ => throw new ModelRequestException(429, "rate limited"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Equal(2, this.model.Requests.Count);
@@ -119,7 +119,7 @@ public sealed class RetryTests : IDisposable
         this.model.Script.Enqueue(_ => throw new ModelRequestException(408, "timeout"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
         Assert.Equal(2, this.model.Requests.Count);
@@ -132,7 +132,7 @@ public sealed class RetryTests : IDisposable
         this.model.Script.Enqueue(_ => throw new ModelRequestException(
             500, "{\"error\":{\"code\":\"insufficient_quota\",\"message\":\"no quota\"}}"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Single(this.model.Requests);
@@ -151,7 +151,7 @@ public sealed class RetryTests : IDisposable
             });
         }
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Equal(3, this.model.Requests.Count);
@@ -171,7 +171,7 @@ public sealed class RetryTests : IDisposable
         });
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
         Assert.Equal("ok", result.Summary);
@@ -189,7 +189,7 @@ public sealed class RetryTests : IDisposable
                 "Connection refused", new SocketException((int)SocketError.ConnectionRefused)));
         }
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Equal(3, this.model.Requests.Count);
@@ -204,7 +204,7 @@ public sealed class RetryTests : IDisposable
         this.model.Script.Enqueue(_ => throw new HttpRequestException("reset", new IOException("reset")));
         this.model.Script.Enqueue(_ => throw new HttpRequestException("reset", new IOException("reset")));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Equal(2, this.model.Requests.Count);
@@ -219,7 +219,7 @@ public sealed class RetryTests : IDisposable
             "timeout", new TimeoutException("no answer in time")));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
         Assert.Equal(2, this.model.Requests.Count);

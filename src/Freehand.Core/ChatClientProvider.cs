@@ -9,7 +9,7 @@ namespace Freehand.Core;
 public sealed record ChatProviderSettings(string ApiKey, string Model, Uri? BaseUrl = null)
 {
     /// <summary>没有密钥：记录可能落入日志或错误消息中。</summary>
-    public override string ToString() => $"модель {this.Model}, endpoint {this.BaseUrl?.ToString() ?? "по умолчанию"}";
+    public override string ToString() => $"模型 {this.Model}，端点 {this.BaseUrl?.ToString() ?? "默认"}";
 }
 
 /// <summary>模型提供商：根据设置创建支持工具调用的 <see cref="IChatClient"/>。</summary>

@@ -20,7 +20,7 @@ public sealed class ShellTests : IDisposable
     private static Shell Bash()
     {
         var shell = Shell.Detect();
-        Assert.SkipUnless(shell.Name == "bash", "bash не найден");
+        Assert.SkipUnless(shell.Name == "bash", "未找到 bash");
         return shell;
     }
 
@@ -30,7 +30,7 @@ public sealed class ShellTests : IDisposable
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             .Select(d => Path.Combine(d, OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh"))
             .FirstOrDefault(File.Exists);
-        Assert.SkipWhen(path is null, "pwsh не найден");
+        Assert.SkipWhen(path is null, "未找到 pwsh");
         return new Shell("pwsh", path!);
     }
 
@@ -79,9 +79,9 @@ public sealed class ShellTests : IDisposable
     [Fact]
     public async Task Bash_CyrillicOutput_IsUtf8()
     {
-        var result = await Bash().RunAsync("echo 'привет, мир — ёЁ'", 30, this.work, TestContext.Current.CancellationToken);
+        var result = await Bash().RunAsync("echo '你好，世界 — 中文'", 30, this.work, TestContext.Current.CancellationToken);
 
-        Assert.Equal("привет, мир — ёЁ\n", result.Output);
+        Assert.Equal("你好，世界 — 中文\n", result.Output);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class ShellTests : IDisposable
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
 
-        Assert.All(pids, pid => Assert.False(Alive(pid), $"потомок {pid} пережил таймаут"));
+        Assert.All(pids, pid => Assert.False(Alive(pid), $"子进程 {pid} 在超时后仍存活"));
     }
 
     [Fact]
@@ -120,9 +120,9 @@ public sealed class ShellTests : IDisposable
             30, this.work, TestContext.Current.CancellationToken);
 
         Assert.Equal(0, result.ExitCode);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"вызов ждал {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"调用等待了 {watch.Elapsed}");
         var pid = int.Parse(result.Output.Trim());
-        Assert.True(Alive(pid), "отсоединённая задача должна пережить обычное завершение команды");
+        Assert.True(Alive(pid), "分离的任务应比命令的正常结束活得更久");
         Process.GetProcessById(pid).Kill();
     }
 
@@ -136,7 +136,7 @@ public sealed class ShellTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => Bash().RunAsync("sleep 100", 60, this.work, cts.Token));
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"отмена заняла {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"取消耗时 {watch.Elapsed}");
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed class ShellTests : IDisposable
                 await Task.Delay(10, TestContext.Current.CancellationToken);
             }
 
-            Assert.True(File.Exists(heartbeat), "команда не успела начать запись");
+            Assert.True(File.Exists(heartbeat), "命令没来得及开始写入");
             cts.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
             var before = (File.GetLastWriteTimeUtc(heartbeat), new FileInfo(heartbeat).Length);
@@ -186,9 +186,9 @@ public sealed class ShellTests : IDisposable
     public async Task Pwsh_CyrillicOutputAndExitCode()
     {
         var result = await Pwsh().RunAsync(
-            "Write-Output 'привет из pwsh'; pwsh -NoProfile -c 'exit 4'", 60, this.work, TestContext.Current.CancellationToken);
+            "Write-Output '你好，来自 pwsh'; pwsh -NoProfile -c 'exit 4'", 60, this.work, TestContext.Current.CancellationToken);
 
-        Assert.Contains("привет из pwsh", result.Output);
+        Assert.Contains("你好，来自 pwsh", result.Output);
         Assert.Equal(4, result.ExitCode);
     }
 
@@ -207,6 +207,6 @@ public sealed class ShellTests : IDisposable
             await Task.Delay(50, TestContext.Current.CancellationToken);
         }
 
-        Assert.False(Alive(pid), $"потомок {pid} пережил таймаут");
+        Assert.False(Alive(pid), $"子进程 {pid} 在超时后仍存活");
     }
 }

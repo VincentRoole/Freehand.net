@@ -282,7 +282,7 @@ public sealed class SessionConfigTests : IDisposable
     [Fact]
     public void Load_RejectsNonJson_AndNonObject()
     {
-        Assert.Contains("config.json is not valid JSON", this.LoadError("{ не json"));
+        Assert.Contains("config.json is not valid JSON", this.LoadError("{ 不是 json"));
         Assert.Equal($"{Path.Combine(this.root, "config.json")} must hold a JSON object ({{...}}).", this.LoadError("[1]"));
         Assert.Equal($"{Path.Combine(this.root, "config.json")} must hold a JSON object ({{...}}).", this.LoadError("\"text\""));
     }

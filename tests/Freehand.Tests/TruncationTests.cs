@@ -36,7 +36,7 @@ public sealed class TruncationTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, command));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         var outputPath = Path.Combine(this.Session, "log", "outputs", "t001_c1.txt");
         var toolResult = this.model.Requests[1].Messages
@@ -57,7 +57,7 @@ public sealed class TruncationTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo short-output"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         var outputPath = Path.Combine(this.Session, "log", "outputs", "t001_c1.txt");
         Assert.True(File.Exists(outputPath));

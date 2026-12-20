@@ -23,7 +23,7 @@ public sealed class ProviderCacheTests
         using var client = new OpenAIResponsesChatClientProvider().CreateChatClient(settings, handler);
         var options = new ChatOptions { AdditionalProperties = new() { ["session_id"] = SessionHex } };
 
-        var response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "привет")], options, TestContext.Current.CancellationToken);
+        var response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "你好")], options, TestContext.Current.CancellationToken);
 
         Assert.Equal("ok", response.Text);
         var request = Assert.Single(handler.Requests);

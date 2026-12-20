@@ -37,7 +37,7 @@ public sealed class Round2SessionFilesTests : IDisposable
         metadata.Project = "C:/project";
         metadata.Created = "2026-12-17T10:00:00+03:00";
         metadata.Interactive = true;
-        metadata.Title = "Название";
+        metadata.Title = "名称";
         metadata.Pinned = true;
         metadata.Worktree = new WorktreeMetadata("feature/x", "main");
         metadata.Save(dir);
@@ -45,7 +45,7 @@ public sealed class Round2SessionFilesTests : IDisposable
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "session.json")))!.AsObject();
         Assert.Equal(42, json["custom_key"]!.GetValue<int>());
         Assert.Equal("old", json["id"]!.GetValue<string>());
-        Assert.Equal("Название", json["title"]!.GetValue<string>());
+        Assert.Equal("名称", json["title"]!.GetValue<string>());
         Assert.True(json["pinned"]!.GetValue<bool>());
         Assert.True(json["interactive"]!.GetValue<bool>());
         Assert.Equal("feature/x", json["worktree"]!["branch"]!.GetValue<string>());
@@ -53,7 +53,7 @@ public sealed class Round2SessionFilesTests : IDisposable
         Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
 
         var loaded = SessionMetadata.Load(dir);
-        Assert.Equal("Название", loaded.Title);
+        Assert.Equal("名称", loaded.Title);
         Assert.True(loaded.Pinned);
         Assert.Equal(new WorktreeMetadata("feature/x", "main"), loaded.Worktree);
         loaded.Archived = true;
@@ -214,7 +214,7 @@ public sealed class Round2SessionFilesTests : IDisposable
         var dir = Path.Combine(this.root, "s-bad");
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "config.json");
-        File.WriteAllText(path, "{ не json");
+        File.WriteAllText(path, "{ 不是 json");
         Assert.Throws<InvalidOperationException>(() => SessionConfig.Load(dir));
         File.WriteAllText(path, "[]");
         Assert.Throws<InvalidOperationException>(() => SessionConfig.Load(dir));
@@ -277,11 +277,11 @@ public sealed class Round2SessionFilesTests : IDisposable
             ? "echo output-abcdefghijklmnopqrstuvwxyz; echo target > target.txt; printf '%s' \"$FROM_SESSION_CFG\""
             : "Write-Output 'output-abcdefghijklmnopqrstuvwxyz'; Set-Content target.txt 'target'; Write-Output -NoNewline $env:FROM_SESSION_CFG";
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, command));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", reply);
+        Assert.Equal("完成", reply);
         Assert.Equal(64_000, agent.Usage.ContextWindow);
         Assert.Equal(2, agent.Usage.Turn);
         var options = this.model.Requests[0].Options!;
@@ -304,7 +304,7 @@ public sealed class Round2SessionFilesTests : IDisposable
     public async Task Agent_InvalidConfig_AddsNoteAndKeepsDefaults()
     {
         Directory.CreateDirectory(this.Session);
-        File.WriteAllText(Path.Combine(this.Session, "config.json"), "{ сломано");
+        File.WriteAllText(Path.Combine(this.Session, "config.json"), "{ 已损坏");
         var agent = new Agent(this.model, new AgentOptions
         {
             WorkingDirectory = Path.Combine(this.root, "work"),
@@ -313,7 +313,7 @@ public sealed class Round2SessionFilesTests : IDisposable
         });
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Contains(this.model.Requests[0].Messages, m => m.Text.Contains("config.json is not valid JSON", StringComparison.Ordinal));
     }

@@ -20,7 +20,7 @@ public static class AgentPrompt
     public static string Build(AgentOptions options, Shell shell, string contextPath, bool progressReminder)
     {
         using var stream = typeof(AgentPrompt).Assembly.GetManifestResourceStream("Freehand.Core.prompt.md")
-                         ?? throw new InvalidOperationException("В сборке нет ресурса prompt.md.");
+                         ?? throw new InvalidOperationException("程序集中没有内嵌资源 prompt.md。");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         // 关于记忆的段落——只包含已启用的层级；若无任何层级，则整个段落省略。
         var global = options.GlobalMemoryPath is { } g ? $"the global one at {Path.GetFullPath(g)} applies in every directory" : null;

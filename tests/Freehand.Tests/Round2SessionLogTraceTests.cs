@@ -41,13 +41,13 @@ public sealed class Round2SessionLogTraceTests : IDisposable
     {
         var agent = this.NewAgent();
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo journal-line"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         var journalPath = Path.Combine(this.Session, "log", "journal.jsonl");
         var journal = JsonLines(journalPath);
-        Assert.Contains(journal, e => e["kind"]!.GetValue<string>() == "user" && e["text"]!.GetValue<string>() == "задача");
+        Assert.Contains(journal, e => e["kind"]!.GetValue<string>() == "user" && e["text"]!.GetValue<string>() == "任务");
         var modelCalls = journal.Where(e => e["kind"]!.GetValue<string>() == "model_call").ToList();
         Assert.Equal(2, modelCalls.Count);
         Assert.All(modelCalls, e =>
@@ -57,7 +57,7 @@ public sealed class Round2SessionLogTraceTests : IDisposable
             Assert.True(e["request"]!.GetValue<int>() >= 1);
             Assert.Equal("completed", e["status"]!.GetValue<string>());
         });
-        Assert.Contains(journal, e => e["kind"]!.GetValue<string>() == "assistant" && e["text"]!.GetValue<string>() == "готово");
+        Assert.Contains(journal, e => e["kind"]!.GetValue<string>() == "assistant" && e["text"]!.GetValue<string>() == "完成");
         var toolCall = Assert.Single(journal, e => e["kind"]!.GetValue<string>() == "tool_call");
         Assert.Equal(agent.Shell.Name, toolCall["tool"]!.GetValue<string>());
         Assert.Contains("echo journal-line", toolCall["args"]!.GetValue<string>());
@@ -68,12 +68,12 @@ public sealed class Round2SessionLogTraceTests : IDisposable
         Assert.True(File.Exists(toolResult["output"]!.GetValue<string>()));
         var finish = Assert.Single(journal, e => e["kind"]!.GetValue<string>() == "finish");
         Assert.Equal("done", finish["status"]!.GetValue<string>());
-        Assert.Equal("готово", finish["summary"]!.GetValue<string>());
+        Assert.Equal("完成", finish["summary"]!.GetValue<string>());
 
         var harness = File.ReadAllText(Path.Combine(this.Session, "log", "harness.log"));
         Assert.Contains("start: model=test-model", harness, StringComparison.Ordinal);
         Assert.Contains("finished: done after 2 turns", harness, StringComparison.Ordinal);
-        Assert.Equal("# done\n\nготово\n", File.ReadAllText(Path.Combine(this.Session, "log", "result.md")));
+        Assert.Equal("# done\n\n完成\n", File.ReadAllText(Path.Combine(this.Session, "log", "result.md")));
     }
 
     [Fact]
@@ -81,9 +81,9 @@ public sealed class Round2SessionLogTraceTests : IDisposable
     {
         var agent = this.NewAgent();
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo trace-line"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         var traceDirectory = Path.Combine(this.root, ".session.trace");
         Assert.Equal(traceDirectory, agent.TraceDirectory);
@@ -128,7 +128,7 @@ public sealed class Round2SessionLogTraceTests : IDisposable
         var custom = Path.Combine(this.root, "custom-trace");
         var agent = this.NewAgent(session: Path.Combine(this.root, "session-a"), traceDirectory: custom);
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
-        await agent.RunAsync("раз", TestContext.Current.CancellationToken);
+        await agent.RunAsync("一次", TestContext.Current.CancellationToken);
         Assert.True(File.Exists(Path.Combine(custom, "requests.jsonl")));
         Assert.False(Directory.Exists(Path.Combine(this.root, ".session-a.trace")));
 
@@ -139,7 +139,7 @@ public sealed class Round2SessionLogTraceTests : IDisposable
             $$"""{"stream":false,"trace_dir":{{System.Text.Json.JsonSerializer.Serialize(configuredTrace)}}}""");
         var configured = this.NewAgent(session: configuredSession);
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok2"));
-        await configured.RunAsync("два", TestContext.Current.CancellationToken);
+        await configured.RunAsync("两次", TestContext.Current.CancellationToken);
         Assert.Equal(Path.GetFullPath(configuredTrace), configured.TraceDirectory);
         Assert.True(File.Exists(Path.Combine(configuredTrace, "requests.jsonl")));
     }
@@ -158,7 +158,7 @@ public sealed class Round2SessionLogTraceTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo edit"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         var journal = JsonLines(Path.Combine(this.Session, "log", "journal.jsonl"));
         var editEvent = Assert.Single(journal, e => e["kind"]!.GetValue<string>() == "transcript_edit");
@@ -180,12 +180,12 @@ public sealed class Round2SessionLogTraceTests : IDisposable
     {
         var compaction = new CompactionOptions { Enabled = true, ThresholdTokens = 1500, KeepRecentTokens = 10 };
         var agent = this.NewAgent(compaction: compaction);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый ответ " + new string('b', 800)));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个回答 " + new string('b', 800)));
         this.model.Script.Enqueue(messages => messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal)
-            ? FakeChatClient.Reply("КРАТКАЯ СВОДКА")
-            : FakeChatClient.Reply("второй ответ"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй ответ"));
-        await agent.RunAsync("первый вопрос " + new string('q', 800), TestContext.Current.CancellationToken);
+            ? FakeChatClient.Reply("简短摘要")
+            : FakeChatClient.Reply("第二个回答"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个回答"));
+        await agent.RunAsync("第一个问题 " + new string('q', 800), TestContext.Current.CancellationToken);
         var result = await agent.RunTurnAsync(new string('x', 30_000), TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);

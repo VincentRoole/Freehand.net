@@ -331,7 +331,7 @@ public sealed class Round2ProviderDetailsTests
         try
         {
             var handler = new ProviderStubHandler();
-            handler.RespondJson(ProviderReplies.ChatText("вижу"));
+            handler.RespondJson(ProviderReplies.ChatText("看到了"));
             handler.RespondJson(ProviderReplies.ChatText("done"));
             var settings = new ChatProviderSettings("test-key", "gpt-4o", new Uri("https://api.openai.com/v1"));
             using var firstClient = new OpenAIChatClientProvider().CreateChatClient(settings, handler);
@@ -341,7 +341,7 @@ public sealed class Round2ProviderDetailsTests
                 WorkingDirectory = root,
                 RetryBaseDelay = TimeSpan.Zero,
             });
-            Assert.Equal("вижу", await first.RunAsync("смотри", [AgentImage.FromBytes(Png, "image/png")], TestContext.Current.CancellationToken));
+            Assert.Equal("看到了", await first.RunAsync("看", [AgentImage.FromBytes(Png, "image/png")], TestContext.Current.CancellationToken));
             Assert.Contains("data:image/png;base64,", File.ReadAllText(first.ContextPath), StringComparison.Ordinal);
 
             using var secondClient = new OpenAIChatClientProvider().CreateChatClient(settings, handler);
@@ -351,7 +351,7 @@ public sealed class Round2ProviderDetailsTests
                 WorkingDirectory = root,
                 RetryBaseDelay = TimeSpan.Zero,
             });
-            Assert.Equal("done", await second.RunAsync("ещё", TestContext.Current.CancellationToken));
+            Assert.Equal("done", await second.RunAsync("再来", TestContext.Current.CancellationToken));
             using var body = handler.Requests[1].Json();
             var imageUrl = body.RootElement.GetProperty("messages").EnumerateArray()
                 .Where(message => message.GetProperty("role").GetString() == "user")
@@ -374,8 +374,8 @@ public sealed class Round2ProviderDetailsTests
     {
         var sse = string.Join("\n\n", new[]
         {
-            """data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"дум"},"finish_reason":null}]}""",
-            """data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"reasoning_content":"аю"},"finish_reason":null}]}""",
+            """data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"思"},"finish_reason":null}]}""",
+            """data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"reasoning_content":"考"},"finish_reason":null}]}""",
             """data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]}""",
             """data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}""",
             "data: [DONE]",
@@ -395,10 +395,10 @@ public sealed class Round2ProviderDetailsTests
         }
 
         var reasoning = updates.SelectMany(u => u.Contents).OfType<TextReasoningContent>().Select(c => c.Text).ToList();
-        Assert.Equal(["дум", "аю"], reasoning);
+        Assert.Equal(["思", "考"], reasoning);
         var combined = updates.ToChatResponse();
         Assert.Equal("ok", combined.Text);
-        Assert.Equal("думаю", string.Concat(combined.Messages.SelectMany(m => m.Contents).OfType<TextReasoningContent>().Select(c => c.Text)));
+        Assert.Equal("思考", string.Concat(combined.Messages.SelectMany(m => m.Contents).OfType<TextReasoningContent>().Select(c => c.Text)));
         Assert.Equal(10, combined.Usage?.InputTokenCount);
     }
 }

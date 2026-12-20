@@ -31,7 +31,7 @@ public sealed class CompactionTests : IDisposable
         new FunctionCallContent(id, "bash", new Dictionary<string, object?>
         {
             ["command"] = JsonSerializer.SerializeToElement("echo hi"),
-            ["description"] = JsonSerializer.SerializeToElement("проверка"),
+            ["description"] = JsonSerializer.SerializeToElement("检查"),
         }),
     ]);
 
@@ -79,20 +79,20 @@ public sealed class CompactionTests : IDisposable
     {
         var items = new List<ChatMessage>
         {
-            User("задача 1"),
-            Assistant("ответ 1"),
-            User("задача 2"),
+            User("任务 1"),
+            Assistant("回答 1"),
+            User("任务 2"),
             Call("c1"),
-            Result("c1", "результат"),
-            Assistant("ответ 2"),
-            User("задача 3"),
+            Result("c1", "结果"),
+            Assistant("回答 2"),
+            User("任务 3"),
         };
 
         var plan = ContextCompaction.Prepare(items, 5);
 
         Assert.NotNull(plan);
         Assert.Equal("", plan!.Previous);
-        Assert.Equal(["задача 2"], plan.Prefix.Select(ContextCompaction.Text));
+        Assert.Equal(["任务 2"], plan.Prefix.Select(ContextCompaction.Text));
         Assert.Equal(4, plan.Kept.Count);
         Assert.Equal("c1", Assert.Single(plan.Kept[0].Contents.OfType<FunctionCallContent>()).CallId);
         Assert.Equal("c1", Assert.Single(plan.Kept[1].Contents.OfType<FunctionResultContent>()).CallId);
@@ -108,7 +108,7 @@ public sealed class CompactionTests : IDisposable
     [Fact]
     public void Prepare_ReturnsNull_WhenToolCallHasNoResult()
     {
-        var items = new List<ChatMessage> { User("задача"), Call("open") };
+        var items = new List<ChatMessage> { User("任务"), Call("open") };
 
         Assert.Null(ContextCompaction.Prepare(items, 1));
     }
@@ -116,21 +116,21 @@ public sealed class CompactionTests : IDisposable
     [Fact]
     public void Prepare_PreservesPreviousSummary_AndPromptCarriesIt()
     {
-        var previousText = ContextCompaction.Prefix + "старая сводка" + ContextCompaction.Suffix;
+        var previousText = ContextCompaction.Prefix + "旧摘要" + ContextCompaction.Suffix;
         var items = new List<ChatMessage>
         {
             User(previousText),
-            User("новая задача"),
-            Assistant("ответ"),
+            User("新任务"),
+            Assistant("回答"),
         };
 
         var plan = ContextCompaction.Prepare(items, 1);
 
         Assert.NotNull(plan);
-        Assert.Equal("старая сводка", plan!.Previous);
-        Assert.Equal(["новая задача"], plan.Prefix.Select(ContextCompaction.Text));
+        Assert.Equal("旧摘要", plan!.Previous);
+        Assert.Equal(["新任务"], plan.Prefix.Select(ContextCompaction.Text));
         var prompt = ContextCompaction.Prompt(plan.History, plan.Previous, split: false);
-        Assert.Contains("<previous-summary>\nстарая сводка\n</previous-summary>", prompt, StringComparison.Ordinal);
+        Assert.Contains("<previous-summary>\n旧摘要\n</previous-summary>", prompt, StringComparison.Ordinal);
         Assert.Contains("Produce a concise checkpoint", prompt, StringComparison.Ordinal);
         Assert.Contains("Summarize the beginning of this user task", ContextCompaction.Prompt([], "", split: true), StringComparison.Ordinal);
     }
@@ -142,8 +142,8 @@ public sealed class CompactionTests : IDisposable
         var agent = this.AgentWith(compaction);
         var events = new List<AgentEvent>();
         agent.Event += events.Add;
-        var longQuestion = "первый вопрос " + new string('q', 800);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый ответ " + new string('b', 800)));
+        var longQuestion = "第一个问题 " + new string('q', 800);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个回答 " + new string('b', 800)));
         var longTask = new string('x', 30_000);
         var summarySeen = false;
         this.model.Script.Enqueue(messages =>
@@ -151,39 +151,39 @@ public sealed class CompactionTests : IDisposable
             if (messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal))
             {
                 summarySeen = true;
-                return FakeChatClient.Reply("КРАТКАЯ СВОДКА");
+                return FakeChatClient.Reply("简短摘要");
             }
 
-            return FakeChatClient.Reply("второй ответ");
+            return FakeChatClient.Reply("第二个回答");
         });
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй ответ"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个回答"));
 
         await agent.RunTurnAsync(longQuestion, TestContext.Current.CancellationToken);
         var result = await agent.RunTurnAsync(longTask, TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
-        Assert.Equal("второй ответ", result.Summary);
+        Assert.Equal("第二个回答", result.Summary);
         Assert.True(summarySeen);
         Assert.Equal(3, this.model.Requests.Count);
         var summaryRequest = this.model.Requests[1];
         Assert.Equal(ContextCompaction.SystemPrompt, summaryRequest.Messages[0].Text);
         Assert.Contains("<conversation>", summaryRequest.Messages[1].Text, StringComparison.Ordinal);
-        Assert.Contains("первый вопрос", summaryRequest.Messages[1].Text, StringComparison.Ordinal);
-        Assert.Contains("первый ответ", summaryRequest.Messages[1].Text, StringComparison.Ordinal);
+        Assert.Contains("第一个问题", summaryRequest.Messages[1].Text, StringComparison.Ordinal);
+        Assert.Contains("第一个回答", summaryRequest.Messages[1].Text, StringComparison.Ordinal);
         Assert.Empty(summaryRequest.Options!.Tools ?? []);
         Assert.Equal(16384, summaryRequest.Options.MaxOutputTokens);
 
         var mainRequest = this.model.Requests[2].Messages;
-        Assert.StartsWith(ContextCompaction.Prefix + "КРАТКАЯ СВОДКА" + ContextCompaction.Suffix, mainRequest[1].Text);
+        Assert.StartsWith(ContextCompaction.Prefix + "简短摘要" + ContextCompaction.Suffix, mainRequest[1].Text);
         Assert.Equal(longTask, mainRequest[^1].Text);
-        Assert.DoesNotContain(mainRequest, m => m.Text.Contains("первый вопрос", StringComparison.Ordinal));
+        Assert.DoesNotContain(mainRequest, m => m.Text.Contains("第一个问题", StringComparison.Ordinal));
 
         var archive = Assert.Single(Directory.GetFiles(Path.Combine(this.Session, "log", "outputs"), "compaction-*.json"));
         var archived = File.ReadAllText(archive);
-        Assert.Contains("первый вопрос", archived, StringComparison.Ordinal);
-        Assert.Contains("первый ответ", archived, StringComparison.Ordinal);
-        Assert.Contains("КРАТКАЯ СВОДКА", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
-        Assert.DoesNotContain("первый вопрос", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.Contains("第一个问题", archived, StringComparison.Ordinal);
+        Assert.Contains("第一个回答", archived, StringComparison.Ordinal);
+        Assert.Contains("简短摘要", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.DoesNotContain("第一个问题", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
         var done = events.OfType<CompactionEvent>().Single(e => e.Kind == "done");
         Assert.Equal("threshold", done.Reason);
         Assert.Equal(archive, done.ArchivePath);
@@ -195,26 +195,26 @@ public sealed class CompactionTests : IDisposable
         var agent = this.AgentWith(new CompactionOptions { KeepRecentTokens = 10 });
         var events = new List<AgentEvent>();
         agent.Event += events.Add;
-        var longFirstTask = "первая задача " + new string('p', 3000);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ 1"));
+        var longFirstTask = "第一个任务 " + new string('p', 3000);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("回答 1"));
         this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "maximum context length exceeded"));
         this.model.Script.Enqueue(messages => messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal)
-            ? FakeChatClient.Reply("СВОДКА")
-            : throw new InvalidOperationException("ожидался запрос сводки"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ 2"));
+            ? FakeChatClient.Reply("摘要")
+            : throw new InvalidOperationException("应出现摘要请求"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("回答 2"));
 
         await agent.RunTurnAsync(longFirstTask, TestContext.Current.CancellationToken);
-        var result = await agent.RunTurnAsync("вторая задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("第二个任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
-        Assert.Equal("ответ 2", result.Summary);
+        Assert.Equal("回答 2", result.Summary);
         Assert.Equal(4, this.model.Requests.Count);
         var summaryRequest = this.model.Requests[2];
         Assert.Equal(ContextCompaction.SystemPrompt, summaryRequest.Messages[0].Text);
-        Assert.Contains("первая задача", summaryRequest.Messages[1].Text, StringComparison.Ordinal);
+        Assert.Contains("第一个任务", summaryRequest.Messages[1].Text, StringComparison.Ordinal);
         var mainRequest = this.model.Requests[3].Messages;
-        Assert.Contains(mainRequest, m => m.Text.Contains(ContextCompaction.Prefix + "## Current Task (Early Messages)\nСВОДКА", StringComparison.Ordinal));
-        Assert.Contains(mainRequest, m => m.Text == "вторая задача");
+        Assert.Contains(mainRequest, m => m.Text.Contains(ContextCompaction.Prefix + "## Current Task (Early Messages)\n摘要", StringComparison.Ordinal));
+        Assert.Contains(mainRequest, m => m.Text == "第二个任务");
         Assert.Single(Directory.GetFiles(Path.Combine(this.Session, "log", "outputs"), "compaction-*.json"));
         Assert.Contains(events.OfType<CompactionEvent>(), e => e.Kind == "done" && e.Reason == "overflow");
     }
@@ -225,29 +225,29 @@ public sealed class CompactionTests : IDisposable
         var agent = this.AgentWith(contextWindow: 128_000);
         this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "maximum context length exceeded"));
 
-        var result = await agent.RunTurnAsync("огромная задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("巨大的任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("context_full", result.Status);
         Assert.Contains("the context no longer fits the model's window of 128,000 tokens", result.Summary, StringComparison.Ordinal);
         Assert.Contains("tokens before this turn", result.Summary, StringComparison.Ordinal);
         Assert.Single(this.model.Requests);
-        Assert.Contains("огромная задача", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.Contains("巨大的任务", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Overflow_WhenSummaryFails_ReturnsContextFull()
     {
         var agent = this.AgentWith(new CompactionOptions { KeepRecentTokens = 10 }, requestRetries: 0);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ 1"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("回答 1"));
         this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "maximum context length exceeded"));
         this.model.Script.Enqueue(_ => throw new ModelRequestException(500, "summary service down"));
 
-        await agent.RunTurnAsync("первая задача", TestContext.Current.CancellationToken);
-        var result = await agent.RunTurnAsync("вторая задача", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("第一个任务", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("第二个任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("context_full", result.Status);
         Assert.Equal(3, this.model.Requests.Count);
-        Assert.Contains("первая задача", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.Contains("第一个任务", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -257,21 +257,21 @@ public sealed class CompactionTests : IDisposable
         var agent = this.AgentWith(compaction);
         var events = new List<AgentEvent>();
         agent.Event += events.Add;
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("первый ответ"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第一个回答"));
         var longTask = new string('y', 30_000);
         this.model.Script.Enqueue(messages => messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal)
             ? new ChatResponse(new ChatMessage(ChatRole.Assistant, string.Empty)) { FinishReason = ChatFinishReason.Stop }
-            : FakeChatClient.Reply("второй ответ"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("второй ответ"));
+            : FakeChatClient.Reply("第二个回答"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("第二个回答"));
 
-        await agent.RunTurnAsync("первый вопрос", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("第一个问题", TestContext.Current.CancellationToken);
         var result = await agent.RunTurnAsync(longTask, TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
-        Assert.Equal("второй ответ", result.Summary);
+        Assert.Equal("第二个回答", result.Summary);
         Assert.Equal(3, this.model.Requests.Count);
         Assert.Empty(Directory.GetFiles(Path.Combine(this.Session, "log", "outputs"), "compaction-*.json"));
-        Assert.Contains("первый вопрос", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.Contains("第一个问题", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
         Assert.Contains(events.OfType<CompactionEvent>(), e => e.Kind == "failed" && e.Reason == "threshold");
     }
 
@@ -282,21 +282,21 @@ public sealed class CompactionTests : IDisposable
         var agent = this.AgentWith(compaction, contextWindow: 20_000);
         var events = new List<AgentEvent>();
         agent.Event += events.Add;
-        var longQuestion = "вопрос " + new string('a', 1600);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ 1"));
+        var longQuestion = "问题 " + new string('a', 1600);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("回答 1"));
         this.model.Script.Enqueue(messages => messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal)
-            ? FakeChatClient.Reply("СВОДКА-ПАДЕНИЕ")
-            : FakeChatClient.Reply("ответ 2"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ 2"));
+            ? FakeChatClient.Reply("摘要-失败")
+            : FakeChatClient.Reply("回答 2"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("回答 2"));
 
         await agent.RunTurnAsync(longQuestion, TestContext.Current.CancellationToken);
-        var result = await agent.RunTurnAsync("вторая задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("第二个任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
-        Assert.Equal("ответ 2", result.Summary);
+        Assert.Equal("回答 2", result.Summary);
         Assert.Equal(3, this.model.Requests.Count);
         Assert.Equal(ContextCompaction.SystemPrompt, this.model.Requests[1].Messages[0].Text);
-        Assert.Contains(this.model.Requests[2].Messages, m => m.Text.Contains(ContextCompaction.Prefix + "## Current Task (Early Messages)\nСВОДКА-ПАДЕНИЕ", StringComparison.Ordinal));
+        Assert.Contains(this.model.Requests[2].Messages, m => m.Text.Contains(ContextCompaction.Prefix + "## Current Task (Early Messages)\n摘要-失败", StringComparison.Ordinal));
         Assert.Contains(events.OfType<CompactionEvent>(), e => e.Kind == "done" && e.Reason == "fallback");
         Assert.Single(Directory.GetFiles(Path.Combine(this.Session, "log", "outputs"), "compaction-*.json"));
     }

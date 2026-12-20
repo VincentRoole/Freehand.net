@@ -45,7 +45,7 @@ public sealed class LimitsAndMetaTests : IDisposable
         var agent = this.NewAgent();
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         var options = this.model.Requests[0].Options!;
         Assert.Equal(ReasoningEffort.High, options.Reasoning?.Effort);
@@ -63,7 +63,7 @@ public sealed class LimitsAndMetaTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo hi"));
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo hi"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("stopped_max_turns", result.Status);
         Assert.Equal("max_turns=2 reached", result.Summary);
@@ -78,7 +78,7 @@ public sealed class LimitsAndMetaTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo hi"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("replied", result.Status);
         Assert.Equal("ok", result.Summary);
@@ -107,7 +107,7 @@ public sealed class LimitsAndMetaTests : IDisposable
         var agent = this.NewAgent(maxCost: 0.001m, pricing: new ModelPricing(1000m, 1000m));
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo hi"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("stopped_max_cost", result.Status);
         Assert.Equal("max_cost_usd=0.001 reached", result.Summary);
@@ -121,7 +121,7 @@ public sealed class LimitsAndMetaTests : IDisposable
         var pricing = new ModelPricing(2000m, 8000m, 500m);
         var first = this.NewAgent(pricing: pricing);
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
-        await first.RunTurnAsync("раз", TestContext.Current.CancellationToken);
+        await first.RunTurnAsync("一次", TestContext.Current.CancellationToken);
 
         var metaPath = Path.Combine(this.Session, "meta.json");
         var meta = JsonNode.Parse(File.ReadAllText(metaPath))!.AsObject();
@@ -136,7 +136,7 @@ public sealed class LimitsAndMetaTests : IDisposable
         var secondModel = new FakeChatClient();
         secondModel.Script.Enqueue(_ => FakeChatClient.Reply("two", input: 200, output: 20));
         var second = this.NewAgent(secondModel, pricing: pricing);
-        await second.RunTurnAsync("два", TestContext.Current.CancellationToken);
+        await second.RunTurnAsync("两次", TestContext.Current.CancellationToken);
 
         var usage = second.Usage;
         Assert.Equal(2, usage.Turn);
@@ -179,7 +179,7 @@ public sealed class LimitsAndMetaTests : IDisposable
             },
         });
 
-        await agent.RunTurnAsync("раз", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("一次", TestContext.Current.CancellationToken);
 
         // (1400×20 + 400×4 + 200×25 + 100×75) / 1e6 = 0.0421
         Assert.Equal(0.0421m, agent.Usage.Cost);
@@ -213,7 +213,7 @@ public sealed class LimitsAndMetaTests : IDisposable
             },
         });
 
-        await agent.RunTurnAsync("раз", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("一次", TestContext.Current.CancellationToken);
 
         // (850×10 + 100×2 + 50×12.5 + 10×50) / 1e6 = 0.009825
         Assert.Equal(0.009825m, agent.Usage.Cost);
@@ -231,16 +231,16 @@ public sealed class LimitsAndMetaTests : IDisposable
             Compaction = new CompactionOptions { Enabled = true, ThresholdTokens = 1000, KeepRecentTokens = 10 },
             RetryBaseDelay = TimeSpan.Zero,
         });
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ 1 " + new string('b', 400)));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("回答 1 " + new string('b', 400)));
         this.model.Script.Enqueue(messages => messages[0].Text.Contains("context summarization assistant", StringComparison.Ordinal)
-            ? new ChatResponse(new ChatMessage(ChatRole.Assistant, "СВОДКА"))
+            ? new ChatResponse(new ChatMessage(ChatRole.Assistant, "摘要"))
             {
                 FinishReason = ChatFinishReason.Stop,
                 Usage = new UsageDetails { InputTokenCount = 200, OutputTokenCount = 100 },
             }
-            : FakeChatClient.Reply("ответ 2"));
+            : FakeChatClient.Reply("回答 2"));
 
-        await agent.RunTurnAsync("первый вопрос " + new string('a', 400), TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("第一个问题 " + new string('a', 400), TestContext.Current.CancellationToken);
         var result = await agent.RunTurnAsync(new string('x', 30_000), TestContext.Current.CancellationToken);
 
         Assert.Equal("stopped_max_cost", result.Status);
@@ -282,7 +282,7 @@ public sealed class LimitsAndMetaTests : IDisposable
             },
         });
 
-        await agent.RunTurnAsync("раз", TestContext.Current.CancellationToken);
+        await agent.RunTurnAsync("一次", TestContext.Current.CancellationToken);
 
         // (600×2 + 400×0.10 + 100×10) / 1e6 = 0.00224
         Assert.Equal(0.00224m, agent.Usage.Cost);

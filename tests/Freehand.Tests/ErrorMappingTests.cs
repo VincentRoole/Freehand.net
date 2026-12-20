@@ -42,7 +42,7 @@ public sealed class ErrorMappingTests : IDisposable
         var agent = this.NewAgent();
         this.model.Script.Enqueue(_ => throw new ModelRequestException(status, body));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("error", result.Status);
         Assert.Contains(expected, result.Summary, StringComparison.Ordinal);
@@ -66,18 +66,18 @@ public sealed class ErrorMappingTests : IDisposable
         var agent = this.NewAgent();
         var events = new List<AgentEvent>();
         agent.Event += events.Add;
-        this.model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "СЕКРЕТНЫЙ ОТВЕТ"))
+        this.model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "秘密回答"))
         {
             FinishReason = ChatFinishReason.ContentFilter,
             Usage = new UsageDetails { InputTokenCount = 100, OutputTokenCount = 5 },
         });
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("stopped_refusal", result.Status);
         Assert.Contains("safety classifier declined this turn; nothing from that response was kept or run", result.Summary, StringComparison.Ordinal);
         Assert.DoesNotContain(agent.Messages, m => m.Role == ChatRole.Assistant);
-        Assert.DoesNotContain("СЕКРЕТНЫЙ ОТВЕТ", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
+        Assert.DoesNotContain("秘密回答", File.ReadAllText(agent.ContextPath), StringComparison.Ordinal);
         Assert.Empty(events.OfType<ModelTextEvent>());
         Assert.Equal(100, agent.Usage.InputTokens);
     }

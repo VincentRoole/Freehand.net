@@ -70,7 +70,7 @@ public sealed class ProgressTests : IDisposable
         }
 
         Assert.Null(reminder.Note());
-        reminder.Observe("содержательный ответ");
+        reminder.Observe("有内容的回答");
         for (var i = 0; i < 5; i++)
         {
             reminder.Observe("");
@@ -95,9 +95,9 @@ public sealed class ProgressTests : IDisposable
             });
         }
 
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
         Assert.Equal(6, this.model.Requests.Count);
@@ -118,17 +118,17 @@ public sealed class ProgressTests : IDisposable
                 texts.Add(text.Text);
             }
         };
-        this.model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "часть ответа"))
+        this.model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "部分回答"))
         {
             FinishReason = ChatFinishReason.Length,
         });
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("итог"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("结果"));
 
-        var result = await agent.RunTurnAsync("задача", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
-        Assert.Equal("итог", result.Summary);
-        Assert.Equal(["часть ответа", "итог"], texts);
+        Assert.Equal("结果", result.Summary);
+        Assert.Equal(["部分回答", "结果"], texts);
         Assert.Equal(2, this.model.Requests.Count);
         Assert.Contains(
             this.model.Requests[1].Messages,
@@ -146,11 +146,11 @@ public sealed class ProgressTests : IDisposable
             throw new OperationCanceledException(cts.Token);
         });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => agent.RunAsync("раз", cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => agent.RunAsync("一次", cts.Token));
         Assert.DoesNotContain(agent.Messages, m => m.Text.Contains("interrupted your previous turn", StringComparison.Ordinal));
 
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
-        var result = await agent.RunTurnAsync("два", TestContext.Current.CancellationToken);
+        var result = await agent.RunTurnAsync("两次", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", result.Status);
         Assert.Contains(

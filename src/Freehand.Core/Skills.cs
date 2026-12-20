@@ -303,17 +303,17 @@ public sealed class SkillRegistry
         var slug = NormalizeSlug(name);
         if (string.IsNullOrEmpty(slug))
         {
-            throw new ArgumentException("Имя навыка должно содержать латинские буквы или цифры.", nameof(name));
+            throw new ArgumentException("技能名必须包含拉丁字母或数字。", nameof(name));
         }
 
         if (string.IsNullOrWhiteSpace(description))
         {
-            throw new ArgumentException("Нужно краткое описание навыка (description).", nameof(description));
+            throw new ArgumentException("需要技能的简要描述（description）。", nameof(description));
         }
 
         if (string.IsNullOrWhiteSpace(instructions))
         {
-            throw new ArgumentException("Нужны пошаговые инструкции воспроизведения навыка (instructions).", nameof(instructions));
+            throw new ArgumentException("需要技能的分步操作说明（instructions）。", nameof(instructions));
         }
 
         var targetRoot = this.RootFor(scope);
@@ -353,7 +353,7 @@ public sealed class SkillRegistry
         var targetRoot = useProject
             ? this.projectSkillsRoot ?? this.globalSkillsRoot
             : this.globalSkillsRoot ?? this.projectSkillsRoot;
-        return targetRoot ?? throw new InvalidOperationException("Не задан каталог хранения навыков (projectSkillsRoot/globalSkillsRoot).");
+        return targetRoot ?? throw new InvalidOperationException("未设置技能的保存目录（projectSkillsRoot/globalSkillsRoot）。");
     }
 
     /// <summary>把脚本写进技能目录的 <c>scripts/</c>；没有文件名或没有内容时不写。文件名只取最后一段。</summary>
@@ -367,7 +367,7 @@ public sealed class SkillRegistry
         var safeFileName = Path.GetFileName(scriptFileName.Trim());
         if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName is "." or "..")
         {
-            throw new ArgumentException($"Некорректное имя файла скрипта «{scriptFileName}».", nameof(scriptFileName));
+            throw new ArgumentException($"脚本文件名「{scriptFileName}」不合法。", nameof(scriptFileName));
         }
 
         var scriptsDir = Path.Combine(skillDir, "scripts");

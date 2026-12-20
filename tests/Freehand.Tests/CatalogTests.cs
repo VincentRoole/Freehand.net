@@ -108,7 +108,7 @@ public sealed class CatalogTests
     public void EmbeddedCatalog_IsShippedValid_AndLookupReturnsIndependentValues()
     {
         var models = ModelMetadata.Bundled();
-        Assert.True(models.Count > 3900, $"моделей в снимке: {models.Count}");
+        Assert.True(models.Count > 3900, $"快照中的模型数：{models.Count}");
         Assert.All(models.Values, value => Assert.False(value.IsEmpty));
         Assert.True(ModelMetadata.Lookup("not-a-real-model-123").IsEmpty);
 
@@ -120,7 +120,7 @@ public sealed class CatalogTests
         using var metadata = typeof(ModelMetadata).Assembly.GetManifestResourceStream("Freehand.Catalog.model-metadata.json");
         Assert.NotNull(metadata);
         using var reader = new StreamReader(metadata!, Encoding.UTF8);
-        Assert.All(reader.ReadToEnd().Split('\n'), line => Assert.True(line.Length <= 121, $"строка длиной {line.Length}"));
+        Assert.All(reader.ReadToEnd().Split('\n'), line => Assert.True(line.Length <= 121, $"行长度 {line.Length}"));
 
         using var license = typeof(ModelIcons).Assembly.GetManifestResourceStream("Freehand.Catalog.model-icons.LICENSE");
         Assert.NotNull(license);
