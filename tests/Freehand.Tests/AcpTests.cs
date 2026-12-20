@@ -206,7 +206,7 @@ public sealed class AcpTests : IDisposable
             await Task.Delay(20, TestContext.Current.CancellationToken);
         }
 
-        Assert.True(File.Exists(readyFile), "команда не успела начаться");
+        Assert.True(File.Exists(readyFile), "命令没来得及开始");
         var pid = int.Parse(File.ReadAllText(pidFile).Trim());
         using (Process.GetProcessById(pid))
         {
@@ -483,7 +483,7 @@ public sealed class AcpTests : IDisposable
         var sid = await peer.NewAsync(cwd);
 
         var rid = peer.Prompt(sid, "wait for model");
-        Assert.True(entered.Wait(5_000, TestContext.Current.CancellationToken), "модель не начала ответ");
+        Assert.True(entered.Wait(5_000, TestContext.Current.CancellationToken), "模型没有开始回答");
         peer.CancelNotification(sid);
         var cancelled = (await peer.ResponseAsync(rid)).AsObject();
         Assert.Equal("cancelled", cancelled["result"]!["stopReason"]!.GetValue<string>());

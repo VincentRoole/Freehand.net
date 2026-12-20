@@ -86,15 +86,15 @@ public sealed class ChatGptProviderTests : IDisposable
         var auth = new FakeAuthHandler();
         var store = new AuthStore(this.root, auth, FakeAuthHandler.TestAuthBase);
         var handler = new ProviderStubHandler();
-        handler.Respond((_, _) => SseResponse("ок"));
+        handler.Respond((_, _) => SseResponse("好"));
         var settings = new ChatProviderSettings("ignored", "gpt-6-astra", new Uri("https://api.openai.com/v1"));
         using var client = new ChatGptChatClientProvider(store).CreateChatClient(settings, handler);
 
         var response = await client.GetResponseAsync(
-            [new ChatMessage(ChatRole.System, "prompt"), new ChatMessage(ChatRole.User, "привет")],
+            [new ChatMessage(ChatRole.System, "prompt"), new ChatMessage(ChatRole.User, "你好")],
             Options(), TestContext.Current.CancellationToken);
 
-        Assert.Equal("ок", response.Text);
+        Assert.Equal("好", response.Text);
         Assert.Equal(10, response.Usage?.InputTokenCount);
         var request = Assert.Single(handler.Requests);
         Assert.EndsWith("/v1/responses", request.Uri.AbsolutePath, StringComparison.Ordinal);
@@ -113,7 +113,7 @@ public sealed class ChatGptProviderTests : IDisposable
         Assert.Contains(
             "reasoning.encrypted_content",
             rootElement.GetProperty("include").EnumerateArray().Select(item => item.GetString()));
-        Assert.Contains("привет", rootElement.GetProperty("input").ToString());
+        Assert.Contains("你好", rootElement.GetProperty("input").ToString());
         Assert.Empty(auth.Forms);
     }
 
@@ -234,7 +234,7 @@ public sealed class ChatGptProviderTests : IDisposable
         var auth = new FakeAuthHandler();
         var store = new AuthStore(this.root, auth, FakeAuthHandler.TestAuthBase);
         var handler = new ProviderStubHandler();
-        handler.Respond((_, _) => SseResponse("поток"));
+        handler.Respond((_, _) => SseResponse("流"));
         var settings = new ChatProviderSettings("ignored", "gpt-6-astra", new Uri("https://api.openai.com/v1"));
         using var client = new ChatGptChatClientProvider(store).CreateChatClient(settings, handler);
 
@@ -245,7 +245,7 @@ public sealed class ChatGptProviderTests : IDisposable
             updates.Add(update);
         }
 
-        Assert.Equal("поток", updates.ToChatResponse().Text);
+        Assert.Equal("流", updates.ToChatResponse().Text);
         Assert.Equal("Bearer access-0", Assert.Single(handler.Requests).Header("Authorization"));
     }
 }

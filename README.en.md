@@ -175,7 +175,7 @@ flowchart TB
 | `integrations/harbor/` | Python shim for Harbor (`freehand.integrations.harbor:FreehandAgent`), `publish.sh`, documentation. |
 | `desktop/` | Electron desktop shell around `freehand-web`: window, menus, notifications, draft recovery, update checks, packaging config. |
 | `docs/` | English documentation: parity report, web UI, ACP, configuration, security, Copilot, Google Vertex, benchmarks; `docs/zh/` holds the Chinese translations. |
-| `tests/Freehand.Tests/` | xUnit v3 test suite (720 tests: 719 passed, 1 skipped on Windows — symlink privileges) on `Microsoft.Testing.Platform` with fake `IChatClient`/HTTP handlers. |
+| `tests/Freehand.Tests/` | xUnit v3 test suite (1422 tests: 1419 passed, 3 skipped on Windows — symlink privileges and the Linux/macOS sandbox tests) on `Microsoft.Testing.Platform` with fake `IChatClient`/HTTP handlers. |
 
 ---
 
@@ -579,7 +579,7 @@ Two modes (`Freehand:Hooks:Enforce`):
 
 - **Observe** (`false`, default) — the emitter runs in `EvaluateOnly`. Nothing coming from the hook subsystem stops or
   changes a run: a `deny`/`transform` verdict, a serialization error, a native-library failure all become one warning line
-  (`⚑ hook <point> вернул deny … — в режиме наблюдения не применяется` / `⚑ hook <point> не применён: …`) and the run goes on
+  (`⚑ hook <point> 返回 deny（…）——观察模式下不生效` / `⚑ hook <point> 未应用： …`; the terminal UI texts are Chinese) and the run goes on
   with the original data. Model streaming is not delayed; `pre_model_call` gets only message roles (measured: 200 messages
   × 2 KB — 1.5 ms per call with roles vs 28 ms with full texts). If the native core is unavailable, one warning at start-up
   and the program runs without hooks.
@@ -592,8 +592,8 @@ nothing — it always returns `Verdict.Allow` and only writes one line to the jo
 transcript; never stdout):
 
 ```text
-⚑ hook pre_tool_call [14:02:11.305] bash: echo ХУК
-⚑ hook post_tool_call [14:02:11.371] bash ok, 66 мс: ХУК ↵ [exit 0, 0.1s]
+⚑ hook pre_tool_call [14:02:11.305] bash: echo 钩子
+⚑ hook post_tool_call [14:02:11.371] bash ok，66 毫秒：钩子 ↵ [exit 0, 0.1s]
 ```
 
 Details are cut to 200 characters; the API key and key-like values (`api_key=…`, `--api-key …`, `Bearer …`, `sk-…`) are masked.
@@ -679,7 +679,7 @@ The test suite uses **xUnit v3** on `Microsoft.Testing.Platform` with determinis
 dotnet test Freehand.slnx
 ```
 
-At the time of this writing the solution builds with 0 warnings and the suite reports 720 tests: 719 passed and 1
+At the time of this writing the solution builds with 0 warnings and the suite reports 1422 tests: 1419 passed and 3
 skipped on Windows (symlink privileges; with PowerShell 7 installed the two `pwsh` tests run here — they skip where
 it is missing — and they run on CI runners). The GitHub Actions workflow `.github/workflows/ci.yml` builds in Release, runs the whole suite, and runs
 the two Node static checks on both `ubuntu-latest` and `windows-latest`. Static checks for the interfaces:

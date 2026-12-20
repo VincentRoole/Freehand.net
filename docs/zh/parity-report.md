@@ -117,7 +117,7 @@
 
 ### 10. 测试、CI 与验证
 
-- xUnit v3 + `Microsoft.Testing.Platform` 共 720 个测试：本机 Windows 上 719 通过、1 跳过（符号链接权限；本机已安装 PowerShell 7，两个 `pwsh` 测试会执行）。GitHub runner 同样带 `pwsh`；符号链接测试在无权限时仍可能跳过。
+- xUnit v3 + `Microsoft.Testing.Platform` 共 1422 个测试：本机 Windows 上 1419 通过、3 跳过（符号链接权限；本机已安装 PowerShell 7，两个 `pwsh` 测试会执行）。GitHub runner 同样带 `pwsh`；符号链接测试在无权限时仍可能跳过。
 - 新增 `SessionHistoryTests`（对应官方 `tests/test_session_history.py`）：分页窗口拼起来等于完整历史（排队消息、图片、回退）、`previews` 数量、`history=sent` 不带游标为 `400`、非法游标 `400`、回退后旧游标 `409`、追加只解析新增的行（`ParsedLines`）、被重写/替换的日志重建、超大一轮保持完整、写了一半的最后一行可重试。
 - 修复的偶发测试：`LimitsTests.RealCodexProcess_SpeaksJsonRpcOverStdio` 原先用 `codex.cmd` 模拟服务器，通过 `cmd.exe` 的 `set /p` 读取 stdin；连续到达的管道行有时会丢失，导致 RPC 超时。Windows 测试夹具现改用 PowerShell 假服务器（`[Console]::In.ReadLine()`），已连续运行 20 次并做 5 次完整测试验证（添加新缓存键测试前后分别为 3 次与 2 次）。
 - 新增 `ProviderCacheTests.PromptCacheKeyFalse_OmitsCacheKeyAndSessionHeaders`：`prompt_cache_key = false` 时 Responses 与 Chat Completions 都不发送缓存键和会话头。

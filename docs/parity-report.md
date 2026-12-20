@@ -204,7 +204,7 @@ providers and interfaces now cover those areas.
 
 ### 10. Tests, CI and verification
 
-- 720 tests on xUnit v3 + `Microsoft.Testing.Platform`: 719 pass, 1 skip on this Windows machine (symlink
+- 1422 tests on xUnit v3 + `Microsoft.Testing.Platform`: 1419 pass, 3 skip on this Windows machine (symlink
   privilege; PowerShell 7 is installed, so the two `pwsh` tests run). On GitHub runners `pwsh` is present too; the
   symlink test may still skip without privileges.
 - Added `SessionHistoryTests` (official `tests/test_session_history.py`): paged windows joined equal the whole

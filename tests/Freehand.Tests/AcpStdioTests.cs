@@ -99,7 +99,7 @@ public sealed class AcpStdioTests : IDisposable
             input, output, Options(), TestContext.Current.CancellationToken, TimeSpan.FromMilliseconds(200));
 
         Assert.Equal(0, code);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"остановка заняла {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"停止耗时 {watch.Elapsed}");
         Assert.True(output.WriteAttempted);
     }
 
@@ -237,7 +237,7 @@ public sealed class AcpStdioTests : IDisposable
         if (string.IsNullOrEmpty(line))
         {
             var error = await process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-            Assert.Fail("ACP-процесс закрыл stdout: " + error);
+            Assert.Fail("ACP 进程关闭了 stdout：" + error);
         }
 
         return JsonNode.Parse(line!)!.AsObject();

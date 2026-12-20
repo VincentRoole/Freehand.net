@@ -128,7 +128,7 @@ flowchart TB
 | `integrations/harbor/` | Harbor 的 Python 适配器（`freehand.integrations.harbor:FreehandAgent`）、`publish.sh` 与文档。 |
 | `desktop/` | 围绕 `freehand-web` 的 Electron 桌面壳：窗口、菜单、通知、草稿恢复、更新检查、打包配置。 |
 | `docs/` | 英文文档：一致性报告、Web UI、ACP、配置、安全、Copilot、Google Vertex、基准；`docs/zh/` 为中文翻译。 |
-| `tests/Freehand.Tests/` | xUnit v3 测试套件（720 个测试：Windows 本机 719 通过、1 跳过——符号链接权限），运行于 `Microsoft.Testing.Platform`，使用假 `IChatClient`/HTTP 处理器。 |
+| `tests/Freehand.Tests/` | xUnit v3 测试套件（1422 个测试：Windows 本机 1419 通过、3 跳过——符号链接权限与 Linux/macOS 沙箱），运行于 `Microsoft.Testing.Platform`，使用假 `IChatClient`/HTTP 处理器。 |
 
 ---
 
@@ -468,14 +468,14 @@ freehand-agents kv del notes/plan --scope global
 
 两种模式（`Freehand:Hooks:Enforce`）：
 
-- **观察**（`false`，默认）—— emitter 以 `EvaluateOnly` 运行。钩子子系统不会停止或改变任何运行：`deny`/`transform` 裁决、序列化错误、原生库失败都只变成一行警告（`⚑ hook <point> вернул deny … — в режиме наблюдения не применяется` / `⚑ hook <point> не применён: …`），运行继续使用原始数据。模型流式输出不延迟；`pre_model_call` 只收到消息角色（实测：200 条消息 × 2 KB——带角色每次 1.5 ms，带全文 28 ms）。原生核心不可用时，启动时一条警告，程序不启用钩子继续运行。
+- **观察**（`false`，默认）—— emitter 以 `EvaluateOnly` 运行。钩子子系统不会停止或改变任何运行：`deny`/`transform` 裁决、序列化错误、原生库失败都只变成一行警告（`⚑ hook <point> 返回 deny（…）——观察模式下不生效` / `⚑ hook <point> 未应用： …`），运行继续使用原始数据。模型流式输出不延迟；`pre_model_call` 只收到消息角色（实测：200 条消息 × 2 KB——带角色每次 1.5 ms，带全文 28 ms）。原生核心不可用时，启动时一条警告，程序不启用钩子继续运行。
 - **强制执行**（`true`）—— 按包的方式应用裁决：`deny` 停止该步骤，拦截器异常或超时算 `host_error` deny，没有拦截器的点也被拒绝。代价：流式模型回复会缓冲到 `post_model_call` 裁决，且 `pre_model_call` 收到完整消息文本。等桩里有真实逻辑再开启。
 
 开箱即用时每个点都是**桩**（`src/Freehand.Agents.Host/HookStubs.cs`），不阻止、不取消、不改变任何东西——始终返回 `Verdict.Allow`，只向日志（stderr + 日志文件；TUI 中写入对话记录；绝不写 stdout）写一行：
 
 ```text
-⚑ hook pre_tool_call [14:02:11.305] bash: echo ХУК
-⚑ hook post_tool_call [14:02:11.371] bash ok, 66 мс: ХУК ↵ [exit 0, 0.1s]
+⚑ hook pre_tool_call [14:02:11.305] bash: echo 钩子
+⚑ hook post_tool_call [14:02:11.371] bash ok，66 毫秒：钩子 ↵ [exit 0, 0.1s]
 ```
 
 详情截断到 200 字符；API 密钥与类似密钥的值（`api_key=…`、`--api-key …`、`Bearer …`、`sk-…`）会被遮蔽。用 `"Freehand": { "Hooks": { "Enabled": false } }` 或 `--no-hooks` 关闭钩子——此时不挂接任何东西。将自己的逻辑写入对应 `On…` 方法体（替换而非删除桩）。强制执行模式下 transform 裁决尚未回写：此类运行会以错误停止。
@@ -550,7 +550,7 @@ var saved = await agent.SerializeSessionAsync(session);
 dotnet test Freehand.slnx
 ```
 
-当前解决方案构建为 0 警告，套件共 720 个测试：Windows 本机上 719 通过、1 跳过（符号链接权限；本机装有 PowerShell 7，两个 `pwsh` 测试照常运行，未安装时它们会跳过，CI runner 上会运行）。GitHub Actions 工作流 `.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上执行 Release 构建、全部测试与两个 Node 静态检查。界面的静态检查：
+当前解决方案构建为 0 警告，套件共 1422 个测试：Windows 本机上 1419 通过、3 跳过（符号链接权限，以及只在 Linux/macOS 上有意义的两个沙箱测试；本机装有 PowerShell 7，两个 `pwsh` 测试照常运行，未安装时它们会跳过，CI runner 上会运行）。GitHub Actions 工作流 `.github/workflows/ci.yml` 在 `ubuntu-latest` 与 `windows-latest` 上执行 Release 构建、全部测试与两个 Node 静态检查。界面的静态检查：
 
 ```powershell
 node scripts/check-web.mjs          # 页面文件、引用与 node --check

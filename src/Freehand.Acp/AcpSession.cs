@@ -402,10 +402,10 @@ internal sealed class AcpSession : IDisposable
         }
 
         var info = new AcpSessionInfo(this.sessionId, this.directory, this.cwd, this.mcpNames.ToList(), this.broker);
-        var setup = this.options.Configure(info) ?? throw new InvalidOperationException("Configure вернул null.");
+        var setup = this.options.Configure(info) ?? throw new InvalidOperationException("Configure 返回了 null。");
         if (setup.Options is null || setup.Client is null)
         {
-            throw new InvalidOperationException("Configure вернул неполные настройки агента.");
+            throw new InvalidOperationException("Configure 返回的智能体设置不完整。");
         }
 
         var agentOptions = setup.Options.Clone(this.directory, this.cwd);

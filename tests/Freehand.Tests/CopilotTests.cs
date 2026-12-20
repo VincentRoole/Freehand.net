@@ -393,7 +393,7 @@ public sealed class CopilotTests : IDisposable
     [Fact]
     public async Task Runtime_DownloadsOfficialCliVerifiesChecksumAndExtracts()
     {
-        Assert.SkipUnless(!OperatingSystem.IsMacOS(), "Путь кэша macOS не переопределяется переменными окружения.");
+        Assert.SkipUnless(!OperatingSystem.IsMacOS(), "macOS 的缓存路径不会被环境变量覆盖。");
         var token = TestContext.Current.CancellationToken;
         var platform = CopilotRuntime.PlatformKey();
         var windows = platform.StartsWith("win32", StringComparison.Ordinal);

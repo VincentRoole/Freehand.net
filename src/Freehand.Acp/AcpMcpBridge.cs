@@ -221,7 +221,7 @@ public static class AcpMcpBridge
             var sent = await socket.SendAsync(data, SocketFlags.None, cancellationToken);
             if (sent <= 0)
             {
-                throw new IOException("Сокет закрыт.");
+                throw new IOException("套接字已关闭。");
             }
 
             data = data[sent..];

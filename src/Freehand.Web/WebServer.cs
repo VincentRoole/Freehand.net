@@ -32,8 +32,8 @@ public sealed partial class WebServer
         var root = this.FindStaticRoot();
         if (root is null)
         {
-            this.staticProblem = "Freehand's page files (wwwroot) were not found. Run the web front-end build or put "
-                                 + "index.html, js, css and svg files into src/Freehand.Web/wwwroot/ next to the program.";
+            this.staticProblem = "找不到 Freehand 的页面文件（wwwroot）。请运行网页前端构建，或把 "
+                                 + "index.html、js、css 与 svg 文件放到程序旁的 src/Freehand.Web/wwwroot/ 中。";
             return;
         }
 

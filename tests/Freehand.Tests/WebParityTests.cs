@@ -1023,7 +1023,7 @@ public sealed class WebParityTests
             await Task.Delay(60);
         }
 
-        Assert.Fail("Условие не выполнилось за отведённое время.");
+        Assert.Fail("条件在限定时间内未满足。");
     }
 
     private sealed class ParityHost : IAsyncDisposable
@@ -1115,7 +1115,7 @@ public sealed class WebParityTests
         {
             using var response = await this.SendAsync(HttpMethod.Post, path, body);
             var text = await response.Content.ReadAsStringAsync();
-            Assert.False(string.IsNullOrEmpty(text), $"POST {path}: пустой ответ {response.StatusCode}");
+            Assert.False(string.IsNullOrEmpty(text), $"POST {path}：响应为空 {response.StatusCode}");
             return (response.StatusCode, (JsonObject)JsonNode.Parse(text)!);
         }
 
@@ -1136,7 +1136,7 @@ public sealed class WebParityTests
                 var line = await reader.ReadLineAsync().WaitAsync(timeout);
                 if (line is null)
                 {
-                    throw new InvalidOperationException("Поток событий закрыт до нужного события.");
+                    throw new InvalidOperationException("事件流在目标事件之前关闭。");
                 }
 
                 if (line.Length == 0)

@@ -13,17 +13,17 @@ namespace Freehand.Acp;
 internal static class Program
 {
     private const string Help = """
-        Freehand.Acp — ACP v1 поверх JSON-RPC на stdio и мост mcp для сессионных MCP-серверов.
+        Freehand.Acp —— 基于 stdio 上 JSON-RPC 的 ACP v1，以及会话级 MCP 服务器的 mcp 桥。
 
-        Использование:
-          Freehand.Acp [acp]                 ACP-сервер: строки JSON-RPC на stdin/stdout, диагностика — в stderr
-          Freehand.Acp mcp tools <сервер> [инструмент] [--json]
-          Freehand.Acp mcp call <сервер> <инструмент> ['<JSON>'|-]
+        用法：
+          Freehand.Acp [acp]                 ACP 服务器：stdin/stdout 上的 JSON-RPC 行，诊断信息输出到 stderr
+          Freehand.Acp mcp tools <服务器> [工具] [--json]
+          Freehand.Acp mcp call <服务器> <工具> ['<JSON>'|-]
           Freehand.Acp mcp list
           Freehand.Acp --version | --help
 
-        Для ACP модель берётся из окружения как у freehand: FREEHAND_MODEL/OPENAI_MODEL, FREEHAND_API_KEY или
-        OPENAI_API_KEY, FREEHAND_BASE_URL/OPENAI_BASE_URL. Команда mcp читает каталог сессии из FREEHAND_SESSION.
+        ACP 的模型与 freehand 一样取自环境变量：FREEHAND_MODEL/OPENAI_MODEL、FREEHAND_API_KEY 或
+        OPENAI_API_KEY、FREEHAND_BASE_URL/OPENAI_BASE_URL。mcp 命令从 FREEHAND_SESSION 读取会话目录。
         """;
 
     private static async Task<int> Main(string[] args)
@@ -49,7 +49,7 @@ internal static class Program
 
         if (args.Length > 0 && args[0] != "acp")
         {
-            Console.Error.WriteLine($"Freehand.Acp: неизвестная команда «{args[0]}». Справка: Freehand.Acp --help");
+            Console.Error.WriteLine($"Freehand.Acp: 未知命令「{args[0]}」。帮助：Freehand.Acp --help");
             return 2;
         }
 
@@ -93,7 +93,7 @@ internal static class Program
                     ?? Environment.GetEnvironmentVariable("OPENAI_MODEL");
         if (string.IsNullOrWhiteSpace(model))
         {
-            throw new InvalidOperationException("не задана модель: FREEHAND_MODEL или OPENAI_MODEL");
+            throw new InvalidOperationException("未设置模型：请通过 FREEHAND_MODEL 或 OPENAI_MODEL 指定");
         }
 
         var baseUrl = Environment.GetEnvironmentVariable("FREEHAND_BASE_URL")
@@ -102,7 +102,7 @@ internal static class Program
         if (!string.IsNullOrWhiteSpace(baseUrl)
             && (!Uri.TryCreate(baseUrl, UriKind.Absolute, out endpoint) || endpoint.Scheme is not ("http" or "https")))
         {
-            throw new InvalidOperationException($"неверный адрес API «{baseUrl}»");
+            throw new InvalidOperationException($"API 地址「{baseUrl}」无效");
         }
 
         var client = new OpenAIChatClientProvider().CreateChatClient(new ChatProviderSettings(key, model, endpoint));

@@ -166,7 +166,7 @@ public sealed class AcpMcpTests : IDisposable
         Assert.Same(call, completed);
         var error = await Record.ExceptionAsync(() => call);
         Assert.IsType<AcpMcpException>(error);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"отмена заняла {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"取消耗时 {watch.Elapsed}");
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class AcpMcpTests : IDisposable
                 await Task.Delay(20, TestContext.Current.CancellationToken);
             }
 
-            Assert.True(File.Exists(pidFile), "stdio-сервер не записал pid");
+            Assert.True(File.Exists(pidFile), "stdio 服务器没有写入 pid");
             var child = int.Parse(File.ReadAllText(pidFile).Trim());
             using (Process.GetProcessById(child))
             {

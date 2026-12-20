@@ -54,7 +54,7 @@ public sealed class HtmlPreviews : IDisposable
     public string Url(string path)
     {
         var fullPath = Path.GetFullPath(path);
-        var root = Path.GetDirectoryName(fullPath) ?? throw new ArgumentException("У файла нет каталога.", nameof(path));
+        var root = Path.GetDirectoryName(fullPath) ?? throw new ArgumentException("文件没有所在目录。", nameof(path));
         lock (this.gate)
         {
             if (this.listener is null)

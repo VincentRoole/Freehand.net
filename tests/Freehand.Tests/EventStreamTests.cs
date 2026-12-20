@@ -24,10 +24,10 @@ public sealed class EventStreamTests
     [Fact]
     public void Frame_CarriesTheIdAndOneCompactDataLine()
     {
-        var withSeq = new JsonObject { ["type"] = "text", ["seq"] = 42, ["delta"] = "привет \"q\"" };
+        var withSeq = new JsonObject { ["type"] = "text", ["seq"] = 42, ["delta"] = "你好 \"q\"" };
         var withoutSeq = new JsonObject { ["type"] = "x" };
 
-        Assert.Equal("id: 42\ndata: {\"type\":\"text\",\"seq\":42,\"delta\":\"привет \\\"q\\\"\"}\n\n", EventStream.Frame(withSeq));
+        Assert.Equal("id: 42\ndata: {\"type\":\"text\",\"seq\":42,\"delta\":\"你好 \\\"q\\\"\"}\n\n", EventStream.Frame(withSeq));
         Assert.Equal("data: {\"type\":\"x\"}\n\n", EventStream.Frame(withoutSeq));
         Assert.Equal(": ping\n\n", EventStream.Ping);
     }
@@ -56,7 +56,7 @@ public sealed class EventStreamTests
     [InlineData("a/b\\c:d*e?f\"g<h>i|j", "s1", "html", "abcdefghij", "freehand-abcdefghij.html")]
     [InlineData("  ... spaced  title ..  ", "s1", "md", "spaced-title", "freehand-spaced-title.md")]
     [InlineData("___", "s1", "md", "s1", "freehand-s1.md")]
-    [InlineData("привет", "s1", "html", "s1", "freehand-%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82.html")]
+    [InlineData("你好", "s1", "html", "s1", "freehand-%E4%BD%A0%E5%A5%BD.html")]
     [InlineData("ünïcode name", "s1", "md", "ncode-name", "freehand-%C3%BCn%C3%AFcode-name.md")]
     public void FileName_SanitizesTheTitle_AndFallsBackToTheSessionId(string title, string id, string ext, string plain, string wide)
     {

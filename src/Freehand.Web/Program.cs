@@ -6,21 +6,21 @@ using Freehand.Web;
 internal static class Program
 {
     private const string Help = """
-        freehand-web — локальный веб-интерфейс Freehand на 127.0.0.1.
+        freehand-web —— 127.0.0.1 上的 Freehand 本地网页界面。
 
-        Использование:
-          freehand-web [--port <порт>] [--cwd <каталог>] [--static-root <каталог>] [--daemon]
+        用法：
+          freehand-web [--port <端口>] [--cwd <目录>] [--static-root <目录>] [--daemon]
 
-        Параметры:
-          --port, -p <порт>          порт на 127.0.0.1; 0 или не задан — свободный порт
-          --cwd, -C <каталог>        рабочий каталог запуска (по умолчанию текущий)
-          --static-root <каталог>    каталог страницы (по умолчанию wwwroot рядом с программой или проектом)
-          --daemon                   фоновый сервер для оболочки: адрес в ~/.freehand/web.json, выход по простою
-          -h, --help                 эта справка
+        参数：
+          --port, -p <端口>          127.0.0.1 上的端口；0 或不指定则为空闲端口
+          --cwd, -C <目录>           启动时的工作目录（默认为当前目录）
+          --static-root <目录>       页面目录（默认为程序或项目旁的 wwwroot）
+          --daemon                   供桌面壳使用的后台服务器：地址写入 ~/.freehand/web.json，空闲时退出
+          -h, --help                 显示这份帮助
 
-        Сервер печатает адрес с одноразовым токеном: откройте его в браузере. Все запросы /api требуют
-        заголовок Authorization: Bearer <токен>; изображения, PDF, EventSource и скачивания получают
-        короткоживущие билеты через /api/ticket. Настройки и сессии — в FREEHAND_HOME (~/.freehand).
+        服务器会打印带一次性令牌的地址：在浏览器中打开它即可。所有 /api 请求都需要
+        Authorization: Bearer <令牌> 请求头；图片、PDF、EventSource 与下载通过 /api/ticket
+        获取短期票据。设置与会话位于 FREEHAND_HOME（~/.freehand）。
         """;
 
     private static async Task<int> Main(string[] args)
@@ -64,15 +64,15 @@ internal static class Program
                 continue;
             }
 
-            Console.Error.WriteLine($"freehand-web: unknown or incomplete argument: {arg}");
-            Console.Error.WriteLine("Run freehand-web --help for usage.");
+            Console.Error.WriteLine($"freehand-web: 未知或不完整的参数：{arg}");
+            Console.Error.WriteLine("用法见 freehand-web --help。");
             return 2;
         }
 
         cwd ??= Environment.CurrentDirectory;
         if (!Directory.Exists(cwd))
         {
-            Console.Error.WriteLine($"freehand-web: working directory does not exist: {cwd}");
+            Console.Error.WriteLine($"freehand-web: 工作目录不存在：{cwd}");
             return 2;
         }
 
@@ -115,7 +115,7 @@ internal static class Program
             server = await WebServer.StartAsync(options, stop.Token);
             if (server.StaticProblem is not null)
             {
-                Console.Error.WriteLine($"freehand-web: warning: {server.StaticProblem}");
+                Console.Error.WriteLine($"freehand-web: 警告：{server.StaticProblem}");
             }
 
             if (daemon)
@@ -158,7 +158,7 @@ internal static class Program
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.Net.Sockets.SocketException)
         {
-            Console.Error.WriteLine($"freehand-web: could not start: {ex.Message}");
+            Console.Error.WriteLine($"freehand-web: 无法启动：{ex.Message}");
             return 1;
         }
         finally

@@ -65,7 +65,7 @@ internal sealed class AcpFakeClient : IChatClient
 
         return new ChatResponse(new ChatMessage(
             ChatRole.Assistant,
-            [new TextContent("запускаю"), new FunctionCallContent(Guid.NewGuid().ToString("N"), tool, args)]))
+            [new TextContent("正在运行"), new FunctionCallContent(Guid.NewGuid().ToString("N"), tool, args)]))
         {
             FinishReason = ChatFinishReason.ToolCalls,
         };
@@ -223,7 +223,7 @@ internal sealed class AcpPeer : IDisposable
 
             if (watch.ElapsedMilliseconds > timeoutMs)
             {
-                throw new TimeoutException("Ответ ACP не пришёл: " + string.Join("\n", this.Seen.Select(n => n.ToJsonString())));
+                throw new TimeoutException("ACP 应答未到达：" + string.Join("\n", this.Seen.Select(n => n.ToJsonString())));
             }
 
             await Task.Delay(10, TestContext.Current.CancellationToken);
