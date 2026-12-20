@@ -68,7 +68,7 @@ Conversations, Projects, session/content search, archived), session header with 
 conversation feed with streaming output over SSE, collapsed model "work" with bash steps and descriptions,
 composer (Enter — send/steer, `Cmd/Ctrl-Enter` — queue, Shift+Enter — newline), queue and message recall,
 attachments (up to 8 images PNG/JPEG/GIF/WebP, 20 MB input, 4 MB send budget, client-side optimisation), local
-file links, model picker with favourites and recents, settings (General, Appearance, Shortcuts, Models, Context,
+file links, a model picker that browses one connection at a time with per-connection favourites, settings (General, Appearance, Shortcuts, Models, Context,
 MCP, Skills, Usage, Workspaces, Trash, Advanced, About/Service health), workbench panel (Files, Changes, Git,
 Terminal, Preview), text/code/Markdown/image/PDF viewer, a Preview tab with an iframe to a local site typed by a
 person (CSP allows `frame-src http://localhost:* http://127.0.0.1:*`; this is separate from `Freehand.Preview`),
