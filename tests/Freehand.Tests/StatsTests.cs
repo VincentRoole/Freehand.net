@@ -43,9 +43,13 @@ public sealed class StatsTests : IDisposable
             name.PadRight(8) + "  " + sessions.PadLeft(8) + "  " + calls.PadLeft(6) + "  " + input.PadLeft(7) + "M  "
             + cached.PadLeft(6) + "  " + output.PadLeft(7) + "M  " + cost;
 
-        Assert.Equal(new string(' ', 8) + "  sessions   calls     input  cached    output  est. cost at API prices", lines[0]);
+        Assert.Equal(new string(' ', 8) + "    会话数    调用     输入M    缓存     输出M  按 API 价格估算的费用", lines[0]);
+        // 中文表头按显示宽度对齐：表头与数据行的费用列起点相同。
+        Assert.Equal(
+            TextWidth.Of(lines[1][..lines[1].IndexOf("$", StringComparison.Ordinal)]),
+            TextWidth.Of(lines[0][..lines[0].IndexOf("按", StringComparison.Ordinal)]));
         Assert.Equal(Row("Freehand", "1", "2", "1.50", "50%", "0.250", "$3.00"), lines[1]);
-        Assert.Equal(Row("Codex", "1", "1", "0.10", "0%", "0.010", "$0.00 + unpriced"), lines[2]);
+        Assert.Equal(Row("Codex", "1", "1", "0.10", "0%", "0.010", "$0.00 + 未计价"), lines[2]);
 
         var modelLines = SessionStats.Report(by, byModel: true);
         Assert.Contains(modelLines, l => l.StartsWith("Freehand · gpt-6.2-sol", StringComparison.Ordinal));
@@ -168,8 +172,8 @@ public sealed class StatsTests : IDisposable
         var claude = Directory.CreateDirectory(Path.Combine(this.root, "empty-claude")).FullName;
         var lines = SessionStats.ReportText(7, nowUnix: 1_800_000_000, home: home, codexRoot: codex, claudeRoot: claude);
 
-        Assert.Contains("Token use in the last 7 days (Freehand sessions; Codex and Claude Code from their local logs)", lines[0]);
-        Assert.Contains(new string(' ', 8) + "  sessions   calls     input  cached    output  est. cost at API prices", lines[1]);
-        Assert.Contains("Nothing recorded in this period.", lines);
+        Assert.Contains("最近 7 天的 Token 用量（Freehand 会话；Codex 与 Claude Code 来自其本地日志）", lines[0]);
+        Assert.Contains(new string(' ', 8) + "    会话数    调用     输入M    缓存     输出M  按 API 价格估算的费用", lines[1]);
+        Assert.Contains("此时间段内没有记录。", lines);
     }
 }

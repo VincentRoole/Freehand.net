@@ -84,7 +84,7 @@ public sealed partial class Snapshots
             || string.Equals(this.workdir, resolvedHome, comparison)
             || string.Equals(this.workdir.TrimEnd('/', '\\') + Path.DirectorySeparatorChar, root, StringComparison.Ordinal))
         {
-            this.Disabled = $"undo is off when working directly in {this.workdir}";
+            this.Disabled = $"直接在 {this.workdir} 中工作时回滚不可用";
             this.permanentDisabled = true;
         }
     }
@@ -141,11 +141,11 @@ public sealed partial class Snapshots
             if (this.consecutiveTimeouts >= 2)
             {
                 this.permanentDisabled = true;
-                this.Disabled = $"undo is off for this session: {ex.Message}";
+                this.Disabled = $"本会话回滚不可用：{ex.Message}";
             }
             else
             {
-                this.Disabled = $"undo is off until the next checkpoint succeeds: {ex.Message}";
+                this.Disabled = $"回滚不可用，直到下一个快照成功：{ex.Message}";
             }
 
             return null;
@@ -153,8 +153,8 @@ public sealed partial class Snapshots
         catch (SnapshotException ex)
         {
             this.consecutiveTimeouts = 0;
-            var reason = this.permanentDisabled ? "for this session" : "until the next checkpoint succeeds";
-            this.Disabled = $"undo is off {reason}: {ex.Message}";
+            var reason = this.permanentDisabled ? "本会话" : "直到下一个快照成功";
+            this.Disabled = $"回滚不可用（{reason}）：{ex.Message}";
             return null;
         }
 

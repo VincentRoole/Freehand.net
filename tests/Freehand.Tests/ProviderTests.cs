@@ -27,17 +27,17 @@ public sealed class ProviderTests : IDisposable
     public async Task Provider_RunsToolCall_AndSendsKeyAndResponseLimit(string name, string limitField)
     {
         var shell = Shell.Detect().Name;
-        var args = """{"command":"echo from-tool","description":"проверка"}""";
+        var args = """{"command":"echo from-tool","description":"检查"}""";
         var replies = name == "OpenAI"
             ? new[]
             {
                 $$$"""{"id":"1","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"{{{shell}}}","arguments":{{{System.Text.Json.JsonSerializer.Serialize(args)}}}}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}""",
-                """{"id":"2","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"готово"},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":5,"total_tokens":25}}""",
+                """{"id":"2","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"完成"},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":5,"total_tokens":25}}""",
             }
             : new[]
             {
                 $$$"""{"id":"1","type":"message","role":"assistant","model":"m","content":[{"type":"tool_use","id":"toolu_1","name":"{{{shell}}}","input":{{{args}}}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":5}}""",
-                """{"id":"2","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"готово"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":5}}""",
+                """{"id":"2","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"完成"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":5}}""",
             };
 
         var (url, listener) = StartStub();
@@ -63,10 +63,10 @@ public sealed class ProviderTests : IDisposable
         using var client = selection.Provider.CreateChatClient(selection.Connection);
         var agent = new Agent(client, selection.CreateAgentOptions(Path.Combine(this.root, "session"), this.root, 30));
 
-        var result = await agent.RunAsync("скажи", TestContext.Current.CancellationToken);
+        var result = await agent.RunAsync("说出", TestContext.Current.CancellationToken);
         await serving;
 
-        Assert.Equal("готово", result);
+        Assert.Equal("完成", result);
         // 两个 SDK 都通过 Authorization: Bearer 标头传递 API 密钥。
         Assert.All(requests, r => Assert.Equal($"Bearer {Key}", r.Key));
         Assert.Contains($"\"{limitField}\":4321", requests[0].Body);
@@ -98,14 +98,14 @@ public sealed class ProviderTests : IDisposable
         using var log = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
 
         var error = await Record.ExceptionAsync(
-            () => client.GetResponseAsync("привет", cancellationToken: TestContext.Current.CancellationToken));
+            () => client.GetResponseAsync("你好", cancellationToken: TestContext.Current.CancellationToken));
         Assert.NotNull(error);
         new Journal(log, Key).Error(error);
         await serving;
 
         var line = Assert.Single(sink.Events);
         Assert.Equal(LogEventLevel.Error, line.Level);
-        Assert.Contains("ошибка авторизации (HTTP 401)", line.RenderMessage());
+        Assert.Contains("身份验证失败（HTTP 401）", line.RenderMessage());
         Assert.DoesNotContain("cdef", line.RenderMessage());
     }
 

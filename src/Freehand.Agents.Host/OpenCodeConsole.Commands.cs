@@ -107,7 +107,7 @@ public sealed partial class OpenCodeConsole
                 this.RunMaintenance(command.Argument, doctor: false);
                 break;
             case "/limits":
-                this.WriteTranscript($"{Dim}Остаток тарифного плана недоступен: вход ChatGPT (Freehand.Auth) ещё не подключён.{Reset}");
+                this.WriteTranscript($"{Dim}套餐限额余量不可用：尚未接入 ChatGPT 登录（Freehand.Auth）。{Reset}");
                 break;
             case "/suggest":
                 await this.SuggestNextAsync();
@@ -121,29 +121,29 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    /// <summary><c>/thinking [уровень]</c>：显示或设置推理模式与 <c>&lt;think&gt;</c> 块的显示。</summary>
+    /// <summary><c>/thinking [强度]</c>：显示或设置推理强度与 <c>&lt;think&gt;</c> 块的显示。</summary>
     private void HandleThinking(string argument)
     {
         if (string.IsNullOrWhiteSpace(argument))
         {
-            var effortText = this.currentReasoning?.Effort?.ToString() ?? "выкл";
+            var effortText = this.currentReasoning?.Effort?.ToString() ?? "关闭";
             this.WriteTranscript(
-                $"{Bold}Рассуждения (thinking):{Reset} режим {Cyan}{effortText}{Reset}, отображение {(this.showThinking ? "вкл" : "скрыто")}. "
-                + $"{Dim}Использование: /thinking on|off|low|medium|high|show|hide{Reset}");
+                $"{Bold}推理（thinking）：{Reset}强度 {Cyan}{effortText}{Reset}，显示{(this.showThinking ? "开启" : "隐藏")}。"
+                + $"{Dim}用法：/thinking on|off|low|medium|high|show|hide{Reset}");
             return;
         }
 
         if (argument.Equals("hide", StringComparison.OrdinalIgnoreCase))
         {
             this.showThinking = false;
-            this.WriteTranscript($"{Dim}Отображение рассуждений скрыто (/thinking show — вернуть).{Reset}");
+            this.WriteTranscript($"{Dim}已隐藏推理内容（/thinking show 可恢复）。{Reset}");
             return;
         }
 
         if (argument.Equals("show", StringComparison.OrdinalIgnoreCase))
         {
             this.showThinking = true;
-            this.WriteTranscript($"{Green}Отображение рассуждений включено.{Reset}");
+            this.WriteTranscript($"{Green}已开启推理内容显示。{Reset}");
             return;
         }
 
@@ -162,11 +162,11 @@ public sealed partial class OpenCodeConsole
             if (this.currentReasoning is not null)
             {
                 this.showThinking = true;
-                this.WriteTranscript($"{Green}✓ Режим рассуждений включён:{Reset} {Bold}{this.currentReasoning.Effort}{Reset}");
+                this.WriteTranscript($"{Green}✓ 推理强度已设置：{Reset} {Bold}{this.currentReasoning.Effort}{Reset}");
             }
             else
             {
-                this.WriteTranscript($"{Dim}Режим рассуждений отключён (если модель сама вернёт <think>, блок всё равно покажется).{Reset}");
+                this.WriteTranscript($"{Dim}推理已关闭（如果模型自行返回 <think>，相应块仍会显示）。{Reset}");
             }
         }
         catch (ArgumentException ex)
@@ -180,27 +180,27 @@ public sealed partial class OpenCodeConsole
     {
         if (argument.Equals("reload", StringComparison.OrdinalIgnoreCase))
         {
-            this.activity = "Подключение MCP…";
+            this.activity = "正在连接 MCP…";
             this.RenderStatusOnly();
             await this.mcp.ConnectAllAsync(
                 new HashSet<string>(["bash", "pwsh", "load_skill", "search_skills", "save_skill"], StringComparer.OrdinalIgnoreCase));
-            this.activity = "Готов";
-            this.WriteTranscript($"{Green}MCP переподключены: {this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} серверов, {this.mcp.Tools.Count} инструментов.{Reset}");
-            this.WriteTranscript($"{Dim}Новые MCP-инструменты применяются для новых сессий (/clear).{Reset}");
+            this.activity = "就绪";
+            this.WriteTranscript($"{Green}MCP 已重新连接：{this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} 个服务器，{this.mcp.Tools.Count} 个工具。{Reset}");
+            this.WriteTranscript($"{Dim}新的 MCP 工具只对新会话生效（/clear）。{Reset}");
         }
 
         if (this.mcp.Statuses.Count == 0)
         {
-            this.WriteTranscript($"{Dim}MCP-серверы не настроены. Добавьте их в Freehand:McpServers (appsettings.json) или .mcp.json.{Reset}");
+            this.WriteTranscript($"{Dim}未配置 MCP 服务器。请在 Freehand:McpServers（appsettings.json）或 .mcp.json 中添加。{Reset}");
             return;
         }
 
-        this.WriteTranscript($"{Bold}MCP-серверы ({this.mcp.ConnectedCount}/{this.mcp.Statuses.Count}):{Reset}");
+        this.WriteTranscript($"{Bold}MCP 服务器（{this.mcp.ConnectedCount}/{this.mcp.Statuses.Count}）：{Reset}");
         foreach (var s in this.mcp.Statuses)
         {
             if (s.Connected)
             {
-                this.WriteTranscript($"  {Green}●{Reset} {Bold}{s.Name}{Reset} {Dim}({s.Transport}, {s.ToolNames.Count} инстр.){Reset}");
+                this.WriteTranscript($"  {Green}●{Reset} {Bold}{s.Name}{Reset} {Dim}（{s.Transport}，{s.ToolNames.Count} 个工具）{Reset}");
                 if (s.ToolNames.Count > 0)
                 {
                     this.WriteTranscript($"    {Dim}{string.Join(", ", s.ToolNames)}{Reset}");
@@ -213,12 +213,12 @@ public sealed partial class OpenCodeConsole
         }
     }
 
-    /// <summary><c>/skill <имя> [задача]</c>：按名称激活技能执行任务。</summary>
+    /// <summary><c>/skill <名称> [任务]</c>：按名称激活技能执行任务。</summary>
     private async Task RunSkillCommandAsync(SlashCommand command)
     {
         if (string.IsNullOrWhiteSpace(command.Argument))
         {
-            this.WriteTranscript($"{Yellow}Укажите имя скилла: /skill <имя> [задача]{Reset}");
+            this.WriteTranscript($"{Yellow}请指定技能名：/skill <名称> [任务]{Reset}");
             return;
         }
 
@@ -241,12 +241,12 @@ public sealed partial class OpenCodeConsole
         }
 
         this.WriteBanner();
-        var clearedName = this.session is FreehandSession fsNew ? Path.GetFileName(fsNew.Directory) : "новая";
-        this.WriteTranscript($"{Green}Начата новая сессия: {clearedName}{Reset}");
+        var clearedName = this.session is FreehandSession fsNew ? Path.GetFileName(fsNew.Directory) : "新会话";
+        this.WriteTranscript($"{Green}已开始新会话：{clearedName}{Reset}");
     }
 
     /// <summary>
-    /// 不是内置命令的 <c>/имя</c>：检查是否与某个技能同名；然后是自定义命令（~/.freehand/commands/*.md）、
+    /// 不是内置命令的 <c>/名称</c>：检查是否与某个技能同名；然后是自定义命令（~/.freehand/commands/*.md）、
     /// /init、/review 以及技能 —— 都是发给模型的消息：在发送前展开为文本，与原版一致（usercommands.expand）。
     /// </summary>
     private async Task HandleSkillOrUserCommandAsync(SlashCommand command)
@@ -267,7 +267,7 @@ public sealed partial class OpenCodeConsole
             return;
         }
 
-        this.WriteTranscript($"{Yellow}Неизвестная команда «{command.Name}». Введите /help для списка команд.{Reset}");
+        this.WriteTranscript($"{Yellow}未知命令「{command.Name}」。输入 /help 查看命令列表。{Reset}");
     }
 
     private void RunMaintenance(string arg, bool doctor)
@@ -294,7 +294,7 @@ public sealed partial class OpenCodeConsole
 
         if (code != 0 && doctor)
         {
-            this.WriteTranscript($"{Yellow}Часть проверок не прошла (код {code}).{Reset}");
+            this.WriteTranscript($"{Yellow}部分检查未通过（退出码 {code}）。{Reset}");
         }
     }
 }

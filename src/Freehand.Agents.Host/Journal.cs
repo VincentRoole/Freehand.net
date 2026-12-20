@@ -70,13 +70,13 @@ public sealed class Journal
         CommandStartedEvent started => $"$ {started.Command.ReplaceLineEndings(" ↵ ")}   # {started.Description}",
         CommandFinishedEvent { Result: { } result } => string.Create(
             CultureInfo.InvariantCulture,
-            $"  [exit {result.ExitCode}, {result.Duration.TotalSeconds:0.0}s{(result.TimedOut ? ", таймаут" : "")}]"),
+            $"  [exit {result.ExitCode}, {result.Duration.TotalSeconds:0.0}s{(result.TimedOut ? ", 超时" : "")}]"),
         CommandFinishedEvent refused => $"  {refused.ModelText}",
         ToolStartedEvent started => $"⚙ {started.ToolName}" + (started.ArgumentsSummary is { } a ? $" {a}" : string.Empty),
         ToolFinishedEvent finished => string.Create(
             CultureInfo.InvariantCulture,
-            $"  [{(finished.IsError ? "ошибка" : "ok")}, {finished.Duration.TotalSeconds:0.0}s]"),
-        ContextEditedEvent edited => $"[контекст изменён: {edited.MessagesBefore} -> {edited.MessagesAfter} сообщений]",
+            $"  [{(finished.IsError ? "错误" : "ok")}, {finished.Duration.TotalSeconds:0.0}s]"),
+        ContextEditedEvent edited => $"[上下文已修改：{edited.MessagesBefore} -> {edited.MessagesAfter} 条消息]",
         MeterEvent meter => meter.Line,
         _ => e.GetType().Name,
     });
@@ -94,7 +94,7 @@ public sealed class Journal
 
         // 服务器对无效密钥的响应会包含密钥的一部分（开头和结尾），因此不输出其文本。
         this.Write(LogEventLevel.Error, status is (int)HttpStatusCode.Unauthorized or (int)HttpStatusCode.Forbidden
-            ? $"freehand-agents: ошибка авторизации (HTTP {status}): провайдер отклонил запрос — проверьте ApiKey и доступ к модели."
-            : $"freehand-agents: ошибка: {cause.Message}");
+            ? $"freehand-agents: 身份验证失败（HTTP {status}）：提供方拒绝了请求——请检查 ApiKey 与模型访问权限。"
+            : $"freehand-agents: 错误：{cause.Message}");
     }
 }

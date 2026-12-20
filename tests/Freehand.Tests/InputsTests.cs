@@ -36,15 +36,15 @@ public sealed class InputsTests : IDisposable
         Assert.Same(fitting, ImageAttachments.Prepare(fitting, 1024));
 
         var invalid = Assert.Throws<ArgumentException>(() => ImageAttachments.Prepare(Encoding.ASCII.GetBytes("hello"), 1024));
-        Assert.Equal("not a valid image", invalid.Message);
+        Assert.Equal("不是有效的图片", invalid.Message);
 
         var tooBigInput = new byte[ImageAttachments.InputMax + 1];
         Png(8).CopyTo(tooBigInput, 0);
-        Assert.Equal("too large · limit 20 MB", Assert.Throws<ArgumentException>(() => ImageAttachments.Prepare(tooBigInput, 1024)).Message);
+        Assert.Equal("过大 · 上限 20 MB", Assert.Throws<ArgumentException>(() => ImageAttachments.Prepare(tooBigInput, 1024)).Message);
 
         var oversized = Png(2048);
-        Assert.Equal("too large", Assert.Throws<ArgumentException>(() => ImageAttachments.Prepare(oversized, 512)).Message);
-        Assert.Contains("too large after resizing", Assert.Throws<ArgumentException>(() => ImageAttachments.Prepare(oversized, 1024)).Message);
+        Assert.Equal("过大", Assert.Throws<ArgumentException>(() => ImageAttachments.Prepare(oversized, 512)).Message);
+        Assert.Contains("过大，且无法缩小", Assert.Throws<ArgumentException>(() => ImageAttachments.Prepare(oversized, 1024)).Message);
 
         Assert.Equal(ImageAttachments.OutputMax, ImageAttachments.Budget(null));
         Assert.Equal(ImageAttachments.OutputMax, ImageAttachments.Budget(-1));
@@ -76,12 +76,12 @@ public sealed class InputsTests : IDisposable
 
         Assert.Equal(["one.png", "my shot.png"], images.Select(i => Path.GetFileName(i.Path)));
         Assert.Equal(2, problems.Count);
-        Assert.Contains(problems, p => p.EndsWith("bad.png was not attached (not a valid image)", StringComparison.Ordinal));
-        Assert.Contains(problems, p => p.Contains("big.png was not attached (too large after resizing", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p.EndsWith("bad.png 未附加（不是有效的图片）", StringComparison.Ordinal));
+        Assert.Contains(problems, p => p.Contains("big.png 未附加（过大，且无法缩小", StringComparison.Ordinal));
 
         var (limited, limitedProblems) = Inputs.FindImages("one.png 'my shot.png'", cwd, maxBytes: 1024, remaining: 1);
         Assert.Single(limited);
-        Assert.Contains("Only 8 images can be attached per message.", limitedProblems);
+        Assert.Contains("每条消息最多附加 8 张图片。", limitedProblems);
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public sealed class InputsTests : IDisposable
         Assert.Equal("README.md", file.Display);
 
         var folder = Inputs.Complete("see @sr", commands, files);
-        Assert.Contains(folder, c => c.Insert == "@src/" && c.Description == "папка");
+        Assert.Contains(folder, c => c.Insert == "@src/" && c.Description == "目录");
 
         Assert.Empty(Inputs.Complete("plain text", commands, files));
     }

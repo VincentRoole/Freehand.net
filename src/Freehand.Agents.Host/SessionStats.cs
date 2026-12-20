@@ -425,12 +425,12 @@ public static class SessionStats
         var width = Math.Max(8, groups.Keys.Select(TextWidth.Of).DefaultIfEmpty(8).Max());
         var rows = new List<string>
         {
-            new string(' ', width) + "  sessions   calls     input  cached    output  est. cost at API prices",
+            new string(' ', width) + "    会话数    调用     输入M    缓存     输出M  按 API 价格估算的费用",
         };
         foreach (var (name, g) in groups.OrderByDescending(kv => kv.Value.Input))
         {
             var cached = g.Input > 0 ? $"{100.0 * g.Cached / g.Input:F0}%" : "-";
-            var cost = "$" + g.Cost.ToString("N2", CultureInfo.InvariantCulture) + (g.Unpriced > 0 ? " + unpriced" : string.Empty);
+            var cost = "$" + g.Cost.ToString("N2", CultureInfo.InvariantCulture) + (g.Unpriced > 0 ? " + 未计价" : string.Empty);
             rows.Add(
                 TextWidth.PadRight(name, width) + "  "
                 + g.Sessions.Count.ToString(CultureInfo.InvariantCulture).PadLeft(8) + "  "
@@ -464,12 +464,12 @@ public static class SessionStats
         var by = Collect(days, nowUnix, home, sessionsRoot, codexRoot, claudeRoot);
         var lines = new List<string>
         {
-            $"Token use in the last {days.ToString("0.###", CultureInfo.InvariantCulture)} days (Freehand sessions; Codex and Claude Code from their local logs)",
+            $"最近 {days.ToString("0.###", CultureInfo.InvariantCulture)} 天的 Token 用量（Freehand 会话；Codex 与 Claude Code 来自其本地日志）",
         };
         lines.AddRange(Report(by, byModel));
         if (by.Count == 0)
         {
-            lines.Add("Nothing recorded in this period.");
+            lines.Add("此时间段内没有记录。");
         }
 
         return lines;

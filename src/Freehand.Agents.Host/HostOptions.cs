@@ -46,7 +46,7 @@ public sealed record HostOptions(
         int? timeout = null, contextWindow = null;
         var flags = Switches.ToDictionary(flag => flag, _ => false, StringComparer.Ordinal);
 
-        string Fail(string message) => $"{program}: {message}. Справка: {program} --help";
+        string Fail(string message) => $"{program}: {message}。帮助：{program} --help";
 
         for (var i = 0; i < args.Count; i++)
         {
@@ -64,7 +64,7 @@ public sealed record HostOptions(
 
             if (i + 1 >= args.Count)
             {
-                return ParseResult<HostOptions>.Fail(Fail($"после {name} нужно значение"));
+                return ParseResult<HostOptions>.Fail(Fail($"参数 {name} 后面要跟一个值"));
             }
 
             var value = args[++i];
@@ -84,18 +84,18 @@ public sealed record HostOptions(
                     case "--hyperlight-backend": hyperlightBackend = value; break;
                     case "--hyperlight-module": hyperlightModule = value; break;
                     default:
-                        return ParseResult<HostOptions>.Fail(Fail($"неизвестный параметр {name}"));
+                        return ParseResult<HostOptions>.Fail(Fail($"未知参数 {name}"));
                 }
             }
             catch (Exception ex) when (ex is FormatException or OverflowException)
             {
-                return ParseResult<HostOptions>.Fail(Fail($"неверное значение «{value}» для {name}"));
+                return ParseResult<HostOptions>.Fail(Fail($"参数 {name} 的值「{value}」无效"));
             }
         }
 
         if (prompt is not null && string.IsNullOrWhiteSpace(prompt))
         {
-            return ParseResult<HostOptions>.Fail(Fail("пустая задача: -p \"...\""));
+            return ParseResult<HostOptions>.Fail(Fail("任务为空：-p \"...\""));
         }
 
         bool On(string flag) => flags[flag];

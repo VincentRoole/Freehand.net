@@ -59,7 +59,7 @@ public sealed partial class OpenCodeConsole
     private UsageSnapshot? lastUsage;
     private ReasoningOptions? currentReasoning;
     private bool showThinking = true;
-    private string activity = "Готов";
+    private string activity = "就绪";
     private CancellationTokenSource? runningCts;
     private CancellationTokenSource? shellCts;
     private Task? runningTask;
@@ -218,7 +218,7 @@ public sealed partial class OpenCodeConsole
             // 命令无法在回合进行中执行：该行将返回输入。
             this.prefill = originalInput;
             this.WriteTranscript(
-                $"{Dim}{command.Name} выполнится после конца хода; строка возвращена в ввод (Esc или Ctrl+C останавливает модель).{Reset}");
+                $"{Dim}{command.Name} 将在本回合结束后执行；该行已返回输入框（Esc 或 Ctrl+C 可停止模型）。{Reset}");
             return;
         }
 
@@ -245,19 +245,19 @@ public sealed partial class OpenCodeConsole
         // 欢迎语包含盲文符号 f 和徽标光谱（brand.py）；无盲文时显示相同文本。
         var lines = new List<string>
         {
-            $"{Dim}Режим:{Reset} {Bold}{modeLabel}{Reset}  {Dim}Модель:{Reset} {Bold}{this.currentSelection.Name}/{this.currentSelection.Connection.Model}{Reset}",
-            $"{Dim}Проект:{Reset} {this.workingDirectory}",
-            $"{Dim}MCP:{Reset} {this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} серверов ({this.mcp.Tools.Count} инстр.)"
-            + $"  {Dim}Скиллы:{Reset} {this.skills.Skills.Count}"
+            $"{Dim}模式：{Reset} {Bold}{modeLabel}{Reset}  {Dim}模型：{Reset} {Bold}{this.currentSelection.Name}/{this.currentSelection.Connection.Model}{Reset}",
+            $"{Dim}项目：{Reset} {this.workingDirectory}",
+            $"{Dim}MCP：{Reset} {this.mcp.ConnectedCount}/{this.mcp.Statuses.Count} 个服务器（{this.mcp.Tools.Count} 个工具）"
+            + $"  {Dim}技能：{Reset} {this.skills.Skills.Count}"
             + sandboxLabel
-            + $"  {Dim}Сессия:{Reset} {sessionLabel}",
+            + $"  {Dim}会话：{Reset} {sessionLabel}",
         };
         if (this.voice is not null)
         {
-            lines.Add($"{Dim}Голос:{Reset} Alt+D ({this.voice.CurrentModel.Id})");
+            lines.Add($"{Dim}语音：{Reset} Alt+D（{this.voice.CurrentModel.Id}）");
         }
 
-        lines.Add($"{Dim}Введите задачу, /help для команд, Alt+D для голосового ввода или Ctrl+P / Ctrl+M для выбора модели.{Reset}");
+        lines.Add($"{Dim}输入任务；/help 查看命令，Alt+D 语音输入，Ctrl+P / Ctrl+M 选择模型。{Reset}");
         var drawn = !OperatingSystem.IsWindows() || (Console.OutputEncoding.CodePage == 65001 && this.width >= 80);
         foreach (var row in Brand.Banner(this.palette, MaintenanceCommands.Version, lines, drawn))
         {
@@ -266,7 +266,7 @@ public sealed partial class OpenCodeConsole
 
         foreach (var status in this.mcp.Statuses.Where(s => !s.Connected))
         {
-            this.WriteTranscript($"{Yellow}  ! MCP «{status.Name}»: {status.Error}{Reset}");
+            this.WriteTranscript($"{Yellow}  ! MCP「{status.Name}」：{status.Error}{Reset}");
         }
 
         this.WriteTranscript(string.Empty);
@@ -298,7 +298,7 @@ public sealed partial class OpenCodeConsole
     /// <summary>报告任务完成：输出一行横幅并发出三声短促的提示音。</summary>
     private void NotifyTaskCompleted()
     {
-        this.WriteTranscript($"{Green}✓ Задача завершена.{Reset}");
+        this.WriteTranscript($"{Green}✓ 任务已完成。{Reset}");
         for (var i = 0; i < 3; i++)
         {
             if (OperatingSystem.IsWindows())

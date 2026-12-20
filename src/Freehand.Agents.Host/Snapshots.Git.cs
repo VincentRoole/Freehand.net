@@ -19,7 +19,7 @@ public sealed partial class Snapshots
         if (result.NotFound)
         {
             this.permanentDisabled = true;
-            throw new SnapshotException("git is not installed");
+            throw new SnapshotException("未安装 git");
         }
 
         if (result.TimedOut)

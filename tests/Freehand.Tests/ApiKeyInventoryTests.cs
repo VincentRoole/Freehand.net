@@ -15,7 +15,7 @@ public sealed class ApiKeyInventoryTests
         var found = ApiKeyInventory.Find(["zai", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "", "OPENAI_API_KEY"], savedNames, name => environment.GetValueOrDefault(name));
 
         Assert.Equal(
-            [new ApiKeySource("ANTHROPIC_API_KEY", "saved"), new ApiKeySource("OPENAI_API_KEY", "environment")],
+            [new ApiKeySource("ANTHROPIC_API_KEY", "已保存"), new ApiKeySource("OPENAI_API_KEY", "环境变量")],
             found);
     }
 }

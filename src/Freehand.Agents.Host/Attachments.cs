@@ -83,12 +83,12 @@ public static class ImageAttachments
     {
         if (data.Length > InputMax)
         {
-            throw new ArgumentException("too large · limit 20 MB");
+            throw new ArgumentException("过大 · 上限 20 MB");
         }
 
         if (Mime(data) is null)
         {
-            throw new ArgumentException("not a valid image");
+            throw new ArgumentException("不是有效的图片");
         }
 
         if (data.Length <= limit)
@@ -98,10 +98,10 @@ public static class ImageAttachments
 
         if (limit < OutputMin)
         {
-            throw new ArgumentException("too large");
+            throw new ArgumentException("过大");
         }
 
         // 原版在这里通过 Pillow 缩小图片；.NET 主机中没有解码器（见最终报告）。
-        throw new ArgumentException("too large after resizing (image re-encoding is not available)");
+        throw new ArgumentException("过大，且无法缩小（本版本不支持图片重新编码）");
     }
 }

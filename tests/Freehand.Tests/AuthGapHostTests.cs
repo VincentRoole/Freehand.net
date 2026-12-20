@@ -80,9 +80,9 @@ public sealed class AuthGapHostTests : IDisposable
         var login = this.Context(home, work);
         Assert.Equal(0, await Subcommands.RunAsync(
             ["login", "copilot", "--allow-plaintext", "--no-browser", "--default"], login));
-        Assert.Contains("Open https://github.com/login/device and enter code TEST-CODE.", Out(login));
-        Assert.Contains("Signed in with GitHub Copilot as octocat.", Out(login));
-        Assert.Contains("Requests use your Copilot subscription", Out(login));
+        Assert.Contains("请打开 https://github.com/login/device 并输入代码 TEST-CODE。", Out(login));
+        Assert.Contains("已登录 GitHub Copilot，账号 octocat。", Out(login));
+        Assert.Contains("请求使用你的 Copilot 订阅", Out(login));
         Assert.Equal("copilot", UserConfig.Read(home)["provider"]!.GetValue<string>());
         Assert.Equal(new CopilotStatus(true, "octocat"), Copilot.CachedStatus(store));
         Assert.Empty(AuthFile.FileApiKeys(home));
@@ -95,12 +95,12 @@ public sealed class AuthGapHostTests : IDisposable
 
         var status = this.Context(home, work);
         Assert.Equal(0, await Subcommands.RunAsync(["status"], status));
-        Assert.Contains("GitHub Copilot: configured (official runtime verifies credentials when used).", Out(status));
-        Assert.Contains("Provider of new sessions: copilot", Out(status));
+        Assert.Contains("GitHub Copilot：已配置（使用时由官方 runtime 校验凭据）。", Out(status));
+        Assert.Contains("新会话的提供方：copilot", Out(status));
 
         var logout = this.Context(home, work);
         Assert.Equal(0, await Subcommands.RunAsync(["logout", "copilot"], logout));
-        Assert.Contains("Removed the active Copilot-managed sign-in.", Out(logout));
+        Assert.Contains("已移除由 Copilot 管理的登录。", Out(logout));
         Assert.DoesNotContain("Another credential source remains active", Out(logout));
         Assert.Equal(new CopilotStatus(false, string.Empty), Copilot.CachedStatus(store));
         Assert.False(Copilot.Ready(store, _ => null));
@@ -151,18 +151,18 @@ public sealed class AuthGapHostTests : IDisposable
 
         var refused = this.Context(home, work, input: "no\n", interactive: true);
         Assert.Equal(1, await Subcommands.RunAsync(["login", "copilot", "--no-browser"], refused));
-        Assert.Contains("Keep the sign-in in that file? [y/N]", Out(refused));
-        Assert.Contains("Nothing was saved.", Out(refused));
+        Assert.Contains("将登录信息保存在该文件中？[y/N]", Out(refused));
+        Assert.Contains("没有保存任何内容。", Out(refused));
         Assert.Equal(0, factoryCalls);
 
         var eof = this.Context(home, work, input: string.Empty, interactive: true);
         Assert.Equal(1, await Subcommands.RunAsync(["login", "copilot", "--no-browser"], eof));
-        Assert.Contains("Nothing was saved.", Out(eof));
+        Assert.Contains("没有保存任何内容。", Out(eof));
         Assert.Equal(0, factoryCalls);
 
         var agreed = this.Context(home, work, input: "y\n", interactive: true);
         Assert.Equal(0, await Subcommands.RunAsync(["login", "copilot", "--no-browser"], agreed));
-        Assert.Contains("Signed in with GitHub Copilot as octocat.", Out(agreed));
+        Assert.Contains("已登录 GitHub Copilot，账号 octocat。", Out(agreed));
         Assert.Equal(1, factoryCalls);
         Assert.Equal(new CopilotStatus(true, "octocat"), Copilot.CachedStatus(new AuthStore(home)));
     }
@@ -186,7 +186,7 @@ public sealed class AuthGapHostTests : IDisposable
 
         var login = this.Context(home, work, env);
         Assert.Equal(0, await Subcommands.RunAsync(["login", "vertex", "--project", "my-project"], login));
-        Assert.Contains("New sessions use Google Vertex AI in the project my-project.", Out(login));
+        Assert.Contains("新会话将在项目 my-project 中使用 Google Vertex AI。", Out(login));
         Assert.Equal(string.Empty, Err(login));
 
         var config = UserConfig.Read(home);
@@ -221,7 +221,7 @@ public sealed class AuthGapHostTests : IDisposable
         var claude = this.Context(claudeHome, work, claudeEnv);
         Assert.Equal(0, await Subcommands.RunAsync(["login", "vertex-claude"], claude));
         Assert.Contains(GoogleAuth.LoginMessage, Err(claude));
-        Assert.Contains("New sessions use Vertex AI Claude in the project my-project.", Out(claude));
+        Assert.Contains("新会话将在项目 my-project 中使用 Vertex AI Claude。", Out(claude));
         var claudeConfig = UserConfig.Read(claudeHome);
         Assert.Equal("anthropic", claudeConfig["provider"]!.GetValue<string>());
         Assert.Equal("google", claudeConfig["auth"]!.GetValue<string>());
@@ -256,7 +256,7 @@ public sealed class AuthGapHostTests : IDisposable
         {
             var context = this.Context(home, work, env);
             Assert.Equal(1, await Subcommands.RunAsync(args, context));
-            Assert.Contains("Google Cloud project ID", Err(context));
+            Assert.Contains("Google Cloud 项目 ID", Err(context));
         }
 
         Assert.False(UserConfig.Read(home).ContainsKey("api_base"));
@@ -298,7 +298,7 @@ public sealed class AuthGapHostTests : IDisposable
             ["provider"] = "openai-responses", ["auth"] = "google",
             ["api_base"] = "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global",
         }));
-        Assert.Contains("Google Cloud sign-in", wrongProvider.Message);
+        Assert.Contains("Google Cloud 登录", wrongProvider.Message);
         var wrongClaude = Assert.Throws<ArgumentException>(() => ConnectionsStore.ValidateConfig(new JsonObject
         {
             ["provider"] = "anthropic", ["auth"] = "google", ["api_base"] = "https://api.anthropic.com",
@@ -310,7 +310,7 @@ public sealed class AuthGapHostTests : IDisposable
             ["api_base"] = "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi",
             ["gateway"] = new JsonObject { ["api_base"] = "https://example.com/v1" },
         }));
-        Assert.Contains("Google Cloud sign-in", gateway.Message);
+        Assert.Contains("Google Cloud 登录", gateway.Message);
 
         var env = new Dictionary<string, string?> { ["GH_TOKEN"] = "token" };
         Assert.Equal("sign-in", ConnectionsStore.Credential(

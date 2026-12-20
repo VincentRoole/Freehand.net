@@ -10,7 +10,7 @@ public sealed class TextWidthTests
     [InlineData("", 0)]
     [InlineData("abc", 3)]
     [InlineData("中文", 4)]
-    [InlineData("Готов", 5)]
+    [InlineData("就绪", 4)]
     [InlineData("，。！", 6)]
     [InlineData("━━─▏█", 5)]
     [InlineData("↵→", 2)]
@@ -138,7 +138,7 @@ public sealed class TextWidthTests
     [Fact]
     public void Banner_RowsWithChineseLine_KeepMarkWidth()
     {
-        const string line = "Режим: 中文模式";
+        const string line = "模式：中文模式";
         var rows = Brand.Banner(ThemePalette.Dark, "1.0", [line], drawn: true);
 
         // 标志占固定 10 列：左侧 2 格 + 标志 + 3 格 + 说明行，按显示宽度恰好对齐。
@@ -152,7 +152,7 @@ public sealed class TextWidthTests
     public void SessionDetailsTable_PadsChineseCellsByDisplayWidth()
     {
         var lines = new List<string>();
-        SessionDetails.AddTable(lines, ["Ход", "Команда"], [["1", "ls"], ["2", "编译项目"], ["3", "README"]]);
+        SessionDetails.AddTable(lines, ["回合", "命令"], [["1", "ls"], ["2", "编译项目"], ["3", "README"]]);
 
         Assert.Equal(TextWidth.Of(lines[0]), TextWidth.Of(lines[2]));
         Assert.Equal(TextWidth.Of(lines[0]), TextWidth.Of(lines[3]));

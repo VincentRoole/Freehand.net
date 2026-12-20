@@ -15,8 +15,8 @@ public sealed class SessionLogParserTests
     {
         var log = SessionLogParser.Parse(
         [
-            At(0, "freehand-agents: режим Freehand, подключение anthropic (Anthropic), модель claude-haiku, лимит контекста 200000"),
-            At(1, "переключение модели -> gpt-5"),
+            At(0, "freehand-agents: 模式 Freehand，连接 anthropic（Anthropic），模型 claude-haiku，上下文窗口 200000"),
+            At(1, "切换模型 -> gpt-5"),
         ], Servers);
 
         Assert.Equal(("anthropic", "Anthropic", "claude-haiku"), (log.Connection, log.Provider, log.Model));
@@ -87,9 +87,9 @@ public sealed class SessionLogParserTests
         ], Servers);
 
         Assert.Equal(["bash", "load_skill", "search_skills", "save_skill", "pwsh", "mcp_search", "unknown_tool"], log.Tools.Select(t => t.Tool));
-        Assert.Equal([("оболочка", 0), ("встроенный", 1), ("встроенный", 0)], new[] { (log.Tools[0].Kind, (int)log.Tools[0].Calls), (log.Tools[1].Kind, (int)log.Tools[1].Calls), (log.Tools[2].Kind, (int)log.Tools[2].Calls) });
+        Assert.Equal([("shell", 0), ("内置", 1), ("内置", 0)], new[] { (log.Tools[0].Kind, (int)log.Tools[0].Calls), (log.Tools[1].Kind, (int)log.Tools[1].Calls), (log.Tools[2].Kind, (int)log.Tools[2].Calls) });
         Assert.Equal(("MCP", "mcp-search", 2), (log.Tools[5].Kind, log.Tools[5].Server, log.Tools[5].Calls));
-        Assert.Equal(("MCP", "неизвестен", 1), (log.Tools[6].Kind, log.Tools[6].Server, log.Tools[6].Calls));
+        Assert.Equal(("MCP", "未知", 1), (log.Tools[6].Kind, log.Tools[6].Server, log.Tools[6].Calls));
 
         var skill = Assert.Single(log.Skills);
         Assert.Equal(("tetris", "load_skill"), (skill.Skill, skill.Action));
@@ -106,7 +106,7 @@ public sealed class SessionLogParserTests
         ], Servers);
 
         var call = Assert.Single(log.ToolCalls);
-        Assert.Equal(("save_skill", "(без имени)"), (call.Tool, call.Skill));
+        Assert.Equal(("save_skill", "（未命名）"), (call.Tool, call.Skill));
         Assert.Equal("{ \"other\": 1 }", call.Arguments);
     }
 

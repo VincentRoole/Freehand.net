@@ -162,7 +162,7 @@ public sealed class ConversationExtrasTests : IDisposable
 
         await conversation.RunDialogAsync(new StringReader("edit it\n/undo\ny\nexit\n"), output);
 
-        Assert.Contains("Отменено", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("已回滚", output.ToString(), StringComparison.Ordinal);
         Assert.Equal("one\n", File.ReadAllText(file).Replace("\r\n", "\n"));
         var snaps = new Snapshots(((FreehandSession)session).Directory, this.work, this.home);
         Assert.Empty(snaps.Entries());

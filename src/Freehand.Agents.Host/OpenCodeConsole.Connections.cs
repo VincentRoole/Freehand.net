@@ -14,7 +14,7 @@ public sealed partial class OpenCodeConsole
         {
             if (words.Length < 2)
             {
-                this.WriteTranscript($"{Yellow}Укажите подключение: /connections use <id>{Reset}");
+                this.WriteTranscript($"{Yellow}请指定连接：/connections use <id>{Reset}");
                 return;
             }
 
@@ -23,7 +23,7 @@ public sealed partial class OpenCodeConsole
                 ConnectionsStore.ActivateProfile(FreehandPaths.Home(), words[1]);
                 var next = ConnectionsStore.ResolveSelection(FreehandPaths.Home(), words[1]);
                 this.ApplySelection(next);
-                this.WriteTranscript($"{Green}✓ Подключение «{words[1]}» активно для новых сессий.{Reset}");
+                this.WriteTranscript($"{Green}✓ 连接「{words[1]}」已设为新会话使用的连接。{Reset}");
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -43,20 +43,20 @@ public sealed partial class OpenCodeConsole
         {
             if (words.Length < 2)
             {
-                this.WriteTranscript($"{Yellow}Укажите подключение: /connections remove <id>{Reset}");
+                this.WriteTranscript($"{Yellow}请指定连接：/connections remove <id>{Reset}");
                 return;
             }
 
-            if (!this.Confirm($"Удалить подключение «{words[1]}»? Ключи в auth.json остаются."))
+            if (!this.Confirm($"删除连接「{words[1]}」？auth.json 中的密钥会保留。"))
             {
-                this.WriteTranscript($"{Dim}Оставлено.{Reset}");
+                this.WriteTranscript($"{Dim}已保留，未更改。{Reset}");
                 return;
             }
 
             try
             {
                 ConnectionsStore.RemoveProfile(FreehandPaths.Home(), words[1]);
-                this.WriteTranscript($"{Green}✓ Подключение удалено: {words[1]}{Reset}");
+                this.WriteTranscript($"{Green}✓ 连接已删除：{words[1]}{Reset}");
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
             {
@@ -68,24 +68,24 @@ public sealed partial class OpenCodeConsole
 
         if (action != "list")
         {
-            this.WriteTranscript($"{Yellow}Использование: /connections [list|use <id>|add <id> <имя> ключ=значение...|set <id> имя=<имя> ключ=значение...|remove <id>]{Reset}");
+            this.WriteTranscript($"{Yellow}用法：/connections [list|use <id>|add <id> <名称> 键=值...|set <id> name=<名称> 键=值...|remove <id>]{Reset}");
             return;
         }
 
-        this.WriteTranscript($"{Bold}Подключения из настроек (Freehand:Providers):{Reset}");
+        this.WriteTranscript($"{Bold}设置中的连接（Freehand:Providers）：{Reset}");
         foreach (var (key, connection) in this.settings.Providers.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
         {
             var current = key.Equals(this.currentSelection.Name, StringComparison.OrdinalIgnoreCase);
             var marker = current ? $"{Green}●{Reset}" : " ";
             var display = string.IsNullOrWhiteSpace(connection.Name) ? key : connection.Name;
             var models = string.Join(", ", connection.Models.Select(m => m.Id));
-            var credential = !string.IsNullOrWhiteSpace(connection.BaseUrl) ? "свой endpoint"
+            var credential = !string.IsNullOrWhiteSpace(connection.BaseUrl) ? "自定义端点"
                 : !string.IsNullOrWhiteSpace(connection.ApiKey) || !string.IsNullOrWhiteSpace(this.settings.ApiKey)
-                    ? "ключ задан"
-                    : "ключа нет в настройках";
+                    ? "已设置密钥"
+                    : "设置中没有密钥";
             this.WriteTranscript(
-                $"  {marker} {Cyan}{key}{Reset} ({display}) — {connection.Type}, {credential}, моделей: {connection.Models.Count}"
-                + (current ? $" {Dim}[текущее: {this.currentSelection.Connection.Model}]{Reset}" : string.Empty));
+                $"  {marker} {Cyan}{key}{Reset}（{display}）—— {connection.Type}，{credential}，模型数：{connection.Models.Count}"
+                + (current ? $" {Dim}[当前：{this.currentSelection.Connection.Model}]{Reset}" : string.Empty));
             if (models.Length > 0)
             {
                 this.WriteTranscript($"    {Dim}{models}{Reset}");
@@ -93,10 +93,10 @@ public sealed partial class OpenCodeConsole
         }
 
         var profiles = ConnectionsStore.Overview(FreehandPaths.Home());
-        this.WriteTranscript($"{Bold}Подключения из config.json:{Reset}");
+        this.WriteTranscript($"{Bold}config.json 中的连接：{Reset}");
         if (profiles.Count == 0)
         {
-            this.WriteTranscript($"{Dim}  Нет профилей: /connections add <id> <имя> provider=... api_base=... model=...{Reset}");
+            this.WriteTranscript($"{Dim}  没有连接配置：/connections add <id> <名称> provider=... api_base=... model=...{Reset}");
             return;
         }
 
@@ -108,20 +108,20 @@ public sealed partial class OpenCodeConsole
                 ? profile.Auth
                 : profile.CredentialSource.Length > 0
                     ? $"{profile.CredentialVariable} ({profile.CredentialSource})"
-                    : profile.CredentialVariable.Length > 0 ? $"{profile.CredentialVariable} (нет ключа)" : "без ключа";
+                    : profile.CredentialVariable.Length > 0 ? $"{profile.CredentialVariable}（没有密钥）" : "无密钥";
             this.WriteTranscript(
-                $"  {marker} {Cyan}{profile.Id}{Reset} ({profile.Name}) — {profile.Provider}, {baseUrl}, модель {profile.Model}, ключ: {credential}"
-                + (profile.Active ? $" {Dim}[активно]{Reset}" : string.Empty));
+                $"  {marker} {Cyan}{profile.Id}{Reset}（{profile.Name}）—— {profile.Provider}，{baseUrl}，模型 {profile.Model}，密钥：{credential}"
+                + (profile.Active ? $" {Dim}[使用中]{Reset}" : string.Empty));
         }
 
-        this.WriteTranscript($"{Dim}  /connections use <id> — переключиться; add/set/remove — правка; ключи хранятся в auth.json (freehand-agents login --key-env NAME).{Reset}");
+        this.WriteTranscript($"{Dim}  /connections use <id> 切换；add/set/remove 修改；密钥保存在 auth.json 中（freehand-agents login --key-env NAME）。{Reset}");
     }
 
     private void MutateConnection(string action, string[] words)
     {
         if (words.Length < 2)
         {
-            this.WriteTranscript($"{Yellow}Использование: /connections {action} <id> [имя|имя=...] [provider=...] [api_base=...] [model=...] [api_key_env=...] [auth=...]{Reset}");
+            this.WriteTranscript($"{Yellow}用法：/connections {action} <id> [名称|name=...] [provider=...] [api_base=...] [model=...] [api_key_env=...] [auth=...]{Reset}");
             return;
         }
 
@@ -136,7 +136,7 @@ public sealed partial class OpenCodeConsole
             {
                 if (name.Length > 0)
                 {
-                    this.WriteTranscript($"{Yellow}Непонятный аргумент «{words[i]}»: нужно имя или ключ=значение.{Reset}");
+                    this.WriteTranscript($"{Yellow}无法理解的参数「{words[i]}」：需要名称或 键=值。{Reset}");
                     return;
                 }
 
@@ -173,13 +173,13 @@ public sealed partial class OpenCodeConsole
             {
                 if (existingProfile.Count > 0)
                 {
-                    this.WriteTranscript($"{Yellow}Подключение «{id}» уже есть: /connections set {id} ...{Reset}");
+                    this.WriteTranscript($"{Yellow}连接「{id}」已存在：/connections set {id} ...{Reset}");
                     return;
                 }
 
                 if (name.Length == 0)
                 {
-                    this.WriteTranscript($"{Yellow}Укажите имя: /connections add {id} <имя> provider=... model=...{Reset}");
+                    this.WriteTranscript($"{Yellow}请指定名称：/connections add {id} <名称> provider=... model=...{Reset}");
                     return;
                 }
 
@@ -189,7 +189,7 @@ public sealed partial class OpenCodeConsole
             {
                 if (existingProfile.Count == 0)
                 {
-                    this.WriteTranscript($"{Yellow}Подключение «{id}» не найдено.{Reset}");
+                    this.WriteTranscript($"{Yellow}未找到连接「{id}」。{Reset}");
                     return;
                 }
 
@@ -204,7 +204,7 @@ public sealed partial class OpenCodeConsole
             {
                 if (key is not ("provider" or "api_base" or "model" or "api_key_env" or "auth" or "reasoning_effort"))
                 {
-                    this.WriteTranscript($"{Yellow}Неизвестное поле подключения «{key}». Допустимы: provider, api_base, model, api_key_env, auth, reasoning_effort.{Reset}");
+                    this.WriteTranscript($"{Yellow}未知的连接字段「{key}」。可用：provider、api_base、model、api_key_env、auth、reasoning_effort。{Reset}");
                     return;
                 }
 
@@ -212,8 +212,8 @@ public sealed partial class OpenCodeConsole
             }
 
             var savedId = ConnectionsStore.SaveProfile(home, action == "add" ? null : id, name, config, makeDefault);
-            this.WriteTranscript($"{Green}✓ Подключение сохранено: {savedId} ({name}){Reset}"
-                + (makeDefault ? $" {Dim}[активно для новых сессий]{Reset}" : $"{Dim}; /connections use {savedId} — переключиться{Reset}"));
+            this.WriteTranscript($"{Green}✓ 连接已保存：{savedId}（{name}）{Reset}"
+                + (makeDefault ? $" {Dim}[新会话使用]{Reset}" : $"{Dim}；/connections use {savedId} 切换到它{Reset}"));
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or SettingsFileException)
         {

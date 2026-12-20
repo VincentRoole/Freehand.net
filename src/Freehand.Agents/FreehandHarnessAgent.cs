@@ -111,8 +111,8 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         {
             Name = "freehand-harness",
             Description = this.hyperlightProvider is not null
-                ? "Агент Microsoft.Agents.AI.Harness с изолированной микро-ВМ песочницей Hyperlight (execute_code)."
-                : "Агент Microsoft.Agents.AI.Harness с компакцией контекста, файловыми инструментами и подтверждением вызовов.",
+                ? "带 Hyperlight 隔离微型虚拟机沙箱（execute_code）的 Microsoft.Agents.AI.Harness 智能体。"
+                : "带上下文压缩、文件工具与调用确认的 Microsoft.Agents.AI.Harness 智能体。",
             MaxContextWindowTokens = compactionWindow,
             MaxOutputTokens = compactionOutput ?? options.MaxOutputTokens,
             DisableCompaction = compactionWindow is null,

@@ -49,9 +49,9 @@ public sealed class McpEnvironmentTests : IDisposable
         McpTrust.Resolve(null, this.work, this.home, false, q => { this.questions.Add(q); return true; }, (_, t) => this.log.Add(t));
 
         var question = Assert.Single(this.questions).ReplaceLineEndings("\n");
-        Assert.Contains("  окружение:\n    API_TOKEN = value-of-token\n", question);
-        Assert.Contains("  окружение, будут отброшены:\n    NODE_OPTIONS = --require value-of-evil.js\n", question);
-        Assert.Contains("  заголовки:\n    Authorization: Bearer value-of-header\n", question);
+        Assert.Contains("  环境变量:\n    API_TOKEN = value-of-token\n", question);
+        Assert.Contains("  环境变量，将被丢弃:\n    NODE_OPTIONS = --require value-of-evil.js\n", question);
+        Assert.Contains("  请求头:\n    Authorization: Bearer value-of-header\n", question);
         Assert.Contains(this.log, l => l.Contains("NODE_OPTIONS"));
         Assert.DoesNotContain(this.log, l => l.Contains("value-of"));
     }
@@ -67,7 +67,7 @@ public sealed class McpEnvironmentTests : IDisposable
 
         // 显示了原始值的前 200 个字符：ESC、「[2J」、换行符、「line」和 191 个「a」。
         var question = Assert.Single(this.questions);
-        Assert.Contains("    LONG = \\u001b[2J\\u000aline" + new string('a', 191) + "… (скрыто ещё 309 симв.)", question);
+        Assert.Contains("    LONG = \\u001b[2J\\u000aline" + new string('a', 191) + "…（另有 309 个字符未显示）", question);
         Assert.DoesNotContain(new string('a', 192), question);
         Assert.DoesNotContain('\u001b', question);
     }
@@ -127,7 +127,7 @@ public sealed class McpEnvironmentTests : IDisposable
     [InlineData("project")]
     public async Task NestedBareNameLookup_RunsProgramFromPath_NotFromWorkingDirectory(string source)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Поиск программы в текущем каталоге — поведение cmd.exe.");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "在当前目录中查找程序是 cmd.exe 的行为。");
         var tools = Directory.CreateDirectory(Path.Combine(this.root, "tools")).FullName;
         File.WriteAllText(Path.Combine(tools, "freehand-inner.cmd"), "@echo real> marker.txt\r\n");
         File.WriteAllText(Path.Combine(this.work, "freehand-inner.cmd"), "@echo planted> marker.txt\r\n");

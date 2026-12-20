@@ -16,7 +16,7 @@ public sealed class FreehandSession : AgentSession
         : base(state)
     {
         this.Directory = state.GetValue<string>(DirectoryKey)
-            ?? throw new ArgumentException($"В состоянии сессии нет ключа {DirectoryKey}.", nameof(state));
+            ?? throw new ArgumentException($"会话状态中没有键 {DirectoryKey}。", nameof(state));
     }
 
     /// <summary>Freehand 会话目录（完整路径）。</summary>

@@ -201,7 +201,7 @@ public sealed class SnapshotsTests : IDisposable
 
         var conflict = Assert.Throws<SnapshotConflictException>(() => snaps.Undo());
         Assert.Equal(["f.txt"], conflict.Paths);
-        Assert.Contains("changed after the agent edited it", conflict.Message);
+        Assert.Contains("在智能体编辑它之后又被改动", conflict.Message);
         Assert.Equal("Y\nb\n", this.Read("f.txt"));
         Assert.Single(snaps.Entries());
 
@@ -288,7 +288,7 @@ public sealed class SnapshotsTests : IDisposable
     {
         Assert.SkipUnless(HasGit, "git is not installed");
         var snaps = new Snapshots(this.session, this.home, this.home);
-        Assert.Contains("undo is off when working directly", snaps.Disabled);
+        Assert.Contains("直接在", snaps.Disabled);
         Assert.Null(snaps.Checkpoint("x"));
     }
 
@@ -320,7 +320,7 @@ public sealed class SnapshotsTests : IDisposable
         Assert.SkipUnless(HasGit, "git is not installed");
         if (OperatingSystem.IsWindows())
         {
-            Assert.Skip("создание символических ссылок на Windows требует прав");
+            Assert.Skip("在 Windows 上创建符号链接需要权限");
         }
 
         this.Write("dir/file.txt", "old\n");
@@ -334,7 +334,7 @@ public sealed class SnapshotsTests : IDisposable
 
         var error = Assert.Throws<SnapshotException>(() => snaps.Undo());
 
-        Assert.Contains("reached through a link", error.Message);
+        Assert.Contains("经由链接访问", error.Message);
         Assert.Equal("outside\n", File.ReadAllText(Path.Combine(outside, "file.txt")));
         Assert.Single(snaps.Entries());
     }
@@ -352,7 +352,7 @@ public sealed class SnapshotsTests : IDisposable
 
         var error = Assert.Throws<SnapshotException>(() => snaps.Undo());
 
-        Assert.Contains("nested Git repository at nested", error.Message);
+        Assert.Contains("处是嵌套的 Git 仓库", error.Message);
         Assert.Equal("new\n", this.Read("nested/a.txt"));
     }
 }

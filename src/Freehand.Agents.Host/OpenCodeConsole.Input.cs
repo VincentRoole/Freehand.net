@@ -14,37 +14,37 @@ public sealed partial class OpenCodeConsole
     {
         var menu = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["/help"] = "команды и горячие клавиши",
-            ["/model"] = "выбрать модель",
-            ["/thinking"] = "рассуждения модели",
-            ["/voice"] = "голосовой ввод",
-            ["/mcp"] = "MCP-серверы и их инструменты",
-            ["/skills"] = "список навыков",
-            ["/skill"] = "выполнить задачу с навыком",
-            ["/context"] = "контекст, сессия и токены",
-            ["/details"] = "детализация сессии и история",
-            ["/clear"] = "новая чистая сессия",
-            ["/exit"] = "выйти",
-            ["/undo"] = "вернуть файлы, как было до прошлого сообщения",
-            ["/rewind"] = "вернуть файлы к состоянию до выбранного хода",
-            ["/export"] = "сохранить сессию в HTML или Markdown",
-            ["/stats"] = "расход токенов за период",
-            ["/git"] = "состояние репозитория и следующее действие",
-            ["/commit"] = "закоммитить все изменения с сообщением",
-            ["/push"] = "отправить ветку в удалённый репозиторий (с подтверждением)",
-            ["/pull"] = "обновить ветку только перемоткой",
-            ["/branch"] = "создать ветку и перейти в неё",
-            ["/worktree"] = "отдельный worktree для новой беседы",
-            ["/merge-back"] = "слить ветку worktree в основную",
-            ["/connections"] = "именованные подключения: список, активация, правка",
-            ["/theme"] = "тема терминала: тёмная, светлая, по фону",
-            ["/models"] = "модели настроек и подключений",
-            ["/status"] = "модель, учётные данные, контекст, токены, MCP, навыки",
-            ["/usage"] = "то же, что /status",
-            ["/doctor"] = "офлайн-самопроверка окружения и безопасности",
-            ["/gc"] = "очистка ~/.freehand",
-            ["/limits"] = "остаток тарифного плана (нужен Freehand.Auth)",
-            ["/suggest"] = "предсказать следующее сообщение (по запросу)",
+            ["/help"] = "命令与快捷键",
+            ["/model"] = "选择模型",
+            ["/thinking"] = "模型推理",
+            ["/voice"] = "语音输入",
+            ["/mcp"] = "MCP 服务器及其工具",
+            ["/skills"] = "技能列表",
+            ["/skill"] = "激活技能执行任务",
+            ["/context"] = "上下文、会话与 Token",
+            ["/details"] = "会话详情与历史",
+            ["/clear"] = "新的空会话",
+            ["/exit"] = "退出",
+            ["/undo"] = "把文件恢复到上一条消息之前的状态",
+            ["/rewind"] = "把文件恢复到选定回合之前的状态",
+            ["/export"] = "把会话导出为 HTML 或 Markdown",
+            ["/stats"] = "一段时间内的 Token 用量",
+            ["/git"] = "仓库状态与下一步建议",
+            ["/commit"] = "提交全部更改并附上信息",
+            ["/push"] = "把分支推送到远程仓库（需确认）",
+            ["/pull"] = "仅以快进方式更新分支",
+            ["/branch"] = "创建分支并切换过去",
+            ["/worktree"] = "为新对话创建单独的工作树",
+            ["/merge-back"] = "把工作树的分支合并到主分支",
+            ["/connections"] = "命名连接：列表、启用、修改",
+            ["/theme"] = "终端主题：深色、浅色、跟随背景",
+            ["/models"] = "设置与连接中的模型",
+            ["/status"] = "模型、凭据、上下文、Token、MCP、技能",
+            ["/usage"] = "与 /status 相同",
+            ["/doctor"] = "离线自检环境与安全设置",
+            ["/gc"] = "清理 ~/.freehand",
+            ["/limits"] = "套餐限额余量（需要 Freehand.Auth）",
+            ["/suggest"] = "预测下一条消息（按需）",
         };
         foreach (var command in UserCommands.Available(
             this.workingDirectory, project: true, taken: SlashCommand.Known, skills: this.skills.Skills, home: FreehandPaths.Home()))
@@ -95,7 +95,7 @@ public sealed partial class OpenCodeConsole
                     ctrlCPrimed = false;
                     if (this.busy)
                     {
-                        this.WriteTranscript($"{Yellow}Голосовой ввод недоступен, пока модель работает (Esc или Ctrl+C останавливает ход).{Reset}");
+                        this.WriteTranscript($"{Yellow}模型工作时无法使用语音输入（Esc 或 Ctrl+C 可中断回合）。{Reset}");
                         continue;
                     }
 
@@ -114,7 +114,7 @@ public sealed partial class OpenCodeConsole
                     ctrlCPrimed = false;
                     if (this.busy)
                     {
-                        this.WriteTranscript($"{Dim}Модель переключится после конца хода (Esc или Ctrl+C останавливает модель).{Reset}");
+                        this.WriteTranscript($"{Dim}模型将在本回合结束后切换（Esc 或 Ctrl+C 可停止模型）。{Reset}");
                         continue;
                     }
 
@@ -129,7 +129,7 @@ public sealed partial class OpenCodeConsole
                     if (this.busy)
                     {
                         this.CancelCurrent();
-                        this.WriteTranscript($"{Yellow}Останавливаю…{Reset}");
+                        this.WriteTranscript($"{Yellow}正在停止…{Reset}");
                         continue;
                     }
 
@@ -143,7 +143,7 @@ public sealed partial class OpenCodeConsole
                     {
                         ctrlCPrimed = false;
                         this.CancelCurrent();
-                        this.WriteTranscript($"{Yellow}Останавливаю…{Reset}");
+                        this.WriteTranscript($"{Yellow}正在停止…{Reset}");
                         continue;
                     }
 
@@ -160,7 +160,7 @@ public sealed partial class OpenCodeConsole
                     }
 
                     ctrlCPrimed = true;
-                    this.WriteTranscript($"{Dim}Нажмите Ctrl+C ещё раз или введите /exit для выхода.{Reset}");
+                    this.WriteTranscript($"{Dim}再按一次 Ctrl+C 或输入 /exit 退出。{Reset}");
                     continue;
                 }
 

@@ -17,11 +17,11 @@ public sealed partial class OpenCodeConsole
     {
         if (!this.skills.TryGet(skillName, out var skill) || skill is null)
         {
-            this.WriteTranscript($"{Yellow}Скилл «{skillName}» не найден. Посмотрите список: /skills{Reset}");
+            this.WriteTranscript($"{Yellow}未找到技能「{skillName}」。请查看列表：/skills{Reset}");
             return;
         }
 
-        this.WriteTranscript($"{Cyan}[скилл: {skill.Name}]{Reset} {(string.IsNullOrWhiteSpace(taskText) ? "(активирован)" : taskText)}");
+        this.WriteTranscript($"{Cyan}[技能：{skill.Name}]{Reset} {(string.IsNullOrWhiteSpace(taskText) ? "（已激活）" : taskText)}");
         await this.ExecuteTaskAsync(SkillPrompt(skill, taskText), echoUserPrompt: false);
     }
 
@@ -51,7 +51,7 @@ public sealed partial class OpenCodeConsole
     }
 
     /// <summary>
-    /// 回合进行中收到 <c>/имя</c>：把技能或自定义命令展开为要入队的消息文本；内置命令与未知命令为 <see langword="null"/>。
+    /// 回合进行中收到 <c>/名称</c>：把技能或自定义命令展开为要入队的消息文本；内置命令与未知命令为 <see langword="null"/>。
     /// 与 <see cref="HandleSlashCommandAsync"/> 的落点相同，但不执行。
     /// </summary>
     private string? ExpandSlashMessage(SlashCommand command)
@@ -71,8 +71,8 @@ public sealed partial class OpenCodeConsole
     {
         var body = SkillRegistry.ReadBody(skill);
         return string.IsNullOrWhiteSpace(taskText)
-            ? $"Используй скилл «{skill.Name}» (каталог: {skill.Directory}):\n\n{body}"
-            : $"Используй скилл «{skill.Name}» (каталог: {skill.Directory}) для выполнения задачи.\n\nИнструкции скилла:\n{body}\n\nЗадача:\n{taskText}";
+            ? $"使用技能「{skill.Name}」（目录：{skill.Directory}）：\n\n{body}"
+            : $"使用技能「{skill.Name}」（目录：{skill.Directory}）完成任务。\n\n技能说明：\n{body}\n\n任务：\n{taskText}";
     }
 
     // 模型运行期间收到用户消息：文本进入核心队列（作为该步骤的下一步），
@@ -89,8 +89,8 @@ public sealed partial class OpenCodeConsole
         {
             this.prefill = input;
             this.WriteTranscript(
-                $"{Yellow}Картинки уйдут с новым сообщением после конца хода (Esc или Ctrl+C останавливает модель); "
-                + $"сообщение возвращено в ввод.{Reset}");
+                $"{Yellow}图片将随新消息在本回合结束后发送（Esc 或 Ctrl+C 可停止模型）；"
+                + $"该消息已返回输入框。{Reset}");
             return;
         }
 
@@ -109,13 +109,13 @@ public sealed partial class OpenCodeConsole
         if (images.Count > 0)
         {
             this.WriteTranscript(
-                $"{Yellow}Картинки уйдут с новым сообщением после конца хода (Esc или Ctrl+C останавливает модель).{Reset}");
+                $"{Yellow}图片将随新消息在本回合结束后发送（Esc 或 Ctrl+C 可停止模型）。{Reset}");
             return;
         }
 
         if (this.agent is not FreehandAgent fa || this.session is not FreehandSession fs)
         {
-            this.WriteTranscript($"{Yellow}Сообщение во время хода недоступно в этом режиме.{Reset}");
+            this.WriteTranscript($"{Yellow}此模式下不支持在回合进行中发送消息。{Reset}");
             return;
         }
 
@@ -123,7 +123,7 @@ public sealed partial class OpenCodeConsole
         {
             if (!fa.QueueMessage(fs, text))
             {
-                this.WriteTranscript($"{Yellow}Ядро сессии ещё не готово; сообщение не поставлено в очередь.{Reset}");
+                this.WriteTranscript($"{Yellow}会话内核尚未就绪；消息未加入队列。{Reset}");
                 return;
             }
         }
@@ -140,8 +140,8 @@ public sealed partial class OpenCodeConsole
         }
 
         this.WriteTranscript(
-            $"{Dim}↳ {originalText.Split('\n')[0]} · будет доставлено на следующем шаге хода "
-            + $"(↑ на пустом вводе вернёт сообщение){Reset}");
+            $"{Dim}↳ {originalText.Split('\n')[0]} · 将在本回合的下一步送达 "
+            + $"（空输入时按 ↑ 可取回该消息）{Reset}");
     }
 
     // 在步骤进行中于空输入处按 ↑：从核心的 inbox 中取回最近一条已入队的消息。
@@ -159,7 +159,7 @@ public sealed partial class OpenCodeConsole
             var model = this.sentAs.TryGetValue(original, out var mapped) ? mapped : original;
             if (this.agent is not FreehandAgent fa || this.session is not FreehandSession fs || !fa.Unqueue(fs, model))
             {
-                this.WriteTranscript($"{Yellow}Модель уже прочитала это сообщение.{Reset}");
+                this.WriteTranscript($"{Yellow}模型已经读过这条消息。{Reset}");
                 return false;
             }
 
@@ -176,7 +176,7 @@ public sealed partial class OpenCodeConsole
         var outgoing = this.pendingContext.Length > 0 ? this.pendingContext + "\n\n" + task : task;
         this.pendingContext = string.Empty;
         this.BeginTurnSnapshot(task);
-        this.activity = "Думает…";
+        this.activity = "思考中…";
         this.RenderStatusOnly();
 
         var cts = new CancellationTokenSource();
@@ -236,14 +236,14 @@ public sealed partial class OpenCodeConsole
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            this.journal.Write(LogEventLevel.Warning, "freehand-agents: прервано.");
-            this.WriteTranscript($"{Yellow}[прервано пользователем]{Reset}");
+            this.journal.Write(LogEventLevel.Warning, "freehand-agents: 已中断。");
+            this.WriteTranscript($"{Yellow}[用户已中断]{Reset}");
         }
         catch (Exception ex)
         {
             this.journal.Error(ex);
             var cause = ex is AggregateException { InnerException: { } inner } ? inner : ex;
-            this.WriteTranscript($"{Red}Ошибка: {cause.Message}{Reset}");
+            this.WriteTranscript($"{Red}错误：{cause.Message}{Reset}");
         }
         finally
         {
@@ -285,7 +285,7 @@ public sealed partial class OpenCodeConsole
             {
                 var restored = string.Join("\n\n", returnToInput);
                 this.WriteTranscript(
-                    $"{Dim}Не отправлено: {string.Join(" / ", returnToInput.Select(t => t.Split('\n')[0]))} · возвращено в ввод{Reset}");
+                    $"{Dim}未发送：{string.Join(" / ", returnToInput.Select(t => t.Split('\n')[0]))} · 已返回输入框{Reset}");
                 this.returnedInput.Enqueue(restored);
             }
 
@@ -295,7 +295,7 @@ public sealed partial class OpenCodeConsole
             }
 
             this.FinishTurnSnapshot();
-            this.activity = "Готов";
+            this.activity = "就绪";
             this.RenderStatusOnly();
             this.NotifyTaskCompleted();
             this.SaveCurrentSessionDetails();
@@ -315,7 +315,7 @@ public sealed partial class OpenCodeConsole
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    this.WriteTranscript($"{Red}Не удалось записать сессию в {this.sessionFile}: {ex.Message}{Reset}");
+                    this.WriteTranscript($"{Red}无法将会话写入 {this.sessionFile}：{ex.Message}{Reset}");
                 }
             }
 
@@ -344,7 +344,7 @@ public sealed partial class OpenCodeConsole
 
     private async Task RunSingleTurnAsync(string outgoing, List<(string Label, byte[] Data)> images, CancellationToken token)
     {
-        this.activity = "Думает…";
+        this.activity = "思考中…";
         this.RenderStatusOnly();
         var contents = new List<AIContent> { new TextContent(outgoing) };
         foreach (var (label, data) in images)
@@ -384,7 +384,7 @@ public sealed partial class OpenCodeConsole
                         }
 
                         this.WriteTranscript($"{Bold}{Blue}> {delivered.Text.ReplaceLineEndings(" ↵ ")}{Reset}");
-                        this.activity = "Думает…";
+                        this.activity = "思考中…";
                         this.RenderStatusOnly();
                         continue;
 
@@ -393,7 +393,7 @@ public sealed partial class OpenCodeConsole
                         this.journal.Write(thinking);
                         if (this.showThinking)
                         {
-                            this.WriteTranscript($"{ItalicDim}💭 Рассуждения:{Reset}");
+                            this.WriteTranscript($"{ItalicDim}💭 推理：{Reset}");
                             foreach (var line in thinking.Text.ReplaceLineEndings("\n").Split('\n'))
                             {
                                 this.WriteTranscript($"{ItalicDim}  {line}{Reset}");
@@ -411,7 +411,7 @@ public sealed partial class OpenCodeConsole
                     case CommandStartedEvent started:
                         sawFreehandEvent = true;
                         this.journal.Write(started);
-                        this.activity = $"Команда: {started.Description ?? started.Command}";
+                        this.activity = $"命令：{started.Description ?? started.Command}";
                         this.RenderStatusOnly();
                         this.WriteTranscript(
                             $"{Yellow}$ {started.Command.ReplaceLineEndings(" ↵ ")}{Reset}"
@@ -421,14 +421,14 @@ public sealed partial class OpenCodeConsole
                     case CommandFinishedEvent finished:
                         sawFreehandEvent = true;
                         this.journal.Write(finished);
-                        this.activity = "Думает…";
+                        this.activity = "思考中…";
                         this.RenderStatusOnly();
                         if (finished.Result is { } res)
                         {
                             var color = res.ExitCode == 0 && !res.TimedOut ? Green : Red;
                             this.WriteTranscript(string.Create(
                                 CultureInfo.InvariantCulture,
-                                $"  {color}[exit {res.ExitCode}, {res.Duration.TotalSeconds:0.0}s{(res.TimedOut ? ", таймаут" : "")}]{Reset}"));
+                                $"  {color}[exit {res.ExitCode}, {res.Duration.TotalSeconds:0.0}s{(res.TimedOut ? ", 超时" : "")}]{Reset}"));
                         }
                         else
                         {
@@ -440,7 +440,7 @@ public sealed partial class OpenCodeConsole
                     case ToolStartedEvent started:
                         sawFreehandEvent = true;
                         this.journal.Write(started);
-                        this.activity = $"Инструмент: {started.ToolName}";
+                        this.activity = $"工具：{started.ToolName}";
                         this.RenderStatusOnly();
                         this.WriteTranscript(
                             $"{Cyan}⚙ {started.ToolName}{Reset}"
@@ -450,12 +450,12 @@ public sealed partial class OpenCodeConsole
                     case ToolFinishedEvent finished:
                         sawFreehandEvent = true;
                         this.journal.Write(finished);
-                        this.activity = "Думает…";
+                        this.activity = "思考中…";
                         this.RenderStatusOnly();
                         var toolColor = finished.IsError ? Red : Green;
                         this.WriteTranscript(string.Create(
                             CultureInfo.InvariantCulture,
-                            $"  {toolColor}[{(finished.IsError ? "ошибка" : "ok")}, {finished.Duration.TotalSeconds:0.0}s]{Reset}"));
+                            $"  {toolColor}[{(finished.IsError ? "错误" : "ok")}, {finished.Duration.TotalSeconds:0.0}s]{Reset}"));
                         continue;
 
                     case ContextEditedEvent edited:
@@ -492,13 +492,13 @@ public sealed partial class OpenCodeConsole
                             textBuffer.Append(text.Text);
                             break;
                         case FunctionCallContent call:
-                            this.activity = $"Инструмент: {call.Name}";
+                            this.activity = $"工具：{call.Name}";
                             this.RenderStatusOnly();
                             this.journal.Write(LogEventLevel.Information, $"⚙ {call.Name}");
                             this.WriteTranscript($"{Cyan}⚙ {call.Name}{Reset}");
                             break;
                         case FunctionResultContent:
-                            this.activity = "Думает…";
+                            this.activity = "思考中…";
                             this.RenderStatusOnly();
                             break;
                         case ToolApprovalRequestContent approval:
@@ -516,7 +516,7 @@ public sealed partial class OpenCodeConsole
                     this.journal.Write(LogEventLevel.Information, $"[thinking]\n{thinkingText}");
                     if (this.showThinking)
                     {
-                        this.WriteTranscript($"{ItalicDim}💭 Рассуждения:{Reset}");
+                        this.WriteTranscript($"{ItalicDim}💭 推理：{Reset}");
                         foreach (var line in thinkingText.ReplaceLineEndings("\n").Split('\n'))
                         {
                             this.WriteTranscript($"{ItalicDim}  {line}{Reset}");
@@ -547,17 +547,17 @@ public sealed partial class OpenCodeConsole
             foreach (var request in approvalRequests)
             {
                 var callName = request.ToolCall is FunctionCallContent fc ? fc.Name : request.ToolCall.CallId;
-                this.activity = $"Подтверждение: {callName}";
+                this.activity = $"确认：{callName}";
                 this.RenderStatusOnly();
-                this.WriteTranscript($"{Yellow}? Разрешить вызов инструмента «{callName}»? [y/N]:{Reset}");
+                this.WriteTranscript($"{Yellow}? 允许调用工具「{callName}」？[y/N]：{Reset}");
                 var key = Console.ReadKey(intercept: true);
                 var approved = key.Key == ConsoleKey.Y;
-                this.WriteTranscript(approved ? $"  {Green}✓ разрешено{Reset}" : $"  {Red}✗ отклонено{Reset}");
-                this.journal.Write(LogEventLevel.Information, $"  [подтверждение {callName}: {(approved ? "разрешено" : "отклонено")}]");
+                this.WriteTranscript(approved ? $"  {Green}✓ 已允许{Reset}" : $"  {Red}✗ 已拒绝{Reset}");
+                this.journal.Write(LogEventLevel.Information, $"  [确认 {callName}：{(approved ? "已允许" : "已拒绝")}]");
                 responses.Add(request.CreateResponse(approved));
             }
 
-            this.activity = "Думает…";
+            this.activity = "思考中…";
             this.RenderStatusOnly();
             nextMessages = [new ChatMessage(ChatRole.User, responses)];
         }

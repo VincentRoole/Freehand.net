@@ -61,7 +61,7 @@ public sealed class FreehandAgent : AIAgent
 
     /// <inheritdoc/>
     public override string Description =>
-        "Агент с одним средством оболочки, собственным файлом контекста и строкой счётчика после каждого хода.";
+        "只有一个 shell 工具、自己的上下文文件，并在每回合后显示一行计数器的智能体。";
 
     /// <summary>指定目录中的会话：其中已有的 <c>context.json</c> 表示继续此对话。</summary>
     public FreehandSession OpenSession(string directory)
@@ -183,7 +183,7 @@ public sealed class FreehandAgent : AIAgent
         AgentSession session, JsonSerializerOptions? jsonSerializerOptions = null, CancellationToken cancellationToken = default) =>
         session is FreehandSession freehand
             ? new(freehand.StateBag.Serialize())
-            : throw new ArgumentException($"Ожидается {nameof(FreehandSession)}, получено {session.GetType().Name}.", nameof(session));
+            : throw new ArgumentException($"需要 {nameof(FreehandSession)}，得到的是 {session.GetType().Name}。", nameof(session));
 
     /// <inheritdoc/>
     protected override ValueTask<AgentSession> DeserializeSessionCoreAsync(
@@ -225,7 +225,7 @@ public sealed class FreehandAgent : AIAgent
         var task = string.Join("\n", messageList.Select(m => m.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
         if (task.Length == 0)
         {
-            throw new ArgumentException("Нужна задача: во входных сообщениях нет текста.", nameof(messages));
+            throw new ArgumentException("需要任务：输入消息中没有文本。", nameof(messages));
         }
 
         // 用户消息内容中的图片（DataContent）与文本一起发送给内核。
@@ -235,12 +235,12 @@ public sealed class FreehandAgent : AIAgent
         session ??= await this.CreateSessionAsync(cancellationToken);
         if (session is not FreehandSession freehand)
         {
-            throw new ArgumentException($"Ожидается {nameof(FreehandSession)}, получено {session.GetType().Name}.", nameof(session));
+            throw new ArgumentException($"需要 {nameof(FreehandSession)}，得到的是 {session.GetType().Name}。", nameof(session));
         }
 
         if (Interlocked.Exchange(ref freehand.Running, 1) == 1)
         {
-            throw new InvalidOperationException("В этой сессии уже выполняется задача.");
+            throw new InvalidOperationException("此会话中已有任务在运行。");
         }
 
         this.EnsureCore(freehand);

@@ -73,7 +73,7 @@ public sealed partial class OpenCodeConsole
         }
         catch (SnapshotException ex)
         {
-            this.journal.Write(LogEventLevel.Warning, $"freehand-agents: конец хода не записан в снимки: {ex.Message}");
+            this.journal.Write(LogEventLevel.Warning, $"freehand-agents: 回合结束未记入快照：{ex.Message}");
         }
     }
 
@@ -98,7 +98,7 @@ public sealed partial class OpenCodeConsole
         var entries = snaps.Entries();
         if (entries.Count == 0)
         {
-            this.WriteTranscript($"{Dim}Нечего отменять: в этой сессии снимков нет.{Reset}");
+            this.WriteTranscript($"{Dim}没有可回滚的内容：此会话没有快照。{Reset}");
             return;
         }
 
@@ -110,25 +110,25 @@ public sealed partial class OpenCodeConsole
         }
         catch (SnapshotException ex)
         {
-            this.WriteTranscript($"{Red}Файлы не удалось сверить со снимком: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}无法将文件与快照比对：{ex.Message}{Reset}");
             return;
         }
 
         if (changes.Count == 0)
         {
             snaps.DropLast();
-            this.WriteTranscript($"{Dim}С временем «{last.Label}» файлы не менялись. /undo ещё раз — дальше назад.{Reset}");
+            this.WriteTranscript($"{Dim}自「{last.Label}」以来文件没有变化。再执行一次 /undo 可回滚到更早。{Reset}");
             return;
         }
 
         static string What(string status) => status switch
         {
-            "A" => "удалить (добавлен)",
-            "D" => "вернуть (удалён)",
-            _ => "вернуть",
+            "A" => "删除（新增的文件）",
+            "D" => "恢复（已删除）",
+            _ => "恢复",
         };
 
-        this.WriteTranscript($"{Bold}Вернуть файлы к состоянию до «{last.Label}»:{Reset}");
+        this.WriteTranscript($"{Bold}将文件回滚到「{last.Label}」之前的状态：{Reset}");
         foreach (var change in changes.Take(30))
         {
             this.WriteTranscript($"  {Dim}{TextWidth.PadRight(What(change.Status), 18)}{Reset}{change.Path}");
@@ -136,12 +136,12 @@ public sealed partial class OpenCodeConsole
 
         if (changes.Count > 30)
         {
-            this.WriteTranscript($"  {Dim}… ещё {changes.Count - 30}{Reset}");
+            this.WriteTranscript($"  {Dim}… 还有 {changes.Count - 30} 个{Reset}");
         }
 
-        if (!this.Confirm("Отменить эти изменения?"))
+        if (!this.Confirm("回滚这些改动？"))
         {
-            this.WriteTranscript($"{Dim}Оставлено.{Reset}");
+            this.WriteTranscript($"{Dim}已保留，未更改。{Reset}");
             return;
         }
 
@@ -155,7 +155,7 @@ public sealed partial class OpenCodeConsole
             catch (SnapshotConflictException conflict)
             {
                 this.WriteTranscript($"{Yellow}{conflict.Message}{Reset}");
-                if (!this.Confirm("Перезаписать и эти изменения?"))
+                if (!this.Confirm("也覆盖这些改动？"))
                 {
                     return;
                 }
@@ -165,13 +165,13 @@ public sealed partial class OpenCodeConsole
         }
         catch (SnapshotException ex)
         {
-            this.WriteTranscript($"{Red}Файлы не удалось вернуть: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}文件回滚失败：{ex.Message}{Reset}");
             return;
         }
 
         this.pendingContext = UndoNote.AppendTo(this.pendingContext, last.Label, done);
         this.WriteTranscript(
-            $"{Green}Отменено: файлов восстановлено — {done.Count}. Модель узнает об этом со следующим сообщением.{Reset}");
+            $"{Green}已回滚：恢复了 {done.Count} 个文件。模型会在下一条消息时得知。{Reset}");
     }
 
     private void RewindFiles(string arg)
@@ -186,13 +186,13 @@ public sealed partial class OpenCodeConsole
         var entries = snaps.Entries();
         if (entries.Count == 0)
         {
-            this.WriteTranscript($"{Dim}В этой сессии ещё нечего откатывать.{Reset}");
+            this.WriteTranscript($"{Dim}此会话还没有可回滚的内容。{Reset}");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(arg))
         {
-            this.WriteTranscript($"{Bold}Контрольные снимки сессии:{Reset}");
+            this.WriteTranscript($"{Bold}会话快照：{Reset}");
             for (var i = 0; i < entries.Count; i++)
             {
                 var entry = entries[i];
@@ -200,21 +200,21 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript($"  {Cyan}{i + 1}{Reset} {Dim}{time}{Reset} — {entry.Label}");
             }
 
-            this.WriteTranscript($"{Dim}Использование: /rewind <номер> — вернуть файлы к состоянию до этого хода.{Reset}");
+            this.WriteTranscript($"{Dim}用法：/rewind <编号>——把文件恢复到该回合之前的状态。{Reset}");
             return;
         }
 
         if (!int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pick)
             || pick < 1 || pick > entries.Count)
         {
-            this.WriteTranscript($"{Yellow}Укажите номер снимка от 1 до {entries.Count}: /rewind <номер>{Reset}");
+            this.WriteTranscript($"{Yellow}请指定 1 到 {entries.Count} 之间的快照编号：/rewind <编号>{Reset}");
             return;
         }
 
         var target = entries[pick - 1];
-        if (!this.Confirm($"Вернуть файлы к состоянию до «{target.Label}» (отменит правки ходов {pick}..{entries.Count})?"))
+        if (!this.Confirm($"将文件回滚到「{target.Label}」之前的状态（会撤销回合 {pick}..{entries.Count} 的改动）？"))
         {
-            this.WriteTranscript($"{Dim}Оставлено.{Reset}");
+            this.WriteTranscript($"{Dim}已保留，未更改。{Reset}");
             return;
         }
 
@@ -228,7 +228,7 @@ public sealed partial class OpenCodeConsole
             catch (SnapshotConflictException conflict)
             {
                 this.WriteTranscript($"{Yellow}{conflict.Message}{Reset}");
-                if (!this.Confirm("Перезаписать и эти изменения?"))
+                if (!this.Confirm("也覆盖这些改动？"))
                 {
                     return;
                 }
@@ -236,11 +236,11 @@ public sealed partial class OpenCodeConsole
                 changes = snaps.RestoreTo(target.Commit, force: true);
             }
 
-            this.WriteTranscript($"{Green}Файлы возвращены: {changes.Count} изменено.{Reset}");
+            this.WriteTranscript($"{Green}文件已回滚：共 {changes.Count} 处更改。{Reset}");
         }
         catch (SnapshotException ex)
         {
-            this.WriteTranscript($"{Red}Файлы не удалось вернуть: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}文件回滚失败：{ex.Message}{Reset}");
         }
     }
 }

@@ -141,18 +141,18 @@ public sealed class GitFlowTests : IDisposable
         Assert.Equal(["a.txt"], summary.Changed);
         Assert.Equal("", summary.Remote);
         Assert.Equal("commit", summary.Quick.Action);
-        Assert.Equal("Commit", summary.Quick.Label);
+        Assert.Equal("提交", summary.Quick.Label);
 
         var error = Assert.Throws<GitFlowException>(() => GitFlow.CommitAll(this.repo, "   "));
-        Assert.Equal("Write a commit message.", error.Message);
+        Assert.Equal("请填写提交信息。", error.Message);
 
         GitFlow.CommitAll(this.repo, "first commit");
         var clean = GitFlow.Summary(this.repo)!;
         Assert.Equal(0, clean.Changes);
         Assert.Null(clean.Quick.Action);
-        Assert.Equal("Nothing to commit, and no remote to push to.", clean.Quick.Hint);
+        Assert.Equal("没有可提交的内容，也没有可推送的远程仓库。", clean.Quick.Hint);
         Assert.Contains(clean.Branch, GitFlow.ListBranches(this.repo));
-        Assert.Equal("Add a remote in the Git panel before pushing.", Assert.Throws<GitFlowException>(() => GitFlow.PushPlan(this.repo)).Message);
+        Assert.Equal("推送前请先添加远程仓库。", Assert.Throws<GitFlowException>(() => GitFlow.PushPlan(this.repo)).Message);
     }
 
     [Fact]
@@ -162,8 +162,8 @@ public sealed class GitFlowTests : IDisposable
         this.InitRepo();
         GitFlow.CommitAll(this.repo, "first");
 
-        Assert.Equal("Name the branch.", Assert.Throws<GitFlowException>(() => GitFlow.BranchName(" ")).Message);
-        Assert.Equal("Invalid branch name.", Assert.Throws<GitFlowException>(() => GitFlow.CreateBranch(this.repo, "-bad")).Message);
+        Assert.Equal("请填写分支名。", Assert.Throws<GitFlowException>(() => GitFlow.BranchName(" ")).Message);
+        Assert.Equal("分支名无效。", Assert.Throws<GitFlowException>(() => GitFlow.CreateBranch(this.repo, "-bad")).Message);
         GitFlow.CreateBranch(this.repo, "feature");
         Assert.Equal("feature", GitFlow.Summary(this.repo)!.Branch);
 
@@ -176,7 +176,7 @@ public sealed class GitFlowTests : IDisposable
 
         var summary = GitFlow.Summary(this.repo)!;
         Assert.Equal("origin", summary.Remote);
-        Assert.Equal("Commit, push & PR", summary.Quick.Label);
+        Assert.Equal("提交、推送并创建 PR", summary.Quick.Label);
         Assert.Equal("commit-push-pr", summary.Quick.Action);
         Assert.Equal("origin/feature", summary.PushTo);
         Assert.Equal("https://example.com/owner/repo", GitFlow.WebUrl("git@example.com:owner/repo.git"));
@@ -186,7 +186,7 @@ public sealed class GitFlowTests : IDisposable
         Assert.Equal(new GitPushPlan("feature", "origin", "feature", true), plan);
 
         var mismatch = Assert.Throws<GitFlowException>(() => GitFlow.Push(this.repo, expect: "origin/other"));
-        Assert.Contains("The push target changed to origin/feature", mismatch.Message);
+        Assert.Contains("确认之后推送目标变成了 origin/feature", mismatch.Message);
         Assert.NotEqual(0, Git(bare, "rev-parse", "--verify", "refs/heads/feature").Code);
 
         GitFlow.Push(this.repo, expect: "origin/feature");
@@ -203,7 +203,7 @@ public sealed class GitFlowTests : IDisposable
         Assert.True(inWorktree.LinkedWorktree);
         Assert.Equal(Path.GetFullPath(this.repo), inWorktree.MainWorktree, ignoreCase: OperatingSystem.IsWindows());
         Assert.Contains("wt", GitFlow.ListBranches(this.repo));
-        Assert.Contains("already exists", Assert.Throws<GitFlowException>(() => GitFlow.NewWorktree(this.repo, "wt", home: this.home)).Message);
+        Assert.Contains("已存在", Assert.Throws<GitFlowException>(() => GitFlow.NewWorktree(this.repo, "wt", home: this.home)).Message);
 
         File.WriteAllText(Path.Combine(worktree, "merged.txt"), "from worktree\n");
         GitFlow.CommitAll(worktree, "worktree change");
@@ -211,17 +211,17 @@ public sealed class GitFlowTests : IDisposable
         Assert.Equal("feature", merged.Into);
         Assert.Equal("wt", merged.Branch);
         Assert.Equal("from worktree\n", this.RepoFile("merged.txt").Replace("\r\n", "\n"));
-        Assert.Contains("not in a linked worktree", Assert.Throws<GitFlowException>(() => GitFlow.MergeBack(this.repo)).Message);
+        Assert.Contains("不在链接的工作树中", Assert.Throws<GitFlowException>(() => GitFlow.MergeBack(this.repo)).Message);
     }
 
     [Fact]
     public void RemoteName_ValidatesConfiguredNameAndNeverAnOption()
     {
         Assert.Equal("origin", GitFlow.RemoteName("origin", ["origin", "upstream"]));
-        Assert.Equal("Invalid remote name.", Assert.Throws<GitFlowException>(() => GitFlow.RemoteName("-x", ["origin"])).Message);
-        Assert.Equal("Invalid remote name.", Assert.Throws<GitFlowException>(() => GitFlow.RemoteName("a..b", ["origin"])).Message);
-        Assert.Equal("Invalid remote name.", Assert.Throws<GitFlowException>(() => GitFlow.RemoteName("", ["origin"])).Message);
-        Assert.Equal("Choose a configured remote.", Assert.Throws<GitFlowException>(() => GitFlow.RemoteName("nope", ["origin"])).Message);
+        Assert.Equal("远程仓库名无效。", Assert.Throws<GitFlowException>(() => GitFlow.RemoteName("-x", ["origin"])).Message);
+        Assert.Equal("远程仓库名无效。", Assert.Throws<GitFlowException>(() => GitFlow.RemoteName("a..b", ["origin"])).Message);
+        Assert.Equal("远程仓库名无效。", Assert.Throws<GitFlowException>(() => GitFlow.RemoteName("", ["origin"])).Message);
+        Assert.Equal("请选择一个已配置的远程仓库。", Assert.Throws<GitFlowException>(() => GitFlow.RemoteName("nope", ["origin"])).Message);
     }
 
     [Fact]
@@ -250,25 +250,25 @@ public sealed class GitFlowTests : IDisposable
         Assert.Contains("detached HEAD", detached.Quick.Hint);
 
         var changesOnMain = Make("main", 1);
-        Assert.Equal(("Commit & push", "commit-push"), (changesOnMain.Quick.Label, changesOnMain.Quick.Action));
+        Assert.Equal(("提交并推送", "commit-push"), (changesOnMain.Quick.Label, changesOnMain.Quick.Action));
 
         var changesOnFeature = Make("feat", 1);
-        Assert.Equal(("Commit, push & PR", "commit-push-pr"), (changesOnFeature.Quick.Label, changesOnFeature.Quick.Action));
+        Assert.Equal(("提交、推送并创建 PR", "commit-push-pr"), (changesOnFeature.Quick.Label, changesOnFeature.Quick.Action));
 
         var noRemote = Make("feat", 1, remote: string.Empty);
         Assert.Equal("commit", noRemote.Quick.Action);
 
         var diverged = Make("main", 0, ahead: 1, behind: 1);
         Assert.Null(diverged.Quick.Action);
-        Assert.Equal("The branch and its upstream have diverged: pull or rebase in the terminal.", diverged.Quick.Hint);
+        Assert.Equal("分支与上游已分叉：请在终端中 pull 或 rebase。", diverged.Quick.Hint);
 
         Assert.Equal("pull", Make("main", 0, behind: 1).Quick.Action);
-        Assert.Equal(("Push", "push"), (Make("main", 0, ahead: 1).Quick.Label, Make("main", 0, ahead: 1).Quick.Action));
-        Assert.Equal(("Push & create PR", "push-pr"), (Make("feat", 0, ahead: 1).Quick.Label, Make("feat", 0, ahead: 1).Quick.Action));
-        Assert.Equal(("Create PR", "pr"), (Make("feat", 0, upstream: "origin/feat").Quick.Label, Make("feat", 0, upstream: "origin/feat").Quick.Action));
+        Assert.Equal(("推送", "push"), (Make("main", 0, ahead: 1).Quick.Label, Make("main", 0, ahead: 1).Quick.Action));
+        Assert.Equal(("推送并创建 PR", "push-pr"), (Make("feat", 0, ahead: 1).Quick.Label, Make("feat", 0, ahead: 1).Quick.Action));
+        Assert.Equal(("创建 PR", "pr"), (Make("feat", 0, upstream: "origin/feat").Quick.Label, Make("feat", 0, upstream: "origin/feat").Quick.Action));
 
         var upToDate = Make("main", 0);
         Assert.Null(upToDate.Quick.Action);
-        Assert.Equal("Up to date", upToDate.Quick.Label);
+        Assert.Equal("已是最新", upToDate.Quick.Label);
     }
 }

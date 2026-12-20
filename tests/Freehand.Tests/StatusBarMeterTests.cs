@@ -8,7 +8,7 @@ namespace Freehand.Tests;
 public sealed class StatusBarMeterTests
 {
     private static StatusBarState State(UsageSnapshot? usage = null, int? fallbackWindow = null) =>
-        new("local", "qwen", "Готов", usage, fallbackWindow, 0, 0, 0);
+        new("local", "qwen", "就绪", usage, fallbackWindow, 0, 0, 0);
 
     [Fact]
     public void ContextBarWidth_MatchesMeterThresholds()
@@ -60,8 +60,8 @@ public sealed class StatusBarMeterTests
     [Fact]
     public void FormatContextEditLine_MatchesSlamLineWording()
     {
-        Assert.Equal("◆ Модель изменила свой контекст · 12 → 4 сообщений", StatusBar.FormatContextEditLine(12, 4));
-        Assert.Equal("◆ Вы изменили контекст · 3 → 3 сообщений", StatusBar.FormatContextEditLine(3, 3, byModel: false));
+        Assert.Equal("◆ 模型修改了自己的上下文 · 12 → 4 条消息", StatusBar.FormatContextEditLine(12, 4));
+        Assert.Equal("◆ 你修改了上下文 · 3 → 3 条消息", StatusBar.FormatContextEditLine(3, 3, byModel: false));
     }
 
     [Fact]
@@ -72,14 +72,14 @@ public sealed class StatusBarMeterTests
 
         var footer = StatusBar.FormatFooterPlain(state, 120);
 
-        Assert.Equal(120, footer.Length);
-        Assert.Contains("Alt+D голос", footer);
+        Assert.Equal(120, TextWidth.Of(footer));
+        Assert.Contains("Alt+D 语音", footer);
         Assert.Contains("/voice", footer);
         Assert.Contains("  7%", footer);
         Assert.Contains("━", footer);
 
         var narrow = StatusBar.FormatFooterPlain(state, 60);
-        Assert.Equal(60, narrow.Length);
+        Assert.Equal(60, TextWidth.Of(narrow));
         Assert.DoesNotContain("━", narrow);
 
         var noWindow = StatusBar.FormatFooterPlain(State(), 120);

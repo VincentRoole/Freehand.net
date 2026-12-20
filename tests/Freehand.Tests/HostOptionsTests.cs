@@ -34,10 +34,10 @@ public sealed class HostOptionsTests
     [Fact]
     public void Parse_ReportsErrorsWithProgramName()
     {
-        Assert.Equal("freehand-agents: после --model нужно значение. Справка: freehand-agents --help", HostOptions.Parse(["--model"], "freehand-agents").Error);
-        Assert.Equal("freehand-agents: неизвестный параметр --x. Справка: freehand-agents --help", HostOptions.Parse(["--x", "1"], "freehand-agents").Error);
-        Assert.Equal("freehand-agents: неверное значение «abc» для --timeout. Справка: freehand-agents --help", HostOptions.Parse(["--timeout", "abc"], "freehand-agents").Error);
-        Assert.Equal("freehand-agents: пустая задача: -p \"...\". Справка: freehand-agents --help", HostOptions.Parse(["-p", "  "], "freehand-agents").Error);
+        Assert.Equal("freehand-agents: 参数 --model 后面要跟一个值。帮助：freehand-agents --help", HostOptions.Parse(["--model"], "freehand-agents").Error);
+        Assert.Equal("freehand-agents: 未知参数 --x。帮助：freehand-agents --help", HostOptions.Parse(["--x", "1"], "freehand-agents").Error);
+        Assert.Equal("freehand-agents: 参数 --timeout 的值「abc」无效。帮助：freehand-agents --help", HostOptions.Parse(["--timeout", "abc"], "freehand-agents").Error);
+        Assert.Equal("freehand-agents: 任务为空：-p \"...\"。帮助：freehand-agents --help", HostOptions.Parse(["-p", "  "], "freehand-agents").Error);
         Assert.True(HostOptions.Parse(["-p", "x", "-h"], "freehand-agents").Help);
     }
 

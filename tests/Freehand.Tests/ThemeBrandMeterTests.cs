@@ -50,7 +50,7 @@ public sealed class ThemeBrandMeterTests
         var banner = Brand.Banner(ThemePalette.Dark, "1.2.3", ["line one", "line two"]);
         var plain = string.Join("\n", banner.Select(r => System.Text.RegularExpressions.Regex.Replace(r, "\x1b\\[[0-9;]*m", string.Empty)));
         Assert.Contains("Freehand  v1.2.3", plain);
-        Assert.Contains("Give the model a freehand!", plain);
+        Assert.Contains("让模型放手去做！", plain);
         Assert.Contains("line one", plain);
         Assert.Contains("⢰⠋⢳", plain);
 
@@ -111,7 +111,7 @@ public sealed class ThemeBrandMeterTests
     public void Slam_EdgeLineAndStage()
     {
         var time = 0.0;
-        var slam = new Meter.Slam(0.2, 0.5, "42 → 12 сообщений", start: 0, byModel: true, clock: () => time);
+        var slam = new Meter.Slam(0.2, 0.5, "42 → 12 条消息", start: 0, byModel: true, clock: () => time);
         Assert.Equal(20, slam.Edge(Meter.Arm));
         Assert.Equal(22.5, slam.Edge(Meter.Go), 6);
         Assert.Equal(50, slam.Edge(Meter.Hit), 6);
@@ -121,23 +121,23 @@ public sealed class ThemeBrandMeterTests
 
         var line = slam.Line(ThemePalette.Dark);
         var text = string.Concat(line.Select(c => c.Ch));
-        Assert.StartsWith(" ◆ The model edited its own context", text);
-        Assert.Contains(" · 42 → 12 сообщений", text);
+        Assert.StartsWith(" ◆ 模型修改了自己的上下文", text);
+        Assert.Contains(" · 42 → 12 条消息", text);
 
         time = (Meter.Travel + Meter.Wait) / (double)Meter.Fps;
         var waiting = slam.Stage(120, ThemePalette.Dark, (50, 24), time);
         Assert.Equal(Meter.StageRows, waiting.Count);
         Assert.All(waiting, row => Assert.Equal(120, row.Count));
-        Assert.Contains("The model is editing its own context", string.Concat(waiting[1].Select(c => c.Ch)));
-        Assert.Contains("context", string.Concat(waiting[2].Select(c => c.Ch)));
+        Assert.Contains("模型正在修改自己的上下文", string.Concat(waiting[1].Select(c => c.Ch)));
+        Assert.Contains("上下文", string.Concat(waiting[2].Select(c => c.Ch)));
 
         time = (Meter.Travel + Meter.Wait + Meter.Hit + 2) / (double)Meter.Fps;
         var hit = slam.Stage(120, ThemePalette.Dark, (50, 24), time);
-        Assert.Contains("The model edited its own context", string.Concat(hit[1].Select(c => c.Ch)));
+        Assert.Contains("模型修改了自己的上下文", string.Concat(hit[1].Select(c => c.Ch)));
         Assert.Contains("%", string.Concat(hit[2].Select(c => c.Ch)));
 
         var human = new Meter.Slam(0.1, 0.2, byModel: false);
-        Assert.StartsWith(" ◆ You edited the context", string.Concat(human.Line(ThemePalette.Dark).Select(c => c.Ch)));
+        Assert.StartsWith(" ◆ 你修改了上下文", string.Concat(human.Line(ThemePalette.Dark).Select(c => c.Ch)));
     }
 
     [Fact]

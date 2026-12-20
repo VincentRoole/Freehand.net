@@ -28,7 +28,7 @@ public sealed partial class OpenCodeConsole
 
         if (command == "db")
         {
-            this.WriteTranscript($"База детализаций: {store.DatabasePath}");
+            this.WriteTranscript($"会话详情数据库：{store.DatabasePath}");
             return;
         }
 
@@ -47,7 +47,7 @@ public sealed partial class OpenCodeConsole
                 saved++;
             }
 
-            this.WriteTranscript($"{Green}Сохранено сессий: {saved}. База: {store.DatabasePath}{Reset}");
+            this.WriteTranscript($"{Green}已保存 {saved} 个会话。数据库：{store.DatabasePath}{Reset}");
             return;
         }
 
@@ -72,7 +72,7 @@ public sealed partial class OpenCodeConsole
         }
         else
         {
-            this.WriteTranscript($"{Yellow}Сессия не найдена в {sessionsRoot} и в базе {store.DatabasePath}.{Reset}");
+            this.WriteTranscript($"{Yellow}在 {sessionsRoot} 和数据库 {store.DatabasePath} 中都找不到该会话。{Reset}");
             return;
         }
 
@@ -85,8 +85,8 @@ public sealed partial class OpenCodeConsole
         }
 
         this.WriteTranscript(savedNow
-            ? $"{Dim}Сохранено в {store.DatabasePath}{Reset}"
-            : $"{Dim}Загружено из базы {store.DatabasePath}{Reset}");
+            ? $"{Dim}已保存到 {store.DatabasePath}{Reset}"
+            : $"{Dim}已从数据库 {store.DatabasePath} 载入{Reset}");
     }
 
     /// <summary>输出时间范围内的明细历史：<c>/details history [从] [到]</c>，日期格式为 YYYY-MM-DD。</summary>
@@ -98,7 +98,7 @@ public sealed partial class OpenCodeConsole
         {
             if (!DateTime.TryParseExact(args[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedFrom))
             {
-                this.WriteTranscript($"{Yellow}Дата начала — в формате ГГГГ-ММ-ДД, например 2026-12-14.{Reset}");
+                this.WriteTranscript($"{Yellow}起始日期的格式应为 YYYY-MM-DD，例如 2026-12-14。{Reset}");
                 return;
             }
 
@@ -109,7 +109,7 @@ public sealed partial class OpenCodeConsole
         {
             if (!DateTime.TryParseExact(args[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTo))
             {
-                this.WriteTranscript($"{Yellow}Дата конца — в формате ГГГГ-ММ-ДД, например 2026-12-15.{Reset}");
+                this.WriteTranscript($"{Yellow}结束日期的格式应为 YYYY-MM-DD，例如 2026-12-15。{Reset}");
                 return;
             }
 
@@ -161,7 +161,7 @@ public sealed partial class OpenCodeConsole
         }
         catch (Exception ex)
         {
-            this.journal.Write(LogEventLevel.Warning, $"freehand-agents: не удалось сохранить детализацию сессии: {ex.Message}");
+            this.journal.Write(LogEventLevel.Warning, $"freehand-agents: 无法保存会话详情：{ex.Message}");
         }
     }
 
@@ -171,7 +171,7 @@ public sealed partial class OpenCodeConsole
             : this.sessionFile is { Length: > 0 } file ? Path.GetDirectoryName(Path.GetFullPath(file)) : null;
         if (directory is null)
         {
-            this.WriteTranscript($"{Yellow}Экспорт недоступен: у этой сессии нет каталога на диске.{Reset}");
+            this.WriteTranscript($"{Yellow}无法导出：此会话在磁盘上没有目录。{Reset}");
             return;
         }
 
@@ -203,11 +203,11 @@ public sealed partial class OpenCodeConsole
             }
 
             File.WriteAllText(target, text, new UTF8Encoding(false));
-            this.WriteTranscript($"{Green}Сохранено: {target}{Reset}");
+            this.WriteTranscript($"{Green}已保存：{target}{Reset}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            this.WriteTranscript($"{Red}Не удалось сохранить экспорт: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}导出保存失败：{ex.Message}{Reset}");
         }
     }
 
@@ -227,7 +227,7 @@ public sealed partial class OpenCodeConsole
             }
             else
             {
-                this.WriteTranscript($"{Yellow}Использование: /stats [дней] [--by-model] — например, /stats 30{Reset}");
+                this.WriteTranscript($"{Yellow}用法：/stats [天数] [--by-model]——例如 /stats 30{Reset}");
                 return;
             }
         }

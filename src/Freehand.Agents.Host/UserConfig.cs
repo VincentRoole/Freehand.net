@@ -76,13 +76,13 @@ public sealed record RuntimeSettings
         var theme = ConfigNode.ReadString(data, "theme");
         if (theme is not null && theme is not ("dark" or "light" or "auto"))
         {
-            throw new SettingsFileException($"{path}: theme must be dark, light or auto.");
+            throw new SettingsFileException($"{path}: theme 必须是 dark、light 或 auto。");
         }
 
         var compaction = ParseCompaction(data, path);
         if (data["sandbox"] is { } sandbox && !(sandbox is JsonValue sandboxValue && sandboxValue.TryGetValue<bool>(out _)))
         {
-            throw new SettingsFileException($"{path}: sandbox must be true or false.");
+            throw new SettingsFileException($"{path}: sandbox 必须是 true 或 false。");
         }
 
         int? maxTurns = null;
@@ -90,14 +90,14 @@ public sealed record RuntimeSettings
         {
             if (turnCount < 0)
             {
-                throw new SettingsFileException($"{path}: max_turns must be a non-negative integer.");
+                throw new SettingsFileException($"{path}: max_turns 必须是非负整数。");
             }
 
             maxTurns = turnCount;
         }
         else if (data["max_turns"] is JsonValue turnsNull && turnsNull.TryGetValue<string>(out _))
         {
-            throw new SettingsFileException($"{path}: max_turns must be a non-negative integer or null.");
+            throw new SettingsFileException($"{path}: max_turns 必须是非负整数或 null。");
         }
 
         decimal? maxCost = null;
@@ -154,7 +154,7 @@ public sealed record RuntimeSettings
 
         if (number != Math.Floor(number) || number < 0 || number > 100)
         {
-            throw new SettingsFileException($"{path}: {key} must be an integer from 0 to 100.");
+            throw new SettingsFileException($"{path}: {key} 必须是 0 到 100 之间的整数。");
         }
 
         return (int)number;
@@ -171,13 +171,13 @@ public sealed record RuntimeSettings
 
         if (node is not JsonObject compaction)
         {
-            throw new SettingsFileException($"{path}: compaction must be a JSON object.");
+            throw new SettingsFileException($"{path}: compaction 必须是 JSON 对象。");
         }
 
         var known = new HashSet<string>(StringComparer.Ordinal) { "enabled", "threshold_tokens", "reserve_tokens", "keep_recent_tokens", "model_overrides" };
         if (compaction.Any(p => !known.Contains(p.Key)))
         {
-            throw new SettingsFileException($"{path}: unknown compaction setting.");
+            throw new SettingsFileException($"{path}: 未知的 compaction 设置项。");
         }
 
         bool? enabledSetting = null;
@@ -195,19 +195,19 @@ public sealed record RuntimeSettings
         {
             if (overrides is not JsonObject map)
             {
-                throw new SettingsFileException($"{path}: compaction.model_overrides must be an object.");
+                throw new SettingsFileException($"{path}: compaction.model_overrides 必须是对象。");
             }
 
             foreach (var (key, entry) in map)
             {
                 if (!key.Contains('/', StringComparison.Ordinal) || entry is not JsonObject overrideObject)
                 {
-                    throw new SettingsFileException($"{path}: compaction.model_overrides uses provider/model keys and object values.");
+                    throw new SettingsFileException($"{path}: compaction.model_overrides 的键须为 提供方/模型，值须为对象。");
                 }
 
                 if (overrideObject.Any(p => p.Key is not ("threshold_tokens" or "reserve_tokens" or "keep_recent_tokens")))
                 {
-                    throw new SettingsFileException($"{path}: model compaction overrides only accept token budgets.");
+                    throw new SettingsFileException($"{path}: 按模型的压缩覆盖只接受 Token 预算项。");
                 }
 
                 _ = ReadBudget(overrideObject, "threshold_tokens", path, positive: true);
@@ -288,12 +288,12 @@ public static class UserConfig
         }
         catch (JsonException ex)
         {
-            throw new SettingsFileException($"{path} is not valid JSON ({ex.Message}). Fix it, or move the file away to start from the defaults.");
+            throw new SettingsFileException($"{path} 不是有效的 JSON（{ex.Message}）。请修正它，或把文件移开以使用默认设置。");
         }
 
         if (node is not JsonObject data)
         {
-            throw new SettingsFileException($"{path} must hold a JSON object ({{...}}). Fix it, or move the file away to start from the defaults.");
+            throw new SettingsFileException($"{path} 必须是一个 JSON 对象（{{...}}）。请修正它，或把文件移开以使用默认设置。");
         }
 
         // compaction 校验——与原版一致：损坏的值会阻止启动，而不是被默认值替换。

@@ -60,7 +60,7 @@ public sealed class UiAndIntegrationTests : IDisposable
     public void StatusBar_PaletteOverloadKeepsLayoutAndUsesThemeColors()
     {
         var usage = new Freehand.Core.UsageSnapshot(1, 14_200, 200_000, 14_200, 0, 100, null, TimeSpan.Zero);
-        var state = new StatusBarState("local", "qwen", "Готов", usage, 200_000, 0, 0, 0);
+        var state = new StatusBarState("local", "qwen", "就绪", usage, 200_000, 0, 0, 0);
         var ansi = StatusBar.FormatFooterAnsi(state, 120, "block", ThemePalette.Light);
         Assert.Contains("\x1b[", ansi);
         Assert.Contains("  7%", ansi);

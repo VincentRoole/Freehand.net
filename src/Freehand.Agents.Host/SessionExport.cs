@@ -133,12 +133,12 @@ public static partial class SessionExport
                         if (match.Groups[1].Success)
                         {
                             ok = match.Groups[1].Value == "0";
-                            side = $"exit {match.Groups[1].Value} · {match.Groups[2].Value}s";
+                            side = $"退出码 {match.Groups[1].Value} · {match.Groups[2].Value} 秒";
                         }
                         else
                         {
                             ok = false;
-                            side = "killed (timeout)";
+                            side = "已终止（超时）";
                         }
 
                         output = text[..match.Index].TrimEnd('\r', '\n');
@@ -163,7 +163,7 @@ public static partial class SessionExport
         {
             $"# {name}",
             string.Empty,
-            $"Freehand session `{name}` · {meta?.Model} · started {Directory.GetCreationTimeUtc(sessionDirectory).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}",
+            $"Freehand 会话 `{name}` · {meta?.Model} · 开始于 {Directory.GetCreationTimeUtc(sessionDirectory).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}",
             string.Empty,
         };
 
@@ -181,13 +181,13 @@ public static partial class SessionExport
             switch (entry.Kind)
             {
                 case "user":
-                    outLines.AddRange(["## You", string.Empty, entry.Text, string.Empty]);
+                    outLines.AddRange(["## 你", string.Empty, entry.Text, string.Empty]);
                     break;
                 case "shared":
-                    outLines.AddRange(["## You (shared)", string.Empty, Fence + "text", entry.Text, Fence, string.Empty]);
+                    outLines.AddRange(["## 你（共享）", string.Empty, Fence + "text", entry.Text, Fence, string.Empty]);
                     break;
                 case "assistant":
-                    outLines.AddRange(["## Model", string.Empty, entry.Text, string.Empty]);
+                    outLines.AddRange(["## 模型", string.Empty, entry.Text, string.Empty]);
                     break;
                 case "tool":
                     outLines.Add($"{Fence}console");
@@ -202,7 +202,7 @@ public static partial class SessionExport
                     if (body.Count > maxOutputLines)
                     {
                         var half = maxOutputLines / 2;
-                        body = [.. body.Take(half), $"… {body.Count - maxOutputLines} lines …", .. body.Skip(body.Count - half)];
+                        body = [.. body.Take(half), $"… 还有 {body.Count - maxOutputLines} 行 …", .. body.Skip(body.Count - half)];
                     }
 
                     outLines.AddRange(body);
@@ -227,13 +227,13 @@ public static partial class SessionExport
         if (meta is not null)
         {
             var cached = meta.InputTokens > 0 ? 100.0 * meta.CachedTokens / meta.InputTokens : 0;
-            var cost = meta.CostKnown ? "$" + meta.CostUsd.ToString("0.00", CultureInfo.InvariantCulture) + " at API prices" : "cost unknown";
+            var cost = meta.CostKnown ? "$" + meta.CostUsd.ToString("0.00", CultureInfo.InvariantCulture) + "（按 API 价格）" : "费用未知";
             outLines.AddRange(
             [
                 "---",
                 string.Empty,
-                $"{meta.ModelCalls} model calls · input {meta.InputTokens.ToString("N0", CultureInfo.InvariantCulture)} tokens "
-                + $"({cached.ToString("0", CultureInfo.InvariantCulture)}% cached) · output "
+                $"{meta.ModelCalls} 次模型调用 · 输入 {meta.InputTokens.ToString("N0", CultureInfo.InvariantCulture)} Token"
+                + $"（{cached.ToString("0", CultureInfo.InvariantCulture)}% 来自缓存）· 输出 "
                 + $"{meta.OutputTokens.ToString("N0", CultureInfo.InvariantCulture)} · {cost}",
                 string.Empty,
             ]);
@@ -260,23 +260,23 @@ public static partial class SessionExport
 
         static void target(StringBuilder sb, string title, SessionMeta? meta, string directory, List<ExportEntry> entries)
         {
-            sb.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">");
+            sb.Append("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">");
             sb.Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
             sb.Append("<title>").Append(Escape(title)).Append(" · Freehand</title><style>").Append(Css).Append("</style></head><body><main>");
             var started = Directory.GetCreationTimeUtc(directory).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
             sb.Append("<header><h1>").Append(Escape(title)).Append("</h1><div class=\"meta\">")
-                .Append(Escape(meta?.Model ?? string.Empty)).Append(" · started ").Append(Escape(started)).Append("</div></header>");
+                .Append(Escape(meta?.Model ?? string.Empty)).Append(" · 开始于 ").Append(Escape(started)).Append("</div></header>");
             if (meta is not null)
             {
                 var cached = meta.InputTokens > 0 ? $"{100.0 * meta.CachedTokens / meta.InputTokens:0}%" : "–";
                 var cost = meta.CostKnown ? "$" + meta.CostUsd.ToString("0.00", CultureInfo.InvariantCulture) : "unknown";
                 var stats = new (string Key, string Value)[]
                 {
-                    ("Model calls", meta.ModelCalls.ToString(CultureInfo.InvariantCulture)),
-                    ("Input tokens", meta.InputTokens.ToString("N0", CultureInfo.InvariantCulture)),
-                    ("Cached", cached),
-                    ("Output tokens", meta.OutputTokens.ToString("N0", CultureInfo.InvariantCulture)),
-                    ("Cost", cost),
+                    ("模型调用", meta.ModelCalls.ToString(CultureInfo.InvariantCulture)),
+                    ("输入 Token", meta.InputTokens.ToString("N0", CultureInfo.InvariantCulture)),
+                    ("缓存", cached),
+                    ("输出 Token", meta.OutputTokens.ToString("N0", CultureInfo.InvariantCulture)),
+                    ("费用", cost),
                 };
                 sb.Append("<div class=\"stats\">");
                 foreach (var (key, value) in stats)
@@ -292,11 +292,11 @@ public static partial class SessionExport
                 switch (entry.Kind)
                 {
                     case "user":
-                        sb.Append("<div class=\"entry\"><div class=\"label\">You</div><div class=\"you\">")
+                        sb.Append("<div class=\"entry\"><div class=\"label\">你</div><div class=\"you\">")
                             .Append(Escape(entry.Text)).Append("</div></div>");
                         break;
                     case "shared":
-                        sb.Append("<div class=\"entry\"><div class=\"label\">You · shared output</div><pre class=\"out\">")
+                        sb.Append("<div class=\"entry\"><div class=\"label\">你 · 共享的输出</div><pre class=\"out\">")
                             .Append(Escape(entry.Text)).Append("</pre></div>");
                         break;
                     case "assistant":
@@ -331,9 +331,9 @@ public static partial class SessionExport
                 }
             }
 
-            sb.Append("<footer>Exported from Freehand.NET on ")
+            sb.Append("<footer>由 Freehand.NET 导出于 ")
                 .Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
-                .Append(" · session ")
+                .Append(" · 会话 ")
                 .Append(Escape(Path.GetFileName(Path.TrimEndingDirectorySeparator(directory))))
                 .Append("</footer></main></body></html>\n");
         }

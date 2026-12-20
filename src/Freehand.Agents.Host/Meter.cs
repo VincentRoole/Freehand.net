@@ -383,8 +383,8 @@ public static class Meter
             this.b = Math.Clamp(after, 0.0, 1.0) * 100;
             this.note = note;
             (this.doing, this.doneLabel) = byModel
-                ? ("The model is editing its own context", "The model edited its own context")
-                : ("Loading your edited context", "You edited the context");
+                ? ("模型正在修改自己的上下文", "模型修改了自己的上下文")
+                : ("正在载入你修改的上下文", "你修改了上下文");
             this.now = clock ?? Monotonic;
             this.t0 = start ?? this.now();
             var rnd = new Random(44);
@@ -412,11 +412,11 @@ public static class Meter
             {
                 new(" "), new("◆", palette.Hex("text")), new(" "),
             };
-            cells.AddRange(this.doneLabel.Select(ch => new MeterCell(ch.ToString(), palette.Hex("text"), bold: true)));
+            cells.AddRange(Cells(this.doneLabel, _ => palette.Hex("text"), bold: true));
             if (this.note.Length > 0)
             {
                 cells.AddRange(" · ".Select(ch => new MeterCell(ch.ToString(), palette.Hex("dim"))));
-                cells.AddRange(this.note.Select(ch => new MeterCell(ch.ToString(), palette.Hex("text"))));
+                cells.AddRange(Cells(this.note, _ => palette.Hex("text")));
             }
 
             return cells;
@@ -453,6 +453,22 @@ public static class Meter
         /// <summary>动画是否已结束。</summary>
         /// <param name="at">时钟时刻；<see langword="null"/> 表示当前。</param>
         public bool Done(double? at = null) => this.Clock(at) >= Total;
+
+        /// <summary>把文字拆成一列一个单元格：占 2 列的宽字符后面跟一个空单元格，布局按列数才不错位。</summary>
+        /// <param name="text">文字。</param>
+        /// <param name="color">第 <paramref name="i"/> 个字符的颜色。</param>
+        /// <param name="bold">粗体字体。</param>
+        private static IEnumerable<MeterCell> Cells(string text, Func<int, string?> color, bool bold = false)
+        {
+            for (var i = 0; i < text.Length; i++)
+            {
+                yield return new MeterCell(text[i].ToString(), color(i), bold: bold);
+                if (TextWidth.Of(text[i]) == 2)
+                {
+                    yield return new MeterCell(string.Empty);
+                }
+            }
+        }
 
         /// <summary>
         /// 时刻 <paramref name="at"/> 的场景行：火花、题字、进度条、火花。<paramref name="origin"/> 为
@@ -530,10 +546,7 @@ public static class Meter
                     bold: pulse > 0.66);
                 var letters = Shimmer(this.doing.Length, secs, palette, IsDark(palette));
                 label = [new MeterCell(" "), mark, new MeterCell(" ")];
-                for (var i = 0; i < this.doing.Length; i++)
-                {
-                    label.Add(new MeterCell(this.doing[i].ToString(), letters[i]));
-                }
+                label.AddRange(Cells(this.doing, i => letters[i]));
             }
 
             for (var i = 0; i < Math.Min(label.Count, width); i++)
@@ -541,11 +554,13 @@ public static class Meter
                 rows[1][i] = label[i];
             }
 
-            if (x >= 8)
+            const string caption = "上下文";
+            var captionWidth = TextWidth.Of(caption);
+            if (x >= captionWidth + 1)
             {
-                for (var i = 0; i < "context".Length && x - 8 + i < width; i++)
+                for (var i = 0; i < caption.Length && x - captionWidth - 1 + i < width; i++)
                 {
-                    rows[2][x - 8 + i] = new MeterCell("context"[i].ToString(), palette.Hex("dim"));
+                    rows[2][x - captionWidth - 1 + i] = new MeterCell(caption[i].ToString(), palette.Hex("dim"));
                 }
             }
 

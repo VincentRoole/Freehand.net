@@ -74,14 +74,14 @@ public sealed class FreehandHyperlightOptions
                 if (string.IsNullOrWhiteSpace(this.ModulePath))
                 {
                     throw new ArgumentException(
-                        "Для Hyperlight-бэкенда Wasm необходимо указать путь к модулю (ModulePath).",
+                        "Hyperlight 的 Wasm 后端需要指定模块路径（ModulePath）。",
                         nameof(this.ModulePath));
                 }
 
                 providerOptions = HyperlightCodeActProviderOptions.CreateForWasm(Path.GetFullPath(this.ModulePath));
                 break;
             default:
-                throw new ArgumentOutOfRangeException(nameof(this.Backend), this.Backend, "Неизвестный бэкенд Hyperlight.");
+                throw new ArgumentOutOfRangeException(nameof(this.Backend), this.Backend, "未知的 Hyperlight 后端。");
         }
 
         providerOptions.HeapSize = this.HeapSize;

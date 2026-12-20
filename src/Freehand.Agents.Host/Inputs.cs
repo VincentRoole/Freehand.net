@@ -140,7 +140,7 @@ public static partial class Inputs
 
             if (images.Count >= remaining)
             {
-                problems.Add($"Only {ImageAttachments.ImagesMax} images can be attached per message.");
+                problems.Add($"每条消息最多附加 {ImageAttachments.ImagesMax} 张图片。");
                 break;
             }
 
@@ -151,7 +151,7 @@ public static partial class Inputs
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
             {
-                problems.Add($"{path} was not attached ({ex.Message})");
+                problems.Add($"{path} 未附加（{ex.Message}）");
             }
         }
 
@@ -202,7 +202,7 @@ public static partial class Inputs
         {
             return [.. files.Matches(word[1..], limit).Select(path =>
                 path.EndsWith('/')
-                    ? new InputCompletion("@" + path, path, "папка")
+                    ? new InputCompletion("@" + path, path, "目录")
                     : new InputCompletion("@" + path + " ", path, string.Empty))];
         }
 

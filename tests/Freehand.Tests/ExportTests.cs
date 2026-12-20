@@ -45,7 +45,7 @@ public sealed class ExportTests : IDisposable
         Assert.Equal("tool", tool.Kind);
         Assert.Equal("bash", tool.ToolName);
         Assert.Equal("echo hi", tool.Command);
-        Assert.Equal("exit 0 · 0.1s", tool.Side);
+        Assert.Equal("退出码 0 · 0.1 秒", tool.Side);
         Assert.True(tool.Ok);
         Assert.Equal("hi", tool.Text);
         Assert.StartsWith("Done.", entries[3].Text);
@@ -63,11 +63,11 @@ public sealed class ExportTests : IDisposable
         var markdown = SessionExport.ExportMarkdown(directory);
 
         Assert.StartsWith("# 20261217-100000-bbbb", markdown);
-        Assert.Contains("Freehand session `20261217-100000-bbbb` · gpt-6.2-sol", markdown);
-        Assert.Contains("## You\n\nHello", markdown);
-        Assert.Contains("## Model\n\nAnswer **bold**", markdown);
-        Assert.Contains("````console\n$ echo hi\nhi\n[exit 0, 0.1s]\n````", markdown);
-        Assert.Contains("3 model calls · input 5,000 tokens (20% cached) · output 600 · $0.05 at API prices", markdown);
+        Assert.Contains("Freehand 会话 `20261217-100000-bbbb` · gpt-6.2-sol", markdown);
+        Assert.Contains("## 你\n\nHello", markdown);
+        Assert.Contains("## 模型\n\nAnswer **bold**", markdown);
+        Assert.Contains("````console\n$ echo hi\nhi\n[退出码 0, 0.1 秒]\n````", markdown);
+        Assert.Contains("3 次模型调用 · 输入 5,000 Token（20% 来自缓存）· 输出 600 · $0.05（按 API 价格）", markdown);
         Assert.DoesNotContain("[harness] turn 1", markdown);
     }
 
@@ -87,11 +87,11 @@ public sealed class ExportTests : IDisposable
         Assert.Contains("<div class=\"you\">Hello</div>", html);
         Assert.Contains("<b>bold</b>", html);
         Assert.Contains("<details class=\"tool \"><summary>", html);
-        Assert.Contains("<span class=\"name\">bash</span><span class=\"arg\">echo hi</span><span class=\"side\">exit 0 · 0.1s</span>", html);
+        Assert.Contains("<span class=\"name\">bash</span><span class=\"arg\">echo hi</span><span class=\"side\">退出码 0 · 0.1 秒</span>", html);
         Assert.Contains("<pre class=\"out\"><code>$ echo hi</code></pre>", html);
         Assert.Contains("&lt;script&gt;alert(1)&lt;/script&gt;", html);
         Assert.DoesNotContain("<script>alert(1)</script>", html);
-        Assert.Contains("<b>$0.05</b>Cost", html);
+        Assert.Contains("<b>$0.05</b>费用", html);
         Assert.Contains("<pre><code>var x = 1;", html);
         Assert.Contains("</main></body></html>", html);
     }
@@ -110,25 +110,25 @@ public sealed class ExportTests : IDisposable
             Usage = new UsageDetails { InputTokenCount = 100, CachedInputTokenCount = 20, OutputTokenCount = 10 },
             FinishReason = ChatFinishReason.ToolCalls,
         });
-        model.Script.Enqueue(_ => FakeChatClient.Reply("отвечено"));
+        model.Script.Enqueue(_ => FakeChatClient.Reply("已回答"));
         var agent = new FreehandAgent(
             model,
             Path.Combine(this.root, "sessions"),
             directory => new AgentOptions { SessionDirectory = sessionDir, WorkingDirectory = work });
 
-        await agent.RunAsync("скажи exportcheck", cancellationToken: TestContext.Current.CancellationToken);
+        await agent.RunAsync("说出 exportcheck", cancellationToken: TestContext.Current.CancellationToken);
         SessionUsage.Save(sessionDir, "test-model", new UsageSnapshot(2, 100, 200000, 200, 20, 20, null, TimeSpan.Zero));
 
         var markdown = SessionExport.ExportMarkdown(sessionDir);
         var html = SessionExport.ExportHtml(sessionDir);
 
-        Assert.Contains("## You\n\nскажи exportcheck", markdown);
+        Assert.Contains("## 你\n\n说出 exportcheck", markdown);
         Assert.Contains("$ echo exportcheck", markdown);
         Assert.Contains("exportcheck", markdown);
-        Assert.Contains("## Model\n\nотвечено", markdown);
-        Assert.Contains("2 model calls", markdown);
-        Assert.Contains("отвечено", html);
-        Assert.Contains("<div class=\"you\">скажи exportcheck</div>", html);
+        Assert.Contains("## 模型\n\n已回答", markdown);
+        Assert.Contains("2 次模型调用", markdown);
+        Assert.Contains("已回答", html);
+        Assert.Contains("<div class=\"you\">说出 exportcheck</div>", html);
         Assert.Contains("echo exportcheck", html);
         Assert.Contains("<div class=\"entry reply\">", html);
     }

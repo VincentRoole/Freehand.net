@@ -26,18 +26,18 @@ public static class WebCommand
 {
     /// <summary>子命令的帮助信息。</summary>
     public const string Help = """
-        freehand-agents web — браузерный интерфейс Freehand на 127.0.0.1.
+        freehand-agents web —— 127.0.0.1 上的 Freehand 浏览器界面。
 
-        Использование:
-          freehand-agents web [--port <порт>] [--no-open] [--json] [--background]
+        用法：
+          freehand-agents web [--port <端口>] [--no-open] [--json] [--background]
 
-        Параметры:
-          --port <порт>        порт на 127.0.0.1 (по умолчанию любой свободный)
-          --no-open            напечатать адрес, не открывая браузер
-          --json               напечатать адрес одной строкой JSON и ничего не открывать
-          --background         использовать или запустить фоновый сервер; напечатать его адрес строкой JSON
-          --daemon             (скрыто) сам фоновый сервер
-          -C, --cwd <каталог>  рабочий каталог запуска (по умолчанию текущий)
+        参数：
+          --port <端口>        127.0.0.1 上的端口（默认为任意空闲端口）
+          --no-open            只打印地址，不打开浏览器
+          --json               以单行 JSON 打印地址，不打开任何东西
+          --background         使用或启动后台服务器；以单行 JSON 打印其地址
+          --daemon             （隐藏）后台服务器本身
+          -C, --cwd <目录>     启动时的工作目录（默认为当前目录）
         """;
 
     /// <summary>解析 <c>web</c> 的参数；出错时抛出 <see cref="ArgumentException"/>。</summary>
@@ -59,7 +59,7 @@ public static class WebCommand
                 case "--port" or "-p":
                     if (i + 1 >= args.Count || !int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out port) || port is < 0 or > 65535)
                     {
-                        throw new ArgumentException("--port needs a port number from 0 to 65535");
+                        throw new ArgumentException("--port 需要 0 到 65535 之间的端口号");
                     }
 
                     break;
@@ -79,7 +79,7 @@ public static class WebCommand
                 case "-C" or "--cwd":
                     if (i + 1 >= args.Count)
                     {
-                        throw new ArgumentException($"после {args[i]} нужно значение");
+                        throw new ArgumentException($"参数 {args[i]} 后面要跟一个值");
                     }
 
                     cwd = args[++i];
@@ -87,19 +87,19 @@ public static class WebCommand
                 case "--state-file":
                     if (i + 1 >= args.Count)
                     {
-                        throw new ArgumentException("после --state-file нужно значение");
+                        throw new ArgumentException("参数 --state-file 后面要跟一个值");
                     }
 
                     stateFile = args[++i];
                     break;
                 default:
-                    throw new ArgumentException($"неизвестный параметр {args[i]}");
+                    throw new ArgumentException($"未知参数 {args[i]}");
             }
         }
 
         if (!Directory.Exists(cwd))
         {
-            throw new ArgumentException($"рабочий каталог не существует: {cwd}");
+            throw new ArgumentException($"工作目录不存在：{cwd}");
         }
 
         return new WebOptions(port, noOpen, json, background, daemon, Path.GetFullPath(cwd), stateFile);
@@ -123,7 +123,7 @@ public static class WebCommand
         }
         catch (ArgumentException ex)
         {
-            context.Error.WriteLine($"freehand-agents: {ex.Message}. Справка: freehand-agents --help");
+            context.Error.WriteLine($"freehand-agents: {ex.Message}。帮助：freehand-agents --help");
             return 2;
         }
 
@@ -173,8 +173,8 @@ public static class WebCommand
                 }
                 else
                 {
-                    context.Out.WriteLine($"Freehand {MaintenanceCommands.Version} is at {url}");
-                    context.Out.WriteLine("It answers this machine only, and only someone with this address. Ctrl-C stops it.");
+                    context.Out.WriteLine($"Freehand {MaintenanceCommands.Version} 运行在 {url}");
+                    context.Out.WriteLine("它只响应本机，且只有持有此地址的人才能访问。按 Ctrl-C 停止。");
                     context.Out.Flush();
                     if (!options.NoOpen)
                     {
@@ -202,7 +202,7 @@ public static class WebCommand
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or SocketException)
         {
-            var message = $"freehand-web: could not listen on 127.0.0.1:{options.Port} ({ex.Message}).";
+            var message = $"freehand-web: 无法在 127.0.0.1:{options.Port} 上监听（{ex.Message}）。";
             if (options.Daemon)
             {
                 AppendLog(context.Home, message);
@@ -255,7 +255,7 @@ public static class WebCommand
         var process = Environment.ProcessPath;
         if (string.IsNullOrEmpty(process))
         {
-            context.Error.WriteLine("freehand-agents: не удалось определить программу для фонового запуска");
+            context.Error.WriteLine("freehand-agents: 无法确定用于后台启动的程序");
             return 1;
         }
 
@@ -288,13 +288,13 @@ public static class WebCommand
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            context.Error.WriteLine($"freehand-agents: не удалось запустить фоновый сервер: {ex.Message}");
+            context.Error.WriteLine($"freehand-agents: 无法启动后台服务器：{ex.Message}");
             return 1;
         }
 
         if (child is null)
         {
-            context.Error.WriteLine("freehand-agents: не удалось запустить фоновый сервер");
+            context.Error.WriteLine("freehand-agents: 无法启动后台服务器");
             return 1;
         }
 
@@ -316,7 +316,7 @@ public static class WebCommand
             await Task.Delay(50, context.Cancellation);
         }
 
-        context.Error.WriteLine("freehand-agents: the web server did not start in time");
+        context.Error.WriteLine("freehand-agents: Web 服务器未在规定时间内启动");
         return 1;
     }
 

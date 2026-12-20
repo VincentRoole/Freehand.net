@@ -10,7 +10,7 @@ public sealed class UndoNoteTests
     public void Describe_ListsUpToTwentyPaths()
     {
         var changes = Enumerable.Range(1, 23).Select(i => new SnapshotChange("M", $"file{i}.cs")).ToList();
-        Assert.Equal(string.Join(", ", changes.Take(20).Select(c => c.Path)) + " и ещё 3", UndoNote.Describe(changes));
+        Assert.Equal(string.Join(", ", changes.Take(20).Select(c => c.Path)) + " 等 3 个", UndoNote.Describe(changes));
         Assert.Equal("file1.cs", UndoNote.Describe(changes.Take(1).ToList()));
         Assert.Equal(string.Empty, UndoNote.Describe([]));
     }
@@ -19,9 +19,9 @@ public sealed class UndoNoteTests
     public void AppendTo_SeparatesWithBlankLine_AndStartsWhenEmpty()
     {
         var changes = new List<SnapshotChange> { new("M", "a.cs"), new("A", "b.cs") };
-        var note = UndoNote.Build("привет", changes);
-        Assert.Equal("[harness] the user undid the file changes made since their message “привет”; these files are back to their earlier state: a.cs, b.cs.", note);
-        Assert.Equal(note, UndoNote.AppendTo(string.Empty, "привет", changes));
-        Assert.Equal("earlier\n\n" + note, UndoNote.AppendTo("earlier", "привет", changes));
+        var note = UndoNote.Build("你好", changes);
+        Assert.Equal("[harness] the user undid the file changes made since their message “你好”; these files are back to their earlier state: a.cs, b.cs.", note);
+        Assert.Equal(note, UndoNote.AppendTo(string.Empty, "你好", changes));
+        Assert.Equal("earlier\n\n" + note, UndoNote.AppendTo("earlier", "你好", changes));
     }
 }

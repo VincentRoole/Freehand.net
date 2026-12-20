@@ -200,7 +200,7 @@ public sealed partial class McpManager : IAsyncDisposable
                         "builtin",
                         false,
                         [],
-                        "Не задан ключ API (Freehand:McpProviders:serper:ApiKey в appsettings.Local.json или SERPER_API_KEY)."));
+                        "未设置 API 密钥（Freehand:McpProviders:serper:ApiKey，在 appsettings.Local.json 或环境变量 SERPER_API_KEY 中）。"));
                     continue;
                 }
 
@@ -227,7 +227,7 @@ public sealed partial class McpManager : IAsyncDisposable
                         "builtin",
                         false,
                         [],
-                        "Не задан ключ API (Freehand:McpProviders:mcp-search:ApiKey в appsettings.Local.json или MCP_SEARCH_API_KEY)."));
+                        "未设置 API 密钥（Freehand:McpProviders:mcp-search:ApiKey，在 appsettings.Local.json 或环境变量 MCP_SEARCH_API_KEY 中）。"));
                     continue;
                 }
 
@@ -254,7 +254,7 @@ public sealed partial class McpManager : IAsyncDisposable
             else
             {
                 this.statuses.Add(new McpServerStatus(
-                    providerName, "builtin", false, [], $"Неизвестный встроенный MCP-провайдер «{providerName}»."));
+                    providerName, "builtin", false, [], $"未知的内置 MCP 提供方「{providerName}」。"));
             }
         }
 
@@ -269,7 +269,7 @@ public sealed partial class McpManager : IAsyncDisposable
             if (transportKind is null)
             {
                 this.statuses.Add(new McpServerStatus(
-                    name, "unknown", false, [], "Не заданы ни Command (stdio), ни Url (http/sse)."));
+                    name, "unknown", false, [], "Command（stdio）与 Url（http/sse）都未设置。"));
                 continue;
             }
 
@@ -293,9 +293,9 @@ public sealed partial class McpManager : IAsyncDisposable
                     var resolved = McpCommand.Resolve(cfg.Command!, cfg.DeclaredIn ?? serverDirectory, this.workingDirectory, searchPath);
                     if (resolved is null)
                     {
-                        var reason = $"команда не найдена в PATH или по указанному пути: «{cfg.Command}».";
+                        var reason = $"在 PATH 或指定路径中找不到命令：「{cfg.Command}」。";
                         this.statuses.Add(new McpServerStatus(name, transportKind, false, [], reason));
-                        this.Warn?.Invoke($"freehand-agents: MCP-сервер «{name}» не запущен: {reason}");
+                        this.Warn?.Invoke($"freehand-agents: MCP 服务器「{name}」未启动：{reason}");
                         continue;
                     }
 
@@ -315,7 +315,7 @@ public sealed partial class McpManager : IAsyncDisposable
                         || endpoint.Scheme is not ("http" or "https"))
                     {
                         this.statuses.Add(new McpServerStatus(
-                            name, "http", false, [], $"Неверный Url «{cfg.Url}»: требуется http или https."));
+                            name, "http", false, [], $"Url「{cfg.Url}」无效：需要 http 或 https。"));
                         continue;
                     }
 
@@ -376,7 +376,7 @@ public sealed partial class McpManager : IAsyncDisposable
             catch (Exception ex)
             {
                 var message = ex is OperationCanceledException
-                    ? $"Таймаут подключения ({cfg.TimeoutSeconds}с)."
+                    ? $"连接超时（{cfg.TimeoutSeconds} 秒）。"
                     : ex.Message;
                 this.statuses.Add(new McpServerStatus(name, transportKind, false, [], message));
             }

@@ -20,11 +20,11 @@ public sealed class UserConfigTests : IDisposable
         Directory.CreateDirectory(home);
         File.WriteAllText(Path.Combine(home, "config.json"), "{ not json");
         var error = Assert.Throws<SettingsFileException>(() => UserConfig.Read(home));
-        Assert.Contains("not valid JSON", error.Message);
+        Assert.Contains("不是有效的 JSON", error.Message);
 
         File.WriteAllText(Path.Combine(home, "config.json"), "[1, 2]");
         var arrayError = Assert.Throws<SettingsFileException>(() => UserConfig.Read(home));
-        Assert.Contains("JSON object", arrayError.Message);
+        Assert.Contains("必须是一个 JSON 对象", arrayError.Message);
 
         Assert.Empty(UserConfig.Read(Path.Combine(this.root, "missing")));
     }
@@ -197,7 +197,7 @@ public sealed class UserConfigTests : IDisposable
     {
         var error = Assert.Throws<SettingsFileException>(() =>
             RuntimeSettings.Parse(JsonNode.Parse("""{"sandbox":"yes"}""")!.AsObject(), "config.json"));
-        Assert.Equal("config.json: sandbox must be true or false.", error.Message);
+        Assert.Equal("config.json: sandbox 必须是 true 或 false。", error.Message);
         Assert.Null(RuntimeSettings.Parse(JsonNode.Parse("""{"sandbox":true}""")!.AsObject()).Theme);
     }
 

@@ -22,14 +22,14 @@ public sealed class CompletionTests : IDisposable
         File.WriteAllText(Path.Combine(this.root, "README.md"), "x");
         var files = new FileIndex(this.root);
 
-        Assert.Equal(" Команды (Tab): /export", Completion.Hint("/ex", this.commands, files));
-        Assert.Equal(" Команды (Tab): /export  /help  /undo", Completion.Hint("/", this.commands, files));
-        Assert.Equal(" Файлы (Tab): README.md", Completion.Hint("look at @READ", this.commands, files));
-        Assert.Equal(" Файлы (Tab): src/  src/app.cs", Completion.Hint("see @sr", this.commands, files));
+        Assert.Equal(" 命令（Tab）：/export", Completion.Hint("/ex", this.commands, files));
+        Assert.Equal(" 命令（Tab）：/export  /help  /undo", Completion.Hint("/", this.commands, files));
+        Assert.Equal(" 文件（Tab）：README.md", Completion.Hint("look at @READ", this.commands, files));
+        Assert.Equal(" 文件（Tab）：src/  src/app.cs", Completion.Hint("see @sr", this.commands, files));
         Assert.Null(Completion.Hint(string.Empty, this.commands, files));
         Assert.Null(Completion.Hint("plain text", this.commands, files));
         Assert.Null(Completion.Hint("file ", this.commands, files));
-        Assert.Equal(" Команды (Tab): /export", Completion.Hint("/ex", this.commands, null));
+        Assert.Equal(" 命令（Tab）：/export", Completion.Hint("/ex", this.commands, null));
         Assert.Null(Completion.Hint("see @sr", this.commands, null));
     }
 

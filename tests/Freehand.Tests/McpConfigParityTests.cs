@@ -98,7 +98,7 @@ public sealed class McpConfigParityTests : IDisposable
 
             Assert.False(Assert.Single(manager.Statuses).Connected);
             var marker = Path.Combine(work, "marker.txt");
-            Assert.True(File.Exists(marker), "пустышка-сервер не запустился");
+            Assert.True(File.Exists(marker), "桩服务器没有启动");
             Assert.Equal("expanded-value-xyz", File.ReadAllText(marker).Trim());
         }
         finally

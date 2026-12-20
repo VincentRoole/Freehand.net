@@ -26,7 +26,7 @@ public sealed class OpenCodeUiTests : IDisposable
         var state = new StatusBarState(
             ProviderName: "anthropic",
             ModelId: "claude-sonnet-5-5",
-            Activity: "Готов",
+            Activity: "就绪",
             Usage: usage,
             FallbackContextWindow: 200_000,
             McpConnectedCount: 2,
@@ -35,12 +35,12 @@ public sealed class OpenCodeUiTests : IDisposable
 
         var line = StatusBar.FormatStatusPlain(state, 160);
 
-        Assert.Equal(160, line.Length);
+        Assert.Equal(160, TextWidth.Of(line));
         Assert.Contains("anthropic/claude-sonnet-5-5", line);
         Assert.Contains("ctx 14.2k/200k (7%)", line);
         Assert.Contains("in 22.1k (cache 8k) out 1.9k", line);
         Assert.Contains("$0.08", line);
-        Assert.Contains("ход 3", line);
+        Assert.Contains("回合 3", line);
         Assert.Contains("MCP 2/3", line);
         Assert.Contains("Skills 4", line);
 
@@ -49,7 +49,7 @@ public sealed class OpenCodeUiTests : IDisposable
         Assert.EndsWith("…", narrow);
 
         var hints = StatusBar.FormatHintsPlain(120);
-        Assert.Contains("Alt+D голос", hints);
+        Assert.Contains("Alt+D 语音", hints);
         Assert.Contains("/voice", hints);
     }
 

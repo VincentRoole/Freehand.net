@@ -30,10 +30,10 @@ public static class AcpCommand
             {
                 if (error is null)
                 {
-                    throw new ArgumentException($"после {name} нужно значение");
+                    throw new ArgumentException($"参数 {name} 后面要跟一个值");
                 }
 
-                error.WriteLine($"freehand-agents: после {name} нужно значение. Справка: freehand-agents --help");
+                error.WriteLine($"freehand-agents: 参数 {name} 后面要跟一个值。帮助：freehand-agents --help");
                 return null;
             }
 
@@ -48,10 +48,10 @@ public static class AcpCommand
                 default:
                     if (error is null)
                     {
-                        throw new ArgumentException($"неизвестный параметр {name}");
+                        throw new ArgumentException($"未知参数 {name}");
                     }
 
-                    error.WriteLine($"freehand-agents: неизвестный параметр {name}. Справка: freehand-agents --help");
+                    error.WriteLine($"freehand-agents: 未知参数 {name}。帮助：freehand-agents --help");
                     return null;
             }
         }
@@ -108,8 +108,8 @@ public static class AcpCommand
                 {
                     selection = settings.Resolve();
                 }
-                catch (ArgumentException ex) when (ex.Message.Contains("ключ API", StringComparison.Ordinal)
-                                                   || ex.Message.Contains("не задана модель", StringComparison.Ordinal))
+                catch (ArgumentException ex) when (ex.Message.Contains("API 密钥", StringComparison.Ordinal)
+                                                   || ex.Message.Contains("未设置模型", StringComparison.Ordinal))
                 {
                     // 没有密钥或模型时，ACP 会在回合中回复「需要身份验证……」，但允许打开会话。
                     throw new AcpAuthenticationException();
@@ -153,13 +153,13 @@ public static class AcpCommand
         }
         catch (AcpHelpRequestedException)
         {
-            context.Out.WriteLine("freehand-agents acp — ACP v1 поверх stdio для редакторов и других клиентов.");
-            context.Out.WriteLine("Параметры: --provider <имя>, -m/--model <id>, --base-url <url>, --thinking <уровень>, --timeout <сек>");
+            context.Out.WriteLine("freehand-agents acp —— 面向编辑器及其他客户端、基于 stdio 的 ACP v1。");
+            context.Out.WriteLine("参数：--provider <名称>、-m/--model <id>、--base-url <url>、--thinking <强度>、--timeout <秒>");
             return 0;
         }
         catch (ArgumentException ex)
         {
-            context.Error.WriteLine($"freehand-agents: {ex.Message}. Справка: freehand-agents --help");
+            context.Error.WriteLine($"freehand-agents: {ex.Message}。帮助：freehand-agents --help");
             return 2;
         }
 

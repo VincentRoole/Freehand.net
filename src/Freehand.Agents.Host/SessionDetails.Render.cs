@@ -36,12 +36,12 @@ public static partial class SessionDetails
         IReadOnlyList<SkillRow> skills)
     {
         var period = from is null && to is null
-            ? "все время"
-            : $"{(from is null ? "с начала" : from.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))} — {(to is null ? "по сегодня" : to.Value.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}";
-        var lines = new List<string> { $"История детализаций: {period}", $"База: {databasePath}", string.Empty };
+            ? "全部时间"
+            : $"{(from is null ? "从开始" : from.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))} — {(to is null ? "至今天" : to.Value.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}";
+        var lines = new List<string> { $"会话详情历史：{period}", $"数据库：{databasePath}", string.Empty };
         if (sessions.Count == 0)
         {
-            lines.Add("За этот период сессий нет. Выполните /details all, чтобы загрузить историю.");
+            lines.Add("此时间段内没有会话。执行 /details all 载入历史。");
             return lines;
         }
 
@@ -50,41 +50,41 @@ public static partial class SessionDetails
             .ToList();
         rows.Add(new[]
         {
-            "Итого", string.Empty, string.Empty, Fmt(sessions.Sum(s => s.Turns)), Fmt(sessions.Sum(s => s.InputTokens)), Fmt(sessions.Sum(s => s.CachedTokens)),
+            "合计", string.Empty, string.Empty, Fmt(sessions.Sum(s => s.Turns)), Fmt(sessions.Sum(s => s.InputTokens)), Fmt(sessions.Sum(s => s.CachedTokens)),
             Fmt(sessions.Sum(s => s.OutputTokens)), string.Empty, Fmt(sessions.Sum(s => s.UserMessages)), Fmt(sessions.Sum(s => s.BashCalls)), Fmt(sessions.Sum(s => s.McpCalls)),
         });
-        lines.Add($"Сессий: {sessions.Count}");
-        AddTable(lines, ["Сессия", "Начало", "Модель", "Ходов", "Вход", "Кэш", "Выход", "Контекст", "Сообщ.", "Bash", "MCP"], rows);
+        lines.Add($"会话数：{sessions.Count}");
+        AddTable(lines, ["会话", "开始", "模型", "回合", "输入", "缓存", "输出", "上下文", "消息", "Bash", "MCP"], rows);
         lines.Add(string.Empty);
-        lines.Add("Инструменты и MCP за период");
+        lines.Add("时间段内的工具与 MCP");
         if (tools.Count == 0)
         {
-            lines.Add("  Не использовались.");
+            lines.Add("  未使用。");
         }
         else
         {
             AddTable(
                 lines,
-                ["Инструмент", "Тип", "Сервер", "Вызовов", "Вход ходов", "Выход ходов", "+Контекст"],
+                ["工具", "类型", "服务器", "调用次数", "回合输入", "回合输出", "+上下文"],
                 tools.Select(t => new[] { t.Tool, t.Kind, t.Server, Fmt(t.Calls), Fmt(t.TurnInputTokens), Fmt(t.TurnOutputTokens), Fmt(t.ContextAddedTokens) }).ToList());
         }
 
         lines.Add(string.Empty);
-        lines.Add("Скиллы за период");
+        lines.Add("时间段内的技能");
         if (skills.Count == 0)
         {
-            lines.Add("  Не использовались.");
+            lines.Add("  未使用。");
         }
         else
         {
             AddTable(
                 lines,
-                ["Скилл", "Действие", "Раз", "Вход ходов", "Выход ходов", "+Контекст"],
+                ["技能", "操作", "次数", "回合输入", "回合输出", "+上下文"],
                 skills.Select(s => new[] { s.Skill, s.Action, Fmt(s.Count), Fmt(s.TurnInputTokens), Fmt(s.TurnOutputTokens), Fmt(s.ContextAddedTokens) }).ToList());
         }
 
         lines.Add(string.Empty);
-        lines.Add("Стоимость в истории не хранится (поле totals.costUsd пустое): считайте по токенам и ценам провайдера.");
+        lines.Add("历史中不保存费用（totals.costUsd 字段为空）：请按 Token 数与提供方价格自行计算。");
         return lines;
     }
 
@@ -93,10 +93,10 @@ public static partial class SessionDetails
 
     private static void AddTurnsTable(List<string> lines, IReadOnlyList<TurnRow> turns)
     {
-        lines.Add("Ходы");
+        lines.Add("回合");
         if (turns.Count == 0)
         {
-            lines.Add("  В журнале нет строк [harness] turn — токены не восстановлены.");
+            lines.Add("  日志中没有 [harness] turn 行——Token 数无法还原。");
             lines.Add(string.Empty);
             return;
         }
@@ -113,7 +113,7 @@ public static partial class SessionDetails
             Fmt(t.OutputTotal),
             t.Minutes.ToString("0.0", CultureInfo.InvariantCulture),
         }).ToList();
-        AddTable(lines, ["Ход", "Контекст", "ΔКонт.", "ΔВход", "ΔКэш", "ΔВыход", "Вход всего", "Выход всего", "Мин"], rows);
+        AddTable(lines, ["回合", "上下文", "Δ上下文", "Δ输入", "Δ缓存", "Δ输出", "累计输入", "累计输出", "分钟"], rows);
         lines.Add(string.Empty);
     }
 
@@ -122,25 +122,25 @@ public static partial class SessionDetails
         var rows = new List<string[]>();
         if (report.Totals.Turns > 0)
         {
-            rows.Add(["Ходов в журнале", report.Totals.Turns.ToString(CultureInfo.InvariantCulture)]);
-            rows.Add(["Вход (накоплено)", Fmt(report.Totals.InputTokens)]);
-            rows.Add(["  из них из кэша", Fmt(report.Totals.CachedTokens)]);
-            rows.Add(["Выход (накоплено)", Fmt(report.Totals.OutputTokens)]);
-            rows.Add(["Контекст последнего хода", $"{Fmt(report.Totals.ContextTokens)} из {Fmt(report.Totals.ContextLimit)}"]);
+            rows.Add(["日志中的回合数", report.Totals.Turns.ToString(CultureInfo.InvariantCulture)]);
+            rows.Add(["输入（累计）", Fmt(report.Totals.InputTokens)]);
+            rows.Add(["  其中来自缓存", Fmt(report.Totals.CachedTokens)]);
+            rows.Add(["输出（累计）", Fmt(report.Totals.OutputTokens)]);
+            rows.Add(["最后一个回合的上下文", $"{Fmt(report.Totals.ContextTokens)} / {Fmt(report.Totals.ContextLimit)}"]);
             if (report.Totals.DurationMinutes is { } minutes)
             {
-                rows.Add(["Длительность, мин", minutes.ToString("0.0", CultureInfo.InvariantCulture)]);
+                rows.Add(["时长（分钟）", minutes.ToString("0.0", CultureInfo.InvariantCulture)]);
             }
         }
 
-        rows.Add(["Сообщений пользователя", report.Totals.UserMessages.ToString(CultureInfo.InvariantCulture)]);
-        rows.Add(["Ответов ассистента", report.Totals.AssistantMessages.ToString(CultureInfo.InvariantCulture)]);
-        rows.Add(["Блоков рассуждений", report.Totals.ReasoningBlocks.ToString(CultureInfo.InvariantCulture)]);
-        rows.Add(["Вызовов инструментов", (report.Totals.BashCalls + report.Totals.BuiltinCalls + report.Totals.McpCalls).ToString(CultureInfo.InvariantCulture)]);
-        rows.Add(["Стоимость", "нет данных"]);
+        rows.Add(["用户消息数", report.Totals.UserMessages.ToString(CultureInfo.InvariantCulture)]);
+        rows.Add(["助手回复数", report.Totals.AssistantMessages.ToString(CultureInfo.InvariantCulture)]);
+        rows.Add(["推理块数", report.Totals.ReasoningBlocks.ToString(CultureInfo.InvariantCulture)]);
+        rows.Add(["工具调用数", (report.Totals.BashCalls + report.Totals.BuiltinCalls + report.Totals.McpCalls).ToString(CultureInfo.InvariantCulture)]);
+        rows.Add(["费用", "无数据"]);
 
-        lines.Add("Итого");
-        AddTable(lines, ["Показатель", "Значение"], rows);
+        lines.Add("合计");
+        AddTable(lines, ["指标", "数值"], rows);
         lines.Add(string.Empty);
     }
 
@@ -158,17 +158,17 @@ public static partial class SessionDetails
                 Fmt(t.ContextAddedTokens),
             })
             .ToList();
-        lines.Add("Инструменты и MCP");
-        AddTable(lines, ["Инструмент", "Тип", "Сервер", "Вызовов", "Вход ходов", "Выход ходов", "+Контекст"], rows);
+        lines.Add("工具与 MCP");
+        AddTable(lines, ["工具", "类型", "服务器", "调用次数", "回合输入", "回合输出", "+上下文"], rows);
         lines.Add(string.Empty);
     }
 
     private static void AddSkillsTable(List<string> lines, IReadOnlyList<SkillRow> skills)
     {
-        lines.Add("Скиллы");
+        lines.Add("技能");
         if (skills.Count == 0)
         {
-            lines.Add("  Не использовались.");
+            lines.Add("  未使用。");
             return;
         }
 
@@ -183,15 +183,15 @@ public static partial class SessionDetails
                 Fmt(s.ContextAddedTokens),
             })
             .ToList();
-        AddTable(lines, ["Скилл", "Действие", "Раз", "Вход ходов", "Выход ходов", "+Контекст"], rows);
+        AddTable(lines, ["技能", "操作", "次数", "回合输入", "回合输出", "+上下文"], rows);
     }
 
     private static void AddPromptsTable(List<string> lines, IReadOnlyList<string> prompts)
     {
-        lines.Add("Запросы пользователя");
+        lines.Add("用户请求");
         if (prompts.Count == 0)
         {
-            lines.Add("  Нет данных в context.json.");
+            lines.Add("  context.json 中没有数据。");
             lines.Add(string.Empty);
             return;
         }
@@ -206,10 +206,10 @@ public static partial class SessionDetails
 
     private static void AddCommandsTable(List<string> lines, IReadOnlyList<CommandCallRow> commands)
     {
-        lines.Add("Команды оболочки (bash)");
+        lines.Add("shell 命令（bash）");
         if (commands.Count == 0)
         {
-            lines.Add("  Не выполнялись.");
+            lines.Add("  未执行。");
             lines.Add(string.Empty);
             return;
         }
@@ -223,16 +223,16 @@ public static partial class SessionDetails
             c.DurationSeconds is { } d ? d.ToString("0.0", CultureInfo.InvariantCulture) : "—",
             Fmt(c.ContextAddedTokens),
         }).ToList();
-        AddTable(lines, ["Команда", "Ход", "Время", "Код", "Сек", "+Контекст"], rows);
+        AddTable(lines, ["命令", "回合", "时间", "退出码", "秒", "+上下文"], rows);
         lines.Add(string.Empty);
     }
 
     private static void AddToolCallsTable(List<string> lines, IReadOnlyList<ToolCallRow> toolCalls)
     {
-        lines.Add("Вызовы встроенных инструментов, скиллов и MCP");
+        lines.Add("内置工具、技能与 MCP 的调用");
         if (toolCalls.Count == 0)
         {
-            lines.Add("  Не выполнялись.");
+            lines.Add("  未执行。");
             return;
         }
 
@@ -247,7 +247,7 @@ public static partial class SessionDetails
             Fmt(c.ContextAddedTokens),
             SessionLogParser.Truncate(c.Arguments, 60),
         }).ToList();
-        AddTable(lines, ["Инструмент", "Ход", "Время", "Сервер", "Статус", "Сек", "+Контекст", "Аргументы"], rows);
+        AddTable(lines, ["工具", "回合", "时间", "服务器", "状态", "秒", "+上下文", "参数"], rows);
     }
 
     private static string FmtSigned(long value) =>

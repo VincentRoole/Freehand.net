@@ -92,7 +92,7 @@ public sealed class FreehandHooks
         }
         catch (Exception ex) when (!this.Enforce)
         {
-            this.warn?.Invoke($"⚑ hook запуск без хуков: {ex.GetType().Name}: {ex.Message}");
+            this.warn?.Invoke($"⚑ hook 不带钩子启动：{ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }

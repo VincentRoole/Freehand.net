@@ -35,20 +35,20 @@ public sealed class ConversationTests : IDisposable
     public async Task Dialog_TwoTasks_ShareOneSession_EmptyLineSkipped_ExitIsZero()
     {
         var conversation = await this.NewConversation();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ один"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("ответ два"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("回答一"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("回答二"));
 
-        var code = await conversation.RunDialogAsync(new StringReader("первая задача\n\n   \nвторая задача\nexit\nлишняя\n"), this.output);
+        var code = await conversation.RunDialogAsync(new StringReader("第一个任务\n\n   \n第二个任务\nexit\n多余\n"), this.output);
 
         Assert.Equal(0, code);
         Assert.Equal(2, this.model.Requests.Count);
         var second = this.model.Requests[1].Messages.Select(m => m.Text).ToList();
-        Assert.Contains("первая задача", second);
-        Assert.Contains("ответ один", second);
-        Assert.Contains("вторая задача", second);
+        Assert.Contains("第一个任务", second);
+        Assert.Contains("回答一", second);
+        Assert.Contains("第二个任务", second);
         // 结果在日志中可见，且不会在输出中重复：那里只有提示符。
-        Assert.Contains("ответ два", this.Log());
-        Assert.DoesNotContain("ответ", this.output.ToString());
+        Assert.Contains("回答二", this.Log());
+        Assert.DoesNotContain("回答", this.output.ToString());
     }
 
     [Theory]
@@ -68,15 +68,15 @@ public sealed class ConversationTests : IDisposable
     public async Task Dialog_FailedTask_IsReportedInOneLine_AndDialogContinues()
     {
         var conversation = await this.NewConversation();
-        this.model.Script.Enqueue(_ => throw new HttpRequestException("сервер недоступен"));
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("жив"));
+        this.model.Script.Enqueue(_ => throw new HttpRequestException("服务器不可用"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("活着"));
 
-        var code = await conversation.RunDialogAsync(new StringReader("первая\nвторая\n"), this.output);
+        var code = await conversation.RunDialogAsync(new StringReader("第一条\n第二条\n"), this.output);
 
         Assert.Equal(0, code);
         Assert.Equal(2, this.model.Requests.Count);
-        Assert.Contains("freehand-agents: ошибка: сервер недоступен", this.Log());
-        Assert.Contains("жив", this.Log());
+        Assert.Contains("freehand-agents: 错误：服务器不可用", this.Log());
+        Assert.Contains("活着", this.Log());
     }
 
     [Fact]
@@ -89,13 +89,13 @@ public sealed class ConversationTests : IDisposable
             Assert.True(conversation.CancelCurrent());
             return FakeChatClient.Call(Shell.Detect().Name, "echo hi");
         });
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("дальше"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("继续"));
 
-        var code = await conversation.RunDialogAsync(new StringReader("первая\nвторая\n"), this.output);
+        var code = await conversation.RunDialogAsync(new StringReader("第一条\n第二条\n"), this.output);
 
         Assert.Equal(0, code);
-        Assert.Contains("freehand-agents: прервано.", this.Log());
-        Assert.Contains("дальше", this.Log());
+        Assert.Contains("freehand-agents: 已中断。", this.Log());
+        Assert.Contains("继续", this.Log());
     }
 
     [Fact]
@@ -104,14 +104,14 @@ public sealed class ConversationTests : IDisposable
         var file = Path.Combine(this.root, "session.json");
         var conversation = await this.NewConversation(file);
         var savedBeforeSecondTask = false;
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("один"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("一"));
         this.model.Script.Enqueue(_ =>
         {
             savedBeforeSecondTask = File.Exists(file);
-            return FakeChatClient.Reply("два");
+            return FakeChatClient.Reply("两次");
         });
 
-        await conversation.RunDialogAsync(new StringReader("первая\nвторая\n"), this.output);
+        await conversation.RunDialogAsync(new StringReader("第一条\n第二条\n"), this.output);
 
         Assert.True(savedBeforeSecondTask);
     }
@@ -120,21 +120,21 @@ public sealed class ConversationTests : IDisposable
     public async Task Dialog_QuietJournal_PrintsResultToOutput()
     {
         var conversation = await this.NewConversation(level: LogEventLevel.Warning);
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("итог виден"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("结果可见"));
 
-        await conversation.RunDialogAsync(new StringReader("задача\n"), this.output);
+        await conversation.RunDialogAsync(new StringReader("任务\n"), this.output);
 
-        Assert.Contains("итог виден", this.output.ToString());
+        Assert.Contains("结果可见", this.output.ToString());
     }
 
     [Fact]
     public async Task SingleTask_WritesResult_AndReturnsFailureCode()
     {
         var conversation = await this.NewConversation();
-        this.model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
 
-        Assert.Equal(0, await conversation.RunTaskAsync("задача", this.output));
-        Assert.Equal("готово" + Environment.NewLine, this.output.ToString());
-        Assert.Equal(1, await conversation.RunTaskAsync("сценарий исчерпан", this.output));
+        Assert.Equal(0, await conversation.RunTaskAsync("任务", this.output));
+        Assert.Equal("完成" + Environment.NewLine, this.output.ToString());
+        Assert.Equal(1, await conversation.RunTaskAsync("脚本已用完", this.output));
     }
 }

@@ -96,7 +96,7 @@ public sealed partial class OpenCodeConsole
     private StatusBarState BuildStatusState() => new(
         this.currentSelection.Name,
         this.currentSelection.Connection.Model,
-        this.queuedTexts.Count > 0 ? $"{this.activity} · очередь {this.queuedTexts.Count}" : this.activity,
+        this.queuedTexts.Count > 0 ? $"{this.activity} · 排队 {this.queuedTexts.Count}" : this.activity,
         this.lastUsage ?? this.GetAgentUsage(),
         this.currentSelection.ContextLimit,
         this.mcp.ConnectedCount,
@@ -161,13 +161,13 @@ public sealed partial class OpenCodeConsole
         var setting = arg.Trim().ToLowerInvariant();
         if (setting.Length == 0)
         {
-            this.WriteTranscript($"{Bold}Тема:{Reset} {Cyan}{this.palette.Name}{Reset} ({this.runtime.Theme ?? "auto"}). Использование: /theme dark|light|auto");
+            this.WriteTranscript($"{Bold}主题：{Reset} {Cyan}{this.palette.Name}{Reset}（{this.runtime.Theme ?? "auto"}）。用法：/theme dark|light|auto");
             return;
         }
 
         if (setting is not ("dark" or "light" or "auto"))
         {
-            this.WriteTranscript($"{Yellow}Тема задаётся как dark, light или auto: /theme dark{Reset}");
+            this.WriteTranscript($"{Yellow}主题只能是 dark、light 或 auto：/theme dark{Reset}");
             return;
         }
 
@@ -177,7 +177,7 @@ public sealed partial class OpenCodeConsole
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SettingsFileException)
         {
-            this.WriteTranscript($"{Red}Не удалось сохранить тему: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}无法保存主题：{ex.Message}{Reset}");
             return;
         }
 
@@ -185,7 +185,7 @@ public sealed partial class OpenCodeConsole
         Console.Write("[2J[H");
         this.ApplyScrollRegion();
         this.WriteBanner();
-        this.WriteTranscript($"{Green}✓ Тема переключена:{Reset} {this.palette.Name}");
+        this.WriteTranscript($"{Green}✓ 主题已切换：{Reset} {this.palette.Name}");
     }
 
     // 模型编辑上下文时上下文进度条的冲击效果（meter.py）：底部四行的
@@ -195,7 +195,7 @@ public sealed partial class OpenCodeConsole
         var window = this.lastUsage?.ContextWindow ?? this.currentSelection.ContextLimit;
         var before = window is > 0 && this.lastUsage is { } usage ? Math.Clamp(usage.ContextTokens / (double)window.Value, 0.0, 1.0) : 0.0;
         var after = Math.Clamp(before * (edited.MessagesBefore > 0 ? edited.MessagesAfter / (double)edited.MessagesBefore : 1.0), 0.0, 1.0);
-        var note = $"{edited.MessagesBefore} → {edited.MessagesAfter} сообщений";
+        var note = $"{edited.MessagesBefore} → {edited.MessagesAfter} 条消息";
         if (Console.IsOutputRedirected || this.width < 64)
         {
             var plain = new Meter.Slam(before, after, note);

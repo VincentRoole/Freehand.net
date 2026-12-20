@@ -44,13 +44,13 @@ public sealed partial class OpenCodeConsole
                 var result = await suggestions.RequestAsync(client, turn, entries);
                 if (result.Status == "ready" && result.Text.Length > 0)
                 {
-                    this.notices.Enqueue($"{this.palette.Ansi("accent")}Подсказка:{Reset} {result.Text}");
-                    this.journal.Write(LogEventLevel.Information, $"freehand-agents: подсказка ({result.Status}): {result.Text}");
+                    this.notices.Enqueue($"{this.palette.Ansi("accent")}建议：{Reset} {result.Text}");
+                    this.journal.Write(LogEventLevel.Information, $"freehand-agents: 建议（{result.Status}）：{result.Text}");
                 }
             }
             catch (Exception ex)
             {
-                this.journal.Write(LogEventLevel.Debug, $"freehand-agents: предсказание не удалось: {ex.Message}");
+                this.journal.Write(LogEventLevel.Debug, $"freehand-agents: 预测失败：{ex.Message}");
             }
         });
     }
@@ -72,7 +72,7 @@ public sealed partial class OpenCodeConsole
     {
         if (this.session is not FreehandSession fs)
         {
-            this.WriteTranscript($"{Yellow}Предсказание доступно только для сессии Freehand (в режиме --harness контекст не на диске).{Reset}");
+            this.WriteTranscript($"{Yellow}只有 Freehand 会话支持预测（--harness 模式下上下文不在磁盘上）。{Reset}");
             return;
         }
 
@@ -82,13 +82,13 @@ public sealed partial class OpenCodeConsole
             .ToList();
         if (entries.Count == 0)
         {
-            this.WriteTranscript($"{Dim}В разговоре ещё нет сообщений для предсказания.{Reset}");
+            this.WriteTranscript($"{Dim}对话中还没有可供预测的消息。{Reset}");
             return;
         }
 
         var turn = "messages-" + entries.Count(e => e.Role == "user").ToString(CultureInfo.InvariantCulture);
         var suggestions = new Suggestions(Path.Combine(fs.Directory, "suggestions.json"));
-        this.activity = "Предсказание…";
+        this.activity = "预测中…";
         this.RenderStatusOnly();
         try
         {
@@ -97,24 +97,24 @@ public sealed partial class OpenCodeConsole
             switch (result.Status)
             {
                 case "ready":
-                    this.WriteTranscript($"{Cyan}Подсказка:{Reset} {result.Text}");
+                    this.WriteTranscript($"{Cyan}建议：{Reset} {result.Text}");
                     break;
                 case "cancelled":
-                    this.WriteTranscript($"{Dim}Предсказание отменено (таймаут).{Reset}");
+                    this.WriteTranscript($"{Dim}预测已取消（超时）。{Reset}");
                     break;
                 case "failed":
-                    this.WriteTranscript($"{Dim}Не удалось предсказать следующее сообщение.{Reset}");
+                    this.WriteTranscript($"{Dim}无法预测下一条消息。{Reset}");
                     break;
                 default:
-                    this.WriteTranscript($"{Dim}Подсказки нет.{Reset}");
+                    this.WriteTranscript($"{Dim}没有建议。{Reset}");
                     break;
             }
 
-            this.journal.Write(LogEventLevel.Information, $"freehand-agents: подсказка ({result.Status}): {result.Text}");
+            this.journal.Write(LogEventLevel.Information, $"freehand-agents: 建议（{result.Status}）：{result.Text}");
         }
         finally
         {
-            this.activity = "Готов";
+            this.activity = "就绪";
             this.RenderStatusOnly();
         }
     }

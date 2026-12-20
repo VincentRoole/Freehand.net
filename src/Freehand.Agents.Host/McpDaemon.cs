@@ -198,7 +198,7 @@ public static class McpDaemon
                             reply = new JsonObject { ["ok"] = session.Alive() };
                             if (!session.Alive())
                             {
-                                reply = new JsonObject { ["error"] = "the server stopped" };
+                                reply = new JsonObject { ["error"] = "服务器已停止" };
                             }
                         }
                         else if (op == "tools")
@@ -337,7 +337,7 @@ public static class McpDaemon
         var process = Environment.ProcessPath;
         if (string.IsNullOrEmpty(process))
         {
-            throw new McpCliException("the persistent server did not start in time");
+            throw new McpCliException("常驻服务器未在规定时间内启动");
         }
 
         var info = new ProcessStartInfo(process)
@@ -364,7 +364,7 @@ public static class McpDaemon
             var child = Process.Start(info);
             if (child is null)
             {
-                throw new McpCliException("the persistent server did not start in time");
+                throw new McpCliException("常驻服务器未在规定时间内启动");
             }
 
             child.StandardInput.Close();
@@ -373,7 +373,7 @@ public static class McpDaemon
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
-            throw new McpCliException("the persistent server did not start in time");
+            throw new McpCliException("常驻服务器未在规定时间内启动");
         }
 
         var deadline = Meter.Monotonic() + Math.Min(15.0, Math.Max(1.0, timeout));
@@ -395,7 +395,7 @@ public static class McpDaemon
             await Task.Delay(50, context.Cancellation);
         }
 
-        throw new McpCliException("the persistent server did not start in time");
+        throw new McpCliException("常驻服务器未在规定时间内启动");
     }
 
     /// <summary>对服务器守护进程的请求及其响应；字段 <c>error</c> 为 <see cref="McpCliException"/>。</summary>
@@ -425,7 +425,7 @@ public static class McpDaemon
     {
         if (timeout <= 0 || double.IsNaN(timeout) || double.IsInfinity(timeout))
         {
-            throw new McpCliException("timeout must be a positive finite number");
+            throw new McpCliException("timeout 必须是正的有限数");
         }
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -453,7 +453,7 @@ public static class McpDaemon
             var raw = Encoding.UTF8.GetString(buffer.ToArray()).Trim();
             if (raw.Length == 0)
             {
-                throw new McpCliException("the persistent MCP proxy closed without answering");
+                throw new McpCliException("常驻 MCP 代理在没有应答的情况下关闭了");
             }
 
             JsonObject? data;
@@ -468,7 +468,7 @@ public static class McpDaemon
 
             if (data is null)
             {
-                throw new McpCliException("the persistent MCP proxy returned an invalid reply");
+                throw new McpCliException("常驻 MCP 代理返回了无效的应答");
             }
 
             var error = WebValue.String(data, "error");
@@ -481,15 +481,15 @@ public static class McpDaemon
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new McpCliException($"no answer from the server in {timeout:g} seconds");
+            throw new McpCliException($"服务器在 {timeout:g} 秒内没有响应");
         }
         catch (SocketException ex)
         {
-            throw new McpCliException($"the persistent MCP proxy could not be reached ({ex.Message})");
+            throw new McpCliException($"无法连接常驻 MCP 代理（{ex.Message}）");
         }
         catch (IOException ex)
         {
-            throw new McpCliException($"the persistent MCP proxy could not be reached ({ex.Message})");
+            throw new McpCliException($"无法连接常驻 MCP 代理（{ex.Message}）");
         }
     }
 

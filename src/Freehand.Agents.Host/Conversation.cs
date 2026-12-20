@@ -158,7 +158,7 @@ public sealed class Conversation(
 
         var shared = $"I ran this command myself:\n$ {command}\n{result.TrimEnd()}\n[exit {exitCode}]";
         this.pendingContext = this.pendingContext.Length == 0 ? shared : this.pendingContext + "\n\n" + shared;
-        output.WriteLine("Модель увидит этот вывод со следующим сообщением (!! — без передачи).");
+        output.WriteLine("模型会在下一条消息时看到这段输出（!! 表示不共享）。");
     }
 
     private async Task UndoAsync(TextReader input, TextWriter output)
@@ -166,7 +166,7 @@ public sealed class Conversation(
         var snaps = this.EnsureSnapshots();
         if (snaps is null)
         {
-            output.WriteLine("Откат недоступен: у сессии нет рабочего каталога на диске.");
+            output.WriteLine("无法回滚：此会话在磁盘上没有工作目录。");
             return;
         }
 
@@ -179,7 +179,7 @@ public sealed class Conversation(
         var entries = snaps.Entries();
         if (entries.Count == 0)
         {
-            output.WriteLine("Нечего отменять: в этой сессии снимков нет.");
+            output.WriteLine("没有可回滚的内容：此会话没有快照。");
             return;
         }
 
@@ -191,28 +191,28 @@ public sealed class Conversation(
         }
         catch (SnapshotException ex)
         {
-            output.WriteLine($"Файлы не удалось сверить со снимком: {ex.Message}");
+            output.WriteLine($"无法将文件与快照比对：{ex.Message}");
             return;
         }
 
         if (changes.Count == 0)
         {
             snaps.DropLast();
-            output.WriteLine($"С временем «{last.Label}» файлы не менялись. /undo ещё раз — дальше назад.");
+            output.WriteLine($"自「{last.Label}」以来文件没有变化。再执行一次 /undo 可回滚到更早。");
             return;
         }
 
-        output.WriteLine($"Вернуть файлы к состоянию до «{last.Label}»:");
+        output.WriteLine($"将文件回滚到「{last.Label}」之前的状态：");
         foreach (var change in changes.Take(30))
         {
             output.WriteLine($"  {change.Status} {change.Path}");
         }
 
-        output.WriteLine("Отменить эти изменения? [y/N]: ");
+        output.WriteLine("回滚这些改动？[y/N]：");
         var answer = (await input.ReadLineAsync())?.Trim().ToLowerInvariant();
-        if (answer is not ("y" or "yes" or "д" or "да"))
+        if (answer is not ("y" or "yes" or "是"))
         {
-            output.WriteLine("Оставлено.");
+            output.WriteLine("已保留，未更改。");
             return;
         }
 
@@ -226,9 +226,9 @@ public sealed class Conversation(
             catch (SnapshotConflictException conflict)
             {
                 output.WriteLine(conflict.Message);
-                output.WriteLine("Перезаписать и эти изменения? [y/N]: ");
+                output.WriteLine("也覆盖这些改动？[y/N]：");
                 var second = (await input.ReadLineAsync())?.Trim().ToLowerInvariant();
-                if (second is not ("y" or "yes" or "д" or "да"))
+                if (second is not ("y" or "yes" or "是"))
                 {
                     return;
                 }
@@ -237,11 +237,11 @@ public sealed class Conversation(
             }
 
             this.pendingContext = UndoNote.AppendTo(this.pendingContext, last.Label, done);
-            output.WriteLine($"Отменено: файлов восстановлено — {done.Count}. Модель узнает об этом со следующим сообщением.");
+            output.WriteLine($"已回滚：恢复了 {done.Count} 个文件。模型会在下一条消息时得知。");
         }
         catch (SnapshotException ex)
         {
-            output.WriteLine($"Файлы не удалось вернуть: {ex.Message}");
+            output.WriteLine($"文件回滚失败：{ex.Message}");
         }
     }
 
@@ -249,7 +249,7 @@ public sealed class Conversation(
     {
         if (session is not FreehandSession fs)
         {
-            output.WriteLine("Экспорт недоступен: у этой сессии нет каталога на диске.");
+            output.WriteLine("无法导出：此会话在磁盘上没有目录。");
             return;
         }
 
@@ -269,11 +269,11 @@ public sealed class Conversation(
             }
 
             File.WriteAllText(target, text, new System.Text.UTF8Encoding(false));
-            output.WriteLine($"Сохранено: {target}");
+            output.WriteLine($"已保存：{target}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            output.WriteLine($"Не удалось сохранить экспорт: {ex.Message}");
+            output.WriteLine($"导出保存失败：{ex.Message}");
         }
     }
 
@@ -293,7 +293,7 @@ public sealed class Conversation(
             }
             else
             {
-                output.WriteLine("Использование: /stats [дней] [--by-model]");
+                output.WriteLine("用法：/stats [天数] [--by-model]");
                 return;
             }
         }
@@ -366,7 +366,7 @@ public sealed class Conversation(
                                 journal.Write(LogEventLevel.Information, $"⚙ {call.Name}");
                                 break;
                             case FunctionResultContent fnResult:
-                                journal.Write(LogEventLevel.Information, $"  [инструмент завершён: {fnResult.CallId}]");
+                                journal.Write(LogEventLevel.Information, $"  [工具已完成：{fnResult.CallId}]");
                                 break;
                             case ToolApprovalRequestContent approval:
                                 approvalRequests.Add(approval);
@@ -396,7 +396,7 @@ public sealed class Conversation(
                     var approved = approvalHandler is not null ? approvalHandler(request) : autoApproveTools;
                     journal.Write(
                         LogEventLevel.Information,
-                        $"  [подтверждение {request.ToolCall.CallId}: {(approved ? "разрешено" : "отклонено")}]");
+                        $"  [确认 {request.ToolCall.CallId}：{(approved ? "已允许" : "已拒绝")}]");
                     responses.Add(request.CreateResponse(approved));
                 }
 
@@ -405,7 +405,7 @@ public sealed class Conversation(
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            journal.Write(LogEventLevel.Warning, "freehand-agents: прервано.");
+            journal.Write(LogEventLevel.Warning, "freehand-agents: 已中断。");
             exitCode = 130;
         }
         catch (Exception ex)
@@ -436,7 +436,7 @@ public sealed class Conversation(
             }
             catch (SnapshotException ex)
             {
-                journal.Write(LogEventLevel.Warning, $"freehand-agents: конец хода не записан в снимки: {ex.Message}");
+                journal.Write(LogEventLevel.Warning, $"freehand-agents: 回合结束未记入快照：{ex.Message}");
             }
         }
 
@@ -451,11 +451,11 @@ public sealed class Conversation(
             try
             {
                 await File.WriteAllTextAsync(sessionFile, (await agent.SerializeSessionAsync(session)).GetRawText());
-                journal.Write(LogEventLevel.Information, $"freehand-agents: сессия записана в {sessionFile}");
+                journal.Write(LogEventLevel.Information, $"freehand-agents: 会话已写入 {sessionFile}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                journal.Write(LogEventLevel.Error, $"freehand-agents: не удалось записать сессию в {sessionFile}: {ex.Message}");
+                journal.Write(LogEventLevel.Error, $"freehand-agents: 无法将会话写入 {sessionFile}：{ex.Message}");
                 exitCode = exitCode == 0 ? 1 : exitCode;
             }
         }

@@ -165,7 +165,7 @@ public sealed class UserHooksTests : IDisposable
         var reason = hooks.RunBlocking(UserHooks.PreBash, [], this.work);
 
         Assert.Equal("hook timed out after 1s", reason);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"хук ждали {watch.Elapsed}");
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"等待钩子 {watch.Elapsed}");
     }
 
     [Fact]
@@ -203,11 +203,11 @@ public sealed class UserHooksTests : IDisposable
         var model = ShellScript("echo OK");
         var agent = this.AgentWithHooks(model, hooks, journal, enforce: false);
 
-        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("说出", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", response.Text);
+        Assert.Equal("完成", response.Text);
         Assert.Contains("on_session_start", File.ReadAllText(started), StringComparison.Ordinal);
-        Assert.DoesNotContain(this.lines, l => l.StartsWith("⚑ hook pre_bash запретил команду:", StringComparison.Ordinal));
+        Assert.DoesNotContain(this.lines, l => l.StartsWith("⚑ hook pre_bash 已阻止命令：", StringComparison.Ordinal));
         var bashPayload = JsonNode.Parse(File.ReadAllText(bash))!;
         Assert.Equal("echo OK", bashPayload["command"]!.GetValue<string>());
         Assert.Equal(0, bashPayload["exit_code"]!.GetValue<int>());
@@ -230,18 +230,18 @@ public sealed class UserHooksTests : IDisposable
         var shown = new ConcurrentQueue<string>();
         var agent = this.AgentWithHooks(model, hooks, journal, enforce, shown);
 
-        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("说出", cancellationToken: TestContext.Current.CancellationToken);
 
         // 用户 pre_bash 是独立机制：在两种 AGENT-HOOKS 模式下都阻断命令，
         // 模型收到原因并继续回合（与原版一致），而钩子只调用一次。
-        Assert.Equal("готово", response.Text);
+        Assert.Equal("完成", response.Text);
         Assert.False(File.Exists(Path.Combine(this.work, "blocked.txt")));
         var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
             .OfType<FunctionResultContent>().Select(r => r.Result?.ToString()).ToList();
         Assert.Contains($"{Shell.Detect().Name}: blocked by hook: no rm", toolResults[0]);
         Assert.Single(File.ReadAllLines(count));
-        Assert.Contains(this.lines, l => l.StartsWith("⚑ hook pre_bash запретил команду: no rm", StringComparison.Ordinal));
-        Assert.Contains(shown, l => l.StartsWith("⚑ hook pre_bash запретил команду: no rm", StringComparison.Ordinal));
+        Assert.Contains(this.lines, l => l.StartsWith("⚑ hook pre_bash 已阻止命令：no rm", StringComparison.Ordinal));
+        Assert.Contains(shown, l => l.StartsWith("⚑ hook pre_bash 已阻止命令：no rm", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -254,9 +254,9 @@ public sealed class UserHooksTests : IDisposable
         var model = ShellScript($"echo allowed > \"{marker}\"");
         var agent = this.AgentWithHooks(model, hooks, journal, enforce: true);
 
-        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("说出", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", response.Text);
+        Assert.Equal("完成", response.Text);
         Assert.Equal("allowed", File.ReadAllText(marker).Trim());
         var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
             .OfType<FunctionResultContent>().Select(r => r.Result?.ToString()).ToList();
@@ -276,10 +276,10 @@ public sealed class UserHooksTests : IDisposable
         var agent = this.AgentWithHooks(model, hooks, journal, enforce: true);
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("说出", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", response.Text);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"хук ждали {watch.Elapsed}");
+        Assert.Equal("完成", response.Text);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"等待钩子 {watch.Elapsed}");
         Assert.False(File.Exists(marker));
         var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
             .OfType<FunctionResultContent>().Select(r => r.Result?.ToString()).ToList();
@@ -296,10 +296,10 @@ public sealed class UserHooksTests : IDisposable
         var model = ShellScript($"echo ran > \"{marker}\"");
         var agent = this.AgentWithHooks(model, hooks, journal, enforce: true);
 
-        var response = await agent.RunAsync("скажи", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("说出", cancellationToken: TestContext.Current.CancellationToken);
 
         // Shell 会被启动但没有命令：非零退出码（或启动失败）说明禁用原因不为空。
-        Assert.Equal("готово", response.Text);
+        Assert.Equal("完成", response.Text);
         Assert.False(File.Exists(marker));
         var toolResults = model.Requests[1].Messages.SelectMany(m => m.Contents)
             .OfType<FunctionResultContent>().Select(r => r.Result?.ToString()).ToList();
@@ -405,11 +405,11 @@ public sealed class UserHooksTests : IDisposable
         var model = new FakeChatClient();
         model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(
             ChatRole.Assistant,
-            [new TextContent("запускаю"), new FunctionCallContent("call-1", shellName, new Dictionary<string, object?> { ["command"] = command })]))
+            [new TextContent("正在运行"), new FunctionCallContent("call-1", shellName, new Dictionary<string, object?> { ["command"] = command })]))
         {
             FinishReason = ChatFinishReason.ToolCalls,
         });
-        model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
         return model;
     }
 

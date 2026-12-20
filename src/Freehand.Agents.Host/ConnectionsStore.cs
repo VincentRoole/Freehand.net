@@ -128,7 +128,7 @@ public static class ConnectionsStore
         if (data["connections"] is not JsonObject profiles || profiles[id] is not JsonObject profile
             || profile["config"] is not JsonObject config)
         {
-            throw new ArgumentException($"Connection not found: {id}");
+            throw new ArgumentException($"未找到连接：{id}");
         }
 
         if (!string.Equals(WebValue.String(data, "active_connection"), id, StringComparison.Ordinal))
@@ -263,7 +263,7 @@ public static class ConnectionsStore
 
         if (config["gateway"] is JsonObject)
         {
-            return "Gateway";
+            return "网关";
         }
 
         var name = WebValue.String(config, "provider") is { Length: > 0 } provider ? provider : "openai-responses";
@@ -288,7 +288,7 @@ public static class ConnectionsStore
             }
         }
 
-        return "Current connection";
+        return "当前连接";
     }
 
     internal static bool MatchesTemplate(string template, string value)
@@ -395,13 +395,13 @@ public static class ConnectionsStore
         {
             if (!ConnectionKeys.Contains(key))
             {
-                throw new ArgumentException($"Unknown connection setting: {key}");
+                throw new ArgumentException($"未知的连接设置项：{key}");
             }
         }
 
         if (config.ToJsonString().Length > 100_000)
         {
-            throw new ArgumentException("Connection is too large.");
+            throw new ArgumentException("连接配置过大。");
         }
 
         var clean = new JsonObject();
@@ -416,24 +416,24 @@ public static class ConnectionsStore
         var provider = WebValue.String(clean, "provider") is { Length: > 0 } p ? p : "openai-responses";
         if (!Providers.Contains(provider))
         {
-            throw new ArgumentException($"Unknown provider: {provider}");
+            throw new ArgumentException($"未知的提供方：{provider}");
         }
 
         clean["provider"] = provider;
         var auth = WebValue.String(clean, "auth");
         if (auth.Length > 0 && auth is not ("auto" or "api_key" or "chatgpt" or "none" or "google"))
         {
-            throw new ArgumentException("Unknown auth mode.");
+            throw new ArgumentException("未知的认证方式。");
         }
 
         if (auth == "none" && provider == "anthropic")
         {
-            throw new ArgumentException("Anthropic Messages currently requires an API key; use an API-key connection.");
+            throw new ArgumentException("Anthropic Messages 目前需要 API 密钥；请使用 API 密钥连接。");
         }
 
         if (auth == "chatgpt" && provider != "openai-responses")
         {
-            throw new ArgumentException("ChatGPT sign-in requires the official OpenAI Responses endpoint.");
+            throw new ArgumentException("ChatGPT 登录需要官方的 OpenAI Responses 端点。");
         }
 
         var baseUrl = WebValue.String(clean, "api_base");
@@ -444,7 +444,7 @@ public static class ConnectionsStore
                 || clean["max_output_tokens"] is not null
                 || copilotBase.TrimEnd('/') != DefaultApiBase("copilot").TrimEnd('/'))
             {
-                throw new ArgumentException("Copilot uses the official SDK sign-in, not a custom API.");
+                throw new ArgumentException("Copilot 使用官方 SDK 登录，不支持自定义 API。");
             }
         }
 
@@ -452,26 +452,26 @@ public static class ConnectionsStore
         {
             if (provider is not ("openai-chat" or "anthropic") || clean["gateway"] is JsonObject)
             {
-                throw new ArgumentException("The Google Cloud sign-in is for Vertex AI's Chat Completions or Claude.");
+                throw new ArgumentException("Google Cloud 登录只用于 Vertex AI 的 Chat Completions 或 Claude。");
             }
 
             if (provider == "anthropic" && !Regex.IsMatch(baseUrl,
                     @"^https?://[^/]+/v1/projects/[^/]+/locations/[^/]+/?$"))
             {
                 throw new ArgumentException(
-                    "Claude on Vertex AI is reached at https://aiplatform.googleapis.com/v1/projects/<project>/locations/<location>.");
+                    "Vertex AI 上的 Claude 应使用地址 https://aiplatform.googleapis.com/v1/projects/<project>/locations/<location>。");
             }
         }
         if (baseUrl.Length > 0)
         {
             if (baseUrl.Contains('{', StringComparison.Ordinal))
             {
-                throw new ArgumentException("Fill in the region, resource or project in the service's address.");
+                throw new ArgumentException("请在服务地址中填入区域、资源或项目。");
             }
 
             if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https"))
             {
-                throw new ArgumentException("api_base must be an http or https URL.");
+                throw new ArgumentException("api_base 必须是 http 或 https 地址。");
             }
         }
 
@@ -488,7 +488,7 @@ public static class ConnectionsStore
     {
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 80)
         {
-            throw new ArgumentException("Name the connection (1–80 characters).");
+            throw new ArgumentException("请为连接命名（1–80 个字符）。");
         }
 
         var clean = ValidateConfig(config);
@@ -496,24 +496,24 @@ public static class ConnectionsStore
         var profiles = (JsonObject)data["connections"]!;
         if (!string.IsNullOrEmpty(id) && (id.Length > 80 || !id.All(ch => char.IsLetterOrDigit(ch) || ch is '_' or '-')))
         {
-            throw new ArgumentException("Invalid connection ID.");
+            throw new ArgumentException("连接 ID 无效。");
         }
 
         var targetId = string.IsNullOrEmpty(id) ? Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant() : id;
         if (!string.IsNullOrEmpty(id) && !profiles.ContainsKey(id))
         {
-            throw new ArgumentException("Connection not found.");
+            throw new ArgumentException("未找到连接。");
         }
 
         if (profiles.Count >= 100 && !profiles.ContainsKey(targetId))
         {
-            throw new ArgumentException("At most 100 connections may be saved.");
+            throw new ArgumentException("最多保存 100 个连接。");
         }
 
         if ((targetId == WebValue.String(data, "active_connection") || makeDefault)
             && WebValue.String(clean, "model").Length == 0 && DefaultModel(WebValue.String(clean, "provider")) is null)
         {
-            throw new ArgumentException("Choose a default model before using this connection for new conversations.");
+            throw new ArgumentException("请先为该连接设置默认模型，再用于新对话。");
         }
 
         // 如果用户没有为共享连接命名，自己的连接会获得单独的密钥变量。
@@ -561,12 +561,12 @@ public static class ConnectionsStore
         var data = Materialize(UserConfig.Read(home));
         if (data["connections"] is not JsonObject profiles || profiles[id] is not JsonObject profile || profile["config"] is not JsonObject config)
         {
-            throw new ArgumentException("Connection not found.");
+            throw new ArgumentException("未找到连接。");
         }
 
         if (WebValue.String(config, "model").Length == 0 && DefaultModel(WebValue.String(config, "provider")) is null)
         {
-            throw new ArgumentException("Choose a default model before using this connection for new conversations.");
+            throw new ArgumentException("请先为该连接设置默认模型，再用于新对话。");
         }
 
         Activate(data, id);
@@ -582,12 +582,12 @@ public static class ConnectionsStore
         var data = Materialize(UserConfig.Read(home));
         if (data["connections"] is not JsonObject profiles || !profiles.ContainsKey(id))
         {
-            throw new ArgumentException("Connection not found.");
+            throw new ArgumentException("未找到连接。");
         }
 
         if (id == WebValue.String(data, "active_connection"))
         {
-            throw new ArgumentException("Choose another default connection before deleting this one.");
+            throw new ArgumentException("删除前请先选择另一个默认连接。");
         }
 
         profiles.Remove(id);
@@ -604,7 +604,7 @@ public static class ConnectionsStore
         var data = Materialize(UserConfig.Load(home));
         if (data["connections"] is not JsonObject profiles || profiles[id] is not JsonObject profile || profile["config"] is not JsonObject config)
         {
-            throw new ArgumentException("Connection not found.");
+            throw new ArgumentException("未找到连接。");
         }
 
         var providerName = WebValue.String(config, "provider") is { Length: > 0 } p ? p : "openai-responses";
@@ -614,7 +614,7 @@ public static class ConnectionsStore
             "anthropic" => new AnthropicChatClientProvider(),
             "openai-chat" => new OpenAIChatClientProvider(),
             "copilot" => new CopilotChatClientProvider(new AuthStore(home), get),
-            _ => throw new ArgumentException($"Unknown provider: {providerName}"),
+            _ => throw new ArgumentException($"未知的提供方：{providerName}"),
         };
         var mode = WebValue.String(config, "auth");
         if (mode == "google")
@@ -623,20 +623,20 @@ public static class ConnectionsStore
             {
                 "anthropic" => new VertexAnthropicChatClientProvider(env: get),
                 "openai-chat" => new GoogleVertexChatClientProvider(env: get),
-                _ => throw new ArgumentException("The Google Cloud sign-in is for Vertex AI's Chat Completions or Claude."),
+                _ => throw new ArgumentException("Google Cloud 登录只用于 Vertex AI 的 Chat Completions 或 Claude。"),
             };
         }
         var model = WebValue.String(config, "model");
         if (model.Length == 0)
         {
-            model = DefaultModel(providerName) ?? throw new ArgumentException("Choose a default model before using this connection.");
+            model = DefaultModel(providerName) ?? throw new ArgumentException("使用该连接前请先设置默认模型。");
         }
 
         Uri? endpoint = null;
         var baseUrl = WebValue.String(config, "api_base");
         if (baseUrl.Length > 0 && (!Uri.TryCreate(baseUrl, UriKind.Absolute, out endpoint) || endpoint.Scheme is not ("http" or "https")))
         {
-            throw new ArgumentException("api_base must be an http or https URL.");
+            throw new ArgumentException("api_base 必须是 http 或 https 地址。");
         }
 
         var variable = KeyEnv(config, providerName);
@@ -664,13 +664,13 @@ public static class ConnectionsStore
             }
             else if (mode == "chatgpt")
             {
-                throw new ArgumentException("Not signed in with ChatGPT. Run `freehand login`.");
+                throw new ArgumentException("尚未登录 ChatGPT。请运行 `freehand login`。");
             }
             else
             {
                 throw new ArgumentException(variable.Length > 0
-                    ? $"No {variable}. Set it in the environment or save it with `freehand-agents login`."
-                    : "This connection has no address of its own: set \"api_base\" in config.json.");
+                    ? $"缺少 {variable}。请在环境中设置它，或用 `freehand-agents login` 保存。"
+                    : "此连接没有自己的地址：请在 config.json 中设置 \"api_base\"。");
             }
         }
 

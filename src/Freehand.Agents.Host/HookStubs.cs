@@ -60,7 +60,7 @@ public sealed partial class HookStubs(
 
         if (!settings.Hooks.Enforce && await FreehandHooks.CheckAsync() is { } failure)
         {
-            journal.Write(LogEventLevel.Warning, $"freehand-agents: хуки недоступны и не подключены: {failure}");
+            journal.Write(LogEventLevel.Warning, $"freehand-agents: 钩子不可用，未挂接：{failure}");
             return null;
         }
 
@@ -96,7 +96,7 @@ public sealed partial class HookStubs(
         try
         {
             var tools = context.Json["agent_init"]?["tools_registered"]?.AsArray().Select(t => t?.GetValue<string>());
-            this.Print(context, $"сессия {context.Json["session"]?["id"]}, средства: {string.Join(", ", tools ?? [])}");
+            this.Print(context, $"会话 {context.Json["session"]?["id"]}，工具：{string.Join(", ", tools ?? [])}");
             // on_session_start —— 每个 agent 会话只触发一次：挂载点每回合都会触发，而该事件是会话私有的。
             var sessionId = context.Json["session"]?["id"] is JsonValue value && value.TryGetValue<string>(out var id) ? id : string.Empty;
             if (userHooks is { IsEmpty: false } && this.startedSession != sessionId)
@@ -146,7 +146,7 @@ public sealed partial class HookStubs(
     {
         try
         {
-            this.Print(context, $"модель {context.Json["model"]?["id"]}, сообщений: {context.Json["messages"]?.AsArray().Count}");
+            this.Print(context, $"模型 {context.Json["model"]?["id"]}，消息数：{context.Json["messages"]?.AsArray().Count}");
         }
         catch (Exception)
         {
@@ -168,8 +168,8 @@ public sealed partial class HookStubs(
             var calls = response?["tool_calls"]?.AsArray().Select(c => c?["name"]?.GetValue<string>()).ToList() ?? [];
             this.Print(
                 context,
-                $"{response?["finish_reason"]}" + (calls.Count > 0 ? $", вызовы: {string.Join(", ", calls)}" : string.Empty)
-                + $", текст: {response?["content"]}");
+                $"{response?["finish_reason"]}" + (calls.Count > 0 ? $"，调用：{string.Join(", ", calls)}" : string.Empty)
+                + $"，文本：{response?["content"]}");
         }
         catch (Exception)
         {
@@ -214,8 +214,8 @@ public sealed partial class HookStubs(
             var value = result?["value"];
             this.Print(
                 context,
-                $"{context.Json["tool_call"]?["name"]} {(result?["is_error"]?.GetValue<bool>() == true ? "ошибка" : "ok")}"
-                + $", {result?["duration_ms"]} мс: {(value is JsonValue v && v.TryGetValue<string>(out var s) ? s : value?.ToJsonString(Readable))}");
+                $"{context.Json["tool_call"]?["name"]} {(result?["is_error"]?.GetValue<bool>() == true ? "错误" : "ok")}"
+                + $"，{result?["duration_ms"]} 毫秒：{(value is JsonValue v && v.TryGetValue<string>(out var s) ? s : value?.ToJsonString(Readable))}");
             // post_bash —— 观察性挂载点：命令、退出码和耗时都在事件的 JSON 中。
             var call = context.Json["tool_call"];
             var name = call?["name"] is JsonValue nameValue && nameValue.TryGetValue<string>(out var toolName) ? toolName : null;
@@ -286,7 +286,7 @@ public sealed partial class HookStubs(
     {
         try
         {
-            this.Print(context, $"{context.Json["summary"]?["reason"]}, сессия {context.Json["session"]?["id"]}");
+            this.Print(context, $"{context.Json["summary"]?["reason"]}，会话 {context.Json["session"]?["id"]}");
             // post_turn — 回合（任务）的结束：状态取自 AGENT-HOOKS 的关闭原因。
             if (userHooks is { IsEmpty: false })
             {

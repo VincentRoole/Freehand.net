@@ -48,11 +48,11 @@ public sealed class HookTests : IDisposable
         var model = new FakeChatClient();
         model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(
             ChatRole.Assistant,
-            [new TextContent("запускаю"), new FunctionCallContent("call-1", ShellName, new Dictionary<string, object?> { ["command"] = command })]))
+            [new TextContent("正在运行"), new FunctionCallContent("call-1", ShellName, new Dictionary<string, object?> { ["command"] = command })]))
         {
             FinishReason = ChatFinishReason.ToolCalls,
         });
-        model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
         return model;
     }
 
@@ -64,21 +64,21 @@ public sealed class HookTests : IDisposable
             (string text, int count) =>
             {
                 received.Add(JsonSerializer.Serialize(new { text, count }));
-                return $"эхо:{text}:{count}";
+                return $"回显:{text}:{count}";
             },
             "echo_tool",
-            "Повторяет текст.");
+            "重复文本。");
         var model = new FakeChatClient();
         model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(
             ChatRole.Assistant,
             [new FunctionCallContent(
                 "call-1",
                 "echo_tool",
-                new Dictionary<string, object?> { ["text"] = JsonSerializer.SerializeToElement("ХУК"), ["count"] = JsonSerializer.SerializeToElement(3) })]))
+                new Dictionary<string, object?> { ["text"] = JsonSerializer.SerializeToElement("钩子"), ["count"] = JsonSerializer.SerializeToElement(3) })]))
         {
             FinishReason = ChatFinishReason.ToolCalls,
         });
-        model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
         var agent = new FreehandHarnessAgent(model, new FreehandHarnessOptions
         {
             WorkingDirectory = this.root,
@@ -99,10 +99,10 @@ public sealed class HookTests : IDisposable
     {
         var hooks = new HookStubs(this.NewJournal()).Hooks;
 
-        var response = await this.NewFreehand(ShellScript("echo ХУК"), hooks)
-            .RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await this.NewFreehand(ShellScript("echo 钩子"), hooks)
+            .RunAsync("说出 钩子", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", response.Text);
+        Assert.Equal("完成", response.Text);
         var lines = this.HookLines();
         foreach (var point in Points)
         {
@@ -110,10 +110,10 @@ public sealed class HookTests : IDisposable
         }
 
         Assert.Equal(2, lines.Count(l => l.StartsWith("⚑ hook pre_model_call", StringComparison.Ordinal)));
-        Assert.Contains(lines, l => l.StartsWith("⚑ hook pre_tool_call", StringComparison.Ordinal) && l.EndsWith($"{ShellName}: echo ХУК", StringComparison.Ordinal));
-        Assert.Contains(lines, l => l.StartsWith("⚑ hook post_tool_call", StringComparison.Ordinal) && l.Contains("ok", StringComparison.Ordinal) && l.Contains("ХУК", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("⚑ hook pre_tool_call", StringComparison.Ordinal) && l.EndsWith($"{ShellName}: echo 钩子", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.StartsWith("⚑ hook post_tool_call", StringComparison.Ordinal) && l.Contains("ok", StringComparison.Ordinal) && l.Contains("钩子", StringComparison.Ordinal));
         Assert.StartsWith("⚑ hook agent_shutdown", lines[^1], StringComparison.Ordinal);
-        Assert.Contains("completed, сессия " + Path.Combine(this.root, "sessions"), lines[^1], StringComparison.Ordinal);
+        Assert.Contains("completed，会话 " + Path.Combine(this.root, "sessions"), lines[^1], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -122,9 +122,9 @@ public sealed class HookTests : IDisposable
         var (agent, _, received) = this.NewHarness(new HookStubs(this.NewJournal()).Hooks);
         using var scope = agent;
 
-        var response = await agent.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("重复 钩子", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", response.Text);
+        Assert.Equal("完成", response.Text);
         Assert.Single(received);
         var lines = this.HookLines();
         foreach (var point in Points)
@@ -132,19 +132,19 @@ public sealed class HookTests : IDisposable
             Assert.Contains(lines, l => l.StartsWith($"⚑ hook {point} [", StringComparison.Ordinal));
         }
 
-        Assert.Contains(lines, l => l.StartsWith("⚑ hook pre_tool_call", StringComparison.Ordinal) && l.EndsWith("""echo_tool: {"text":"ХУК","count":3}""", StringComparison.Ordinal));
-        Assert.True(lines.Any(l => l.StartsWith("⚑ hook post_tool_call", StringComparison.Ordinal) && l.EndsWith("эхо:ХУК:3", StringComparison.Ordinal)), string.Join("\n", lines));
+        Assert.Contains(lines, l => l.StartsWith("⚑ hook pre_tool_call", StringComparison.Ordinal) && l.EndsWith("""echo_tool: {"text":"钩子","count":3}""", StringComparison.Ordinal));
+        Assert.True(lines.Any(l => l.StartsWith("⚑ hook post_tool_call", StringComparison.Ordinal) && l.EndsWith("回显:钩子:3", StringComparison.Ordinal)), string.Join("\n", lines));
     }
 
     [Fact]
     public async Task Freehand_WithStubs_ResultAndToolTrafficAreByteIdentical()
     {
-        var plainModel = ShellScript("echo ХУК");
-        var hookedModel = ShellScript("echo ХУК");
+        var plainModel = ShellScript("echo 钩子");
+        var hookedModel = ShellScript("echo 钩子");
 
-        var plain = await this.NewFreehand(plainModel, null).RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var plain = await this.NewFreehand(plainModel, null).RunAsync("说出 钩子", cancellationToken: TestContext.Current.CancellationToken);
         var hooked = await this.NewFreehand(hookedModel, new HookStubs(this.NewJournal()).Hooks)
-            .RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
+            .RunAsync("说出 钩子", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotEmpty(this.HookLines());
         Assert.Equal(plain.Text, hooked.Text);
@@ -164,30 +164,30 @@ public sealed class HookTests : IDisposable
         using var scopeA = plainAgent;
         using var scopeB = hookedAgent;
 
-        var plain = await plainAgent.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
-        var hooked = await hookedAgent.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var plain = await plainAgent.RunAsync("重复 钩子", cancellationToken: TestContext.Current.CancellationToken);
+        var hooked = await hookedAgent.RunAsync("重复 钩子", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotEmpty(this.HookLines());
         Assert.Equal(plain.Text, hooked.Text);
         Assert.Equal(plainReceived, hookedReceived);
         Assert.Equal(ToolResults(plainModel), ToolResults(hookedModel));
-        Assert.Contains("\\u044D\\u0445\\u043E:\\u0425\\u0423\\u041A:3", ToolResults(hookedModel), StringComparison.Ordinal);   // 「echo:HOOK:3」
+        Assert.Contains("\\u56DE\\u663E:\\u94A9\\u5B50:3", ToolResults(hookedModel), StringComparison.Ordinal);   // 「回显:钩子:3」
     }
 
     [Fact]
     public async Task StubOutputFailure_DoesNotInterruptTask()
     {
         // 占位实现在每个触发点上抛出异常：如果不在占位实现中进行拦截，强制执行下的包会将其视为 host_error 禁止。
-        var hooks = new HookStubs(this.NewJournal(), _ => throw new IOException("консоль недоступна"), enforce: true).Hooks;
+        var hooks = new HookStubs(this.NewJournal(), _ => throw new IOException("控制台不可用"), enforce: true).Hooks;
         var (harness, _, received) = this.NewHarness(hooks);
         using var scope = harness;
 
-        var freehand = await this.NewFreehand(ShellScript("echo ХУК"), hooks)
-            .RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
-        var harnessResponse = await harness.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var freehand = await this.NewFreehand(ShellScript("echo 钩子"), hooks)
+            .RunAsync("说出 钩子", cancellationToken: TestContext.Current.CancellationToken);
+        var harnessResponse = await harness.RunAsync("重复 钩子", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", freehand.Text);
-        Assert.Equal("готово", harnessResponse.Text);
+        Assert.Equal("完成", freehand.Text);
+        Assert.Equal("完成", harnessResponse.Text);
         Assert.Single(received);
     }
 
@@ -210,8 +210,8 @@ public sealed class HookTests : IDisposable
             Assert.Null(hooks);
             var (harness, _, received) = this.NewHarness(hooks);
             using var scope = harness;
-            await this.NewFreehand(ShellScript("echo ХУК"), hooks).RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
-            await harness.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
+            await this.NewFreehand(ShellScript("echo 钩子"), hooks).RunAsync("说出 钩子", cancellationToken: TestContext.Current.CancellationToken);
+            await harness.RunAsync("重复 钩子", cancellationToken: TestContext.Current.CancellationToken);
             Assert.Single(received);
         }
 
@@ -222,14 +222,14 @@ public sealed class HookTests : IDisposable
     public async Task PromptMode_StdoutHasOnlyResult()
     {
         var journal = this.NewJournal();
-        var agent = this.NewFreehand(ShellScript("echo ХУК"), new HookStubs(journal).Hooks);
+        var agent = this.NewFreehand(ShellScript("echo 钩子"), new HookStubs(journal).Hooks);
         var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
         var stdout = new StringWriter();
 
-        var code = await new Conversation(agent, session, journal, null).RunTaskAsync("скажи ХУК", stdout);
+        var code = await new Conversation(agent, session, journal, null).RunTaskAsync("说出 钩子", stdout);
 
         Assert.Equal(0, code);
-        Assert.Equal("готово" + Environment.NewLine, stdout.ToString());
+        Assert.Equal("完成" + Environment.NewLine, stdout.ToString());
         Assert.Equal(Points.Length + 2, this.HookLines().Count);   // 两对模型触发点
     }
 
@@ -264,8 +264,8 @@ public sealed class HookTests : IDisposable
             warnings.Enqueue);
 
     private static Verdict Make(string kind, string path, string value) => kind == "deny"
-        ? Verdict.Deny("test", "запрет")
-        : new Verdict(Decision.Transform, "test", "подмена", null!, null!, new Transform(path, JsonValue.Create(value)), null!, null!);
+        ? Verdict.Deny("test", "拒绝")
+        : new Verdict(Decision.Transform, "test", "替换", null!, null!, new Transform(path, JsonValue.Create(value)), null!, null!);
 
     [Theory]
     [InlineData("deny")]
@@ -273,28 +273,28 @@ public sealed class HookTests : IDisposable
     public async Task Observe_VerdictFromHook_IsOnlyReported_ResultIsByteIdentical(string kind)
     {
         var warnings = new ConcurrentQueue<string>();
-        var freehandHooks = Custom(false, warnings, (InterceptionPoint.PreToolCall, (_, _) => ValueTask.FromResult(Make(kind, "/command", "echo ПОДМЕНА"))));
-        var harnessHooks = Custom(false, warnings, (InterceptionPoint.PreToolCall, (_, _) => ValueTask.FromResult(Make(kind, "/text", "ПОДМЕНА"))));
-        var plainModel = ShellScript("echo ХУК");
-        var hookedModel = ShellScript("echo ХУК");
+        var freehandHooks = Custom(false, warnings, (InterceptionPoint.PreToolCall, (_, _) => ValueTask.FromResult(Make(kind, "/command", "echo 替换"))));
+        var harnessHooks = Custom(false, warnings, (InterceptionPoint.PreToolCall, (_, _) => ValueTask.FromResult(Make(kind, "/text", "替换"))));
+        var plainModel = ShellScript("echo 钩子");
+        var hookedModel = ShellScript("echo 钩子");
         var (plainHarness, plainHarnessModel, plainReceived) = this.NewHarness(null);
         var (hookedHarness, hookedHarnessModel, hookedReceived) = this.NewHarness(harnessHooks);
         using var scopeA = plainHarness;
         using var scopeB = hookedHarness;
 
-        var plain = await this.NewFreehand(plainModel, null).RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
-        var hooked = await this.NewFreehand(hookedModel, freehandHooks).RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken);
-        var plainH = await plainHarness.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
-        var hookedH = await hookedHarness.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken);
+        var plain = await this.NewFreehand(plainModel, null).RunAsync("说出 钩子", cancellationToken: TestContext.Current.CancellationToken);
+        var hooked = await this.NewFreehand(hookedModel, freehandHooks).RunAsync("说出 钩子", cancellationToken: TestContext.Current.CancellationToken);
+        var plainH = await plainHarness.RunAsync("重复 钩子", cancellationToken: TestContext.Current.CancellationToken);
+        var hookedH = await hookedHarness.RunAsync("重复 钩子", cancellationToken: TestContext.Current.CancellationToken);
 
         static string Stable(FakeChatClient model) => System.Text.RegularExpressions.Regex.Replace(ToolResults(model), @"\d+\.\ds\]", "s]");
         Assert.Equal(plain.Text, hooked.Text);
         Assert.Equal(Stable(plainModel), Stable(hookedModel));
-        Assert.Contains("\\u0425\\u0423\\u041A", Stable(hookedModel), StringComparison.Ordinal);   // 「HOOK」，而非替换
+        Assert.Contains("\\u94A9\\u5B50", Stable(hookedModel), StringComparison.Ordinal);   // 「钩子」，而非替换
         Assert.Equal(plainH.Text, hookedH.Text);
         Assert.Equal(plainReceived, hookedReceived);
         Assert.Equal(ToolResults(plainHarnessModel), ToolResults(hookedHarnessModel));
-        Assert.Equal(2, warnings.Count(w => w.StartsWith("⚑ hook pre_tool_call вернул ", StringComparison.Ordinal) && w.EndsWith("в режиме наблюдения не применяется", StringComparison.Ordinal)));
+        Assert.Equal(2, warnings.Count(w => w.StartsWith("⚑ hook pre_tool_call 返回 ", StringComparison.Ordinal) && w.EndsWith("——观察模式下不生效", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class HookTests : IDisposable
         {
             FinishReason = ChatFinishReason.ToolCalls,
         });
-        model.Script.Enqueue(_ => FakeChatClient.Reply("готово"));
+        model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
         using var agent = new FreehandHarnessAgent(model, new FreehandHarnessOptions
         {
             WorkingDirectory = this.root,
@@ -316,11 +316,11 @@ public sealed class HookTests : IDisposable
             Hooks = Custom(false, warnings),
         });
 
-        var response = await agent.RunAsync("вызови", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("调用", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("готово", response.Text);
+        Assert.Equal("完成", response.Text);
         Assert.IsType<Node>(model.Requests[1].Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single().Result);
-        Assert.Contains(warnings, w => w.StartsWith("⚑ hook post_tool_call не применён: JsonException", StringComparison.Ordinal));
+        Assert.Contains(warnings, w => w.StartsWith("⚑ hook post_tool_call 未应用：JsonException", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -336,12 +336,12 @@ public sealed class HookTests : IDisposable
         });
         var order = new List<string>();
 
-        await foreach (var update in agent.RunStreamingAsync("скажи", cancellationToken: TestContext.Current.CancellationToken))
+        await foreach (var update in agent.RunStreamingAsync("说出", cancellationToken: TestContext.Current.CancellationToken))
         {
             if (update.Text is { Length: > 0 } text)
             {
                 order.Add(text);
-                if (text == "раз")
+                if (text == "一次")
                 {
                     // 模型等待此信号以结束流：由于缓冲到流结束，信号不会到来。
                     model.Gate.Release();
@@ -349,7 +349,7 @@ public sealed class HookTests : IDisposable
             }
         }
 
-        Assert.Equal(["раз", "два"], order);
+        Assert.Equal(["一次", "两次"], order);
     }
 
     [Fact]
@@ -367,9 +367,9 @@ public sealed class HookTests : IDisposable
         // 缓冲区将第一次更新保留到流结束，而流会等待消费者看到它。
         await Assert.ThrowsAsync<TimeoutException>(async () =>
         {
-            await foreach (var update in agent.RunStreamingAsync("скажи", cancellationToken: TestContext.Current.CancellationToken))
+            await foreach (var update in agent.RunStreamingAsync("说出", cancellationToken: TestContext.Current.CancellationToken))
             {
-                if (update.Text == "раз")
+                if (update.Text == "一次")
                 {
                     model.Gate.Release();
                 }
@@ -381,15 +381,15 @@ public sealed class HookTests : IDisposable
     public async Task Enforce_Deny_StopsRunInBothModes()
     {
         var warnings = new ConcurrentQueue<string>();
-        var hooks = Custom(true, warnings, (InterceptionPoint.PreModelCall, (_, _) => ValueTask.FromResult(Verdict.Deny("test", "запрет"))));
-        var model = ShellScript("echo ХУК");
+        var hooks = Custom(true, warnings, (InterceptionPoint.PreModelCall, (_, _) => ValueTask.FromResult(Verdict.Deny("test", "拒绝"))));
+        var model = ShellScript("echo 钩子");
         var (harness, harnessModel, _) = this.NewHarness(hooks);
         using var scope = harness;
 
         await Assert.ThrowsAsync<InterceptionBlockedException>(() =>
-            this.NewFreehand(model, hooks).RunAsync("скажи ХУК", cancellationToken: TestContext.Current.CancellationToken));
+            this.NewFreehand(model, hooks).RunAsync("说出 钩子", cancellationToken: TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<InterceptionBlockedException>(() =>
-            harness.RunAsync("повтори ХУК", cancellationToken: TestContext.Current.CancellationToken));
+            harness.RunAsync("重复 钩子", cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Empty(model.Requests);
         Assert.Empty(harnessModel.Requests);
@@ -410,7 +410,7 @@ public sealed class HookTests : IDisposable
         var (harness, _, _) = this.NewHarness(hooks);
         using var scope = harness;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => this.NewFreehand(ShellScript("echo ХУК"), hooks).RunAsync("скажи ХУК", cancellationToken: cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => this.NewFreehand(ShellScript("echo 钩子"), hooks).RunAsync("说出 钩子", cancellationToken: cts.Token));
         using var cts2 = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var hooks2 = Custom(enforce, new ConcurrentQueue<string>(), (InterceptionPoint.PostToolCall, (_, _) =>
         {
@@ -419,7 +419,7 @@ public sealed class HookTests : IDisposable
         }));
         var (harness2, _, _) = this.NewHarness(hooks2);
         using var scope2 = harness2;
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness2.RunAsync("повтори ХУК", cancellationToken: cts2.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness2.RunAsync("重复 钩子", cancellationToken: cts2.Token));
     }
 
     [Fact]
@@ -442,7 +442,7 @@ public sealed class HookTests : IDisposable
     {
         public override string Name => "cyclic_tool";
 
-        public override string Description => "Возвращает объект с циклической ссылкой.";
+        public override string Description => "返回一个带循环引用的对象。";
 
         protected override ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
         {
@@ -463,13 +463,13 @@ public sealed class HookTests : IDisposable
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            yield return new ChatResponseUpdate(ChatRole.Assistant, "раз") { MessageId = "m1" };
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "一次") { MessageId = "m1" };
             if (!await this.Gate.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken))
             {
-                throw new TimeoutException("первое обновление не дошло до потребителя до конца потока");
+                throw new TimeoutException("第一个更新在流结束前没有到达消费者");
             }
 
-            yield return new ChatResponseUpdate(ChatRole.Assistant, "два") { MessageId = "m1", FinishReason = ChatFinishReason.Stop };
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "两次") { MessageId = "m1", FinishReason = ChatFinishReason.Stop };
         }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;

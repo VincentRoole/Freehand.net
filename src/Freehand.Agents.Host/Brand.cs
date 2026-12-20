@@ -38,7 +38,7 @@ public static class Brand
     public const string Name = "Freehand";
 
     /// <summary>名称下方的格言。</summary>
-    public const string Slogan = "Give the model a freehand!";
+    public const string Slogan = "让模型放手去做！";
 
     private const string Scale = "0123456789abcdefghijklmnopqrstuvwxyz";
 

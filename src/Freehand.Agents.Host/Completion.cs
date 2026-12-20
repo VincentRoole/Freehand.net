@@ -30,8 +30,8 @@ public static class Completion
             return null;
         }
 
-        var kind = matches[0].Insert.StartsWith('/') ? "Команды" : "Файлы";
-        return $" {kind} (Tab): {string.Join("  ", matches.Select(m => m.Display))}";
+        var kind = matches[0].Insert.StartsWith('/') ? "命令" : "文件";
+        return $" {kind}（Tab）：{string.Join("  ", matches.Select(m => m.Display))}";
     }
 
     /// <summary>

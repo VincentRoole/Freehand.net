@@ -22,7 +22,7 @@ public sealed partial class Snapshots
         if (requireEnd && planned is null)
         {
             throw new SnapshotException(
-                "This checkpoint has no recorded turn end. Its authorship cannot be established; inspect the diff and restore individual files in Git instead.");
+                "此快照没有记录回合结束，无法确定改动归属；请查看差异并在 Git 中逐个恢复文件。");
         }
 
         var changes = planned is null ? this.RestoreInternal(last.Commit) : this.Apply(planned.Value.Now, planned.Value.Steps, force);
@@ -47,7 +47,7 @@ public sealed partial class Snapshots
         var planned = this.Plan(entries.GetRange(at, entries.Count - at));
         if (requireEnd && planned is null)
         {
-            throw new SnapshotException("These checkpoints have no recorded turn end. Use Git to restore reviewed files.");
+            throw new SnapshotException("这些快照没有记录回合结束。请用 Git 恢复已检查的文件。");
         }
 
         var changes = planned is null ? this.RestoreInternal(commit) : this.Apply(planned.Value.Now, planned.Value.Steps, force);
@@ -358,8 +358,8 @@ public sealed partial class Snapshots
             {
                 var relative = Path.GetRelativePath(this.workdir, directory).Replace('\\', '/');
                 throw new SnapshotException(
-                    $"Cannot restore files: nested Git repository at {relative}. The checkpoint does not contain its files or "
-                    + "history. No files were changed; checkpoints were kept. Restore other files individually or use Git for this repository.");
+                    $"无法恢复文件：{relative} 处是嵌套的 Git 仓库。快照不包含其文件或"
+                    + "历史。没有文件被更改；快照已保留。请逐个恢复其他文件，或对此仓库使用 Git。");
             }
         }
 
@@ -372,8 +372,8 @@ public sealed partial class Snapshots
             if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) || relative == ".")
             {
                 throw new SnapshotException(
-                    $"Cannot restore files: {change.Path} is reached through a link or lies outside {this.workdir}. "
-                    + "No files were changed; checkpoints were kept.");
+                    $"无法恢复文件：{change.Path} 经由链接访问或位于 {this.workdir} 之外。"
+                    + "没有文件被更改；快照已保留。");
             }
 
             var current = this.workdir;
@@ -389,8 +389,8 @@ public sealed partial class Snapshots
                 if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0 || !Directory.Exists(current))
                 {
                     throw new SnapshotException(
-                        $"Cannot restore files: {change.Path} is reached through a link or lies outside {this.workdir}. "
-                        + "No files were changed; checkpoints were kept.");
+                        $"无法恢复文件：{change.Path} 经由链接访问或位于 {this.workdir} 之外。"
+                        + "没有文件被更改；快照已保留。");
                 }
 
                 CheckDirectory(current);
@@ -412,7 +412,7 @@ public sealed partial class Snapshots
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        throw new SnapshotException($"Cannot check restore paths: {ex.Message}. No files were changed; checkpoints were kept.");
+                        throw new SnapshotException($"无法检查恢复路径：{ex.Message}。没有文件被更改；快照已保留。");
                     }
 
                     foreach (var child in children)
@@ -426,7 +426,7 @@ public sealed partial class Snapshots
                         }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                         {
-                            throw new SnapshotException($"Cannot check restore paths: {ex.Message}. No files were changed; checkpoints were kept.");
+                            throw new SnapshotException($"无法检查恢复路径：{ex.Message}。没有文件被更改；快照已保留。");
                         }
                     }
                 }

@@ -81,26 +81,26 @@ public static class Subcommands
 
     /// <summary>子命令帮助（附加到总帮助中）。</summary>
     public const string Help = """
-    Подкоманды:
-      login [служба] [--default] [--key-env NAME]  сохранить ключ API (openai, anthropic, ...; вход ChatGPT — нужен Freehand.Auth)
-      logout [служба] [--key-env NAME]              удалить сохранённый ключ или локальный вход
-      status                                        какие учётные данные есть (без показа ключей)
-      models [--provider ИМЯ] [--sync]              модели подключения или встроенного каталога
-      check [служба] [--model M] [--provider P] [--base-url URL] [--api-key-env NAME] [--effort УРОВЕНЬ]
-                                                    живая проверка: список моделей, крошечный прогон агента
-      sessions [list|export|rm] [ID] [--all] [--limit N] [-o ФАЙЛ] [--html] [-y]
-                                                    список, экспорт и удаление сессий
-      trace [ID] [--request N] [--verify] [-o ФАЙЛ] что отправлялось модели и что она вернула (лог trace)
-      skills                                        навыки, о которых узнает сессия в этой папке
-      mcp [list|add|remove|tools|call] ...          MCP-серверы: список, добавление, удаление, инструменты и вызов
-      gc [--days N] [--dry-run]                     очистка ~/.freehand (корзина, осиротевшие trace, старые outputs)
-      doctor                                        офлайн-самопроверка окружения и безопасности (без вызовов API)
-      stats [--days N] [--by-model]                 расход токенов: Freehand, Codex и Claude Code
-      limits                                        остаток тарифного плана (нужен Freehand.Auth)
-      update                                        как обновить (источник — git pull)
-      acp                                           ACP v1 поверх stdio для редакторов
+    子命令：
+      login [服务] [--default] [--key-env NAME]     保存 API 密钥（openai、anthropic 等；ChatGPT 登录需要 Freehand.Auth）
+      logout [服务] [--key-env NAME]                删除已保存的密钥或本地登录
+      status                                        列出已有的凭据（不显示密钥本身）
+      models [--provider 名称] [--sync]             连接的模型或内置目录
+      check [服务] [--model M] [--provider P] [--base-url URL] [--api-key-env NAME] [--effort 强度]
+                                                    在线检查：模型列表、一次微型智能体试运行
+      sessions [list|export|rm] [ID] [--all] [--limit N] [-o 文件] [--html] [-y]
+                                                    会话的列表、导出与删除
+      trace [ID] [--request N] [--verify] [-o 文件] 发送给模型的内容与模型的回复（trace 日志）
+      skills                                        此目录中的会话能发现的技能
+      mcp [list|add|remove|tools|call] ...          MCP 服务器：列表、添加、删除、工具与调用
+      gc [--days N] [--dry-run]                     清理 ~/.freehand（回收站、孤立的 trace、旧的 outputs）
+      doctor                                        离线自检环境与安全设置（不调用 API）
+      stats [--days N] [--by-model]                 Token 用量：Freehand、Codex 与 Claude Code
+      limits                                        套餐限额余量（需要 Freehand.Auth）
+      update                                        如何更新（来源为 git pull）
+      acp                                           面向编辑器、基于 stdio 的 ACP v1
       web [--port N] [--no-open] [--json] [--background] [--daemon]
-                                                    браузерный интерфейс на 127.0.0.1 (Freehand.Web)
+                                                    127.0.0.1 上的浏览器界面（Freehand.Web）
     """;
 
     /// <summary>第一个参数是否为子命令。</summary>

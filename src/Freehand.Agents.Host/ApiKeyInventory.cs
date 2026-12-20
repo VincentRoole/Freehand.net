@@ -1,13 +1,13 @@
 namespace Freehand.Agents.Host;
 
-/// <summary>一个可见的 API 密钥：变量名与来源（<c>environment</c> 或 <c>saved</c>）。</summary>
+/// <summary>一个可见的 API 密钥：变量名与来源（<c>环境变量</c> 或 <c>已保存</c>）。</summary>
 public sealed record ApiKeySource(string Name, string Where);
 
 /// <summary>哪些 API 密钥当前可用——TUI 的 <c>/status</c> 与命令行的 <c>status</c> 共用。</summary>
 public static class ApiKeyInventory
 {
     /// <summary>
-    /// 对每个候选名称：环境变量里有就是 <c>environment</c>，否则保存在 auth.json 里就是 <c>saved</c>；
+    /// 对每个候选名称：环境变量里有就是「环境变量」，否则保存在 auth.json 里就是「已保存」；
     /// 两者都没有的不列出。结果按名称排序。
     /// </summary>
     /// <param name="candidates">候选变量名（服务的变量与已保存的密钥名）。</param>
@@ -21,7 +21,7 @@ public static class ApiKeyInventory
             .Order(StringComparer.Ordinal)
             .Select(name => new ApiKeySource(
                 name,
-                !string.IsNullOrEmpty(environment(name)) ? "environment" : saved.Contains(name) ? "saved" : string.Empty))
+                !string.IsNullOrEmpty(environment(name)) ? "环境变量" : saved.Contains(name) ? "已保存" : string.Empty))
             .Where(source => source.Where.Length > 0)];
     }
 }

@@ -111,7 +111,7 @@ public sealed class McpTrustTests : IDisposable
 
         Assert.False(await this.ConnectAndCheckMarker(result));
         Assert.Empty(result.Configs);
-        Assert.Contains("не доверен", Assert.Single(result.Untrusted).Error);
+        Assert.Contains("未受信任", Assert.Single(result.Untrusted).Error);
         var question = Assert.Single(this.questions);
         Assert.Contains(Path.Combine(this.work, file), question);
         Assert.Contains("\"marker.txt\"", question);
@@ -129,7 +129,7 @@ public sealed class McpTrustTests : IDisposable
 
         Assert.Single(again.Configs);
         Assert.Single(this.questions);
-        Assert.Contains(this.log, l => l.Text.Contains("доверен ранее"));
+        Assert.Contains(this.log, l => l.Text.Contains("此前已受信任"));
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class McpTrustTests : IDisposable
 
         Assert.Empty(result.Configs);
         Assert.Equal(2, this.questions.Count);
-        Assert.Contains("изменилась", this.questions[1]);
+        Assert.Contains("已更改", this.questions[1]);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed class McpTrustTests : IDisposable
         {
             var question = Assert.Single(this.questions);
             Assert.Contains(
-                "  окружение:\n    API_TOKEN = secret-9\n    MODE = test\n  окружение, будут отброшены:\n    BASH_ENV = secret-3\n"
+                "  环境变量:\n    API_TOKEN = secret-9\n    MODE = test\n  环境变量，将被丢弃:\n    BASH_ENV = secret-3\n"
                 + "    DYLD_INSERT_LIBRARIES = secret-8\n    ENV = secret-4\n    NODE_OPTIONS = secret-2\n    PYTHONPATH = secret-6\n"
                 + "    Path = secret-1\n    PythonStartup = secret-5\n    ld_preload = secret-7\n",
                 question.ReplaceLineEndings("\n"));
@@ -277,7 +277,7 @@ public sealed class McpTrustTests : IDisposable
 
         var declined = this.Resolve(answer: false);
         Assert.Equal("global-command", declined.Configs["shared"].Command);
-        Assert.Contains("одноимённый глобальный", Assert.Single(this.questions));
+        Assert.Contains("同名的全局服务器", Assert.Single(this.questions));
 
         var approved = this.Resolve(answer: true);
         Assert.NotEqual("global-command", approved.Configs["shared"].Command);
@@ -296,6 +296,6 @@ public sealed class McpTrustTests : IDisposable
         var result = this.Resolve(answer: null);
 
         Assert.Empty(result.Configs);
-        Assert.Contains(this.log, l => l.Level == LogEventLevel.Warning && l.Text.Contains("не читается"));
+        Assert.Contains(this.log, l => l.Level == LogEventLevel.Warning && l.Text.Contains("无法读取"));
     }
 }

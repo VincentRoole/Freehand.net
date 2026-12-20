@@ -27,24 +27,24 @@ public sealed class JournalTests
         using var log = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
         var journal = new Journal(log, Key);
 
-        journal.Write(new ModelTextEvent($"ключ {Key} найден"));
-        journal.Write(new CommandStartedEvent($"curl -H 'x-api-key: {Key}'\nexit", $"с ключом {Key}", 120));
+        journal.Write(new ModelTextEvent($"密钥 {Key} 已找到"));
+        journal.Write(new CommandStartedEvent($"curl -H 'x-api-key: {Key}'\nexit", $"带密钥 {Key}", 120));
         journal.Write(new CommandFinishedEvent("true", new ShellResult(Key, 3, false, TimeSpan.FromSeconds(1.5)), Key));
-        journal.Write(new CommandFinishedEvent("?", null, $"отказ: {Key}"));
+        journal.Write(new CommandFinishedEvent("?", null, $"拒绝：{Key}"));
         journal.Write(new ContextEditedEvent(5, 2));
         journal.Write(new MeterEvent("[turn 1]"));
-        journal.Error(new InvalidOperationException($"сбой с {Key}"));
-        journal.Error(new AggregateException(new IOException($"сеть {Key}")));
+        journal.Error(new InvalidOperationException($"故障，带 {Key}"));
+        journal.Error(new AggregateException(new IOException($"网络错误 {Key}")));
 
         var lines = sink.Events.Select(e => e.RenderMessage()).ToList();
         Assert.Equal(8, lines.Count);
         Assert.DoesNotContain(lines, l => l.Contains("SECRET"));
-        Assert.Equal("ключ *** найден", lines[0]);
-        Assert.Equal("$ curl -H 'x-api-key: ***' ↵ exit   # с ключом ***", lines[1]);
+        Assert.Equal("密钥 *** 已找到", lines[0]);
+        Assert.Equal("$ curl -H 'x-api-key: ***' ↵ exit   # 带密钥 ***", lines[1]);
         Assert.Equal("  [exit 3, 1.5s]", lines[2]);
-        Assert.Equal("  отказ: ***", lines[3]);
-        Assert.Equal("[контекст изменён: 5 -> 2 сообщений]", lines[4]);
+        Assert.Equal("  拒绝：***", lines[3]);
+        Assert.Equal("[上下文已修改：5 -> 2 条消息]", lines[4]);
         Assert.Equal("[turn 1]", lines[5]);
-        Assert.Equal("freehand-agents: ошибка: сеть ***", lines[7]);
+        Assert.Equal("freehand-agents: 错误：网络错误 ***", lines[7]);
     }
 }

@@ -21,13 +21,13 @@ public static class SafePath
         var targetTrimmed = Path.TrimEndingDirectorySeparator(target);
         if (!targetTrimmed.StartsWith(rootFull + Path.DirectorySeparatorChar, Comparison))
         {
-            throw new IOException($"path is not under {rootFull}: {target}");
+            throw new IOException($"路径不在 {rootFull} 之下：{target}");
         }
 
         var parts = Path.GetRelativePath(rootFull, targetTrimmed).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0)
         {
-            throw new IOException($"path is the root itself: {target}");
+            throw new IOException($"路径就是根目录本身：{target}");
         }
 
         // 最后一个名称可以是任何内容（链接本身会被删除）；中间目录必须是真实目录。
@@ -43,7 +43,7 @@ public static class SafePath
             var attributes = File.GetAttributes(current);
             if ((attributes & FileAttributes.ReparsePoint) != 0 || (attributes & FileAttributes.Directory) == 0)
             {
-                throw new IOException($"path goes through a link or not a directory: {current}");
+                throw new IOException($"路径经过链接或不是目录：{current}");
             }
         }
 

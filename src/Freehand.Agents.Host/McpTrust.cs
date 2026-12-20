@@ -75,7 +75,7 @@ public static class McpTrust
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
                 entries = [];
-                log(LogEventLevel.Warning, $"freehand-agents: файл {trustFile} не читается — ни один MCP-сервер проекта не считается доверенным.");
+                log(LogEventLevel.Warning, $"freehand-agents: 无法读取 {trustFile}——没有项目 MCP 服务器会被视为受信任。");
             }
         }
 
@@ -89,7 +89,7 @@ public static class McpTrust
                     ? $"\\u{(int)ch:x4}"
                     : ch.ToString()));
 
-            var label = $"freehand-agents: MCP-сервер проекта «{Safe(name)}» ({Path.GetFileName(file)})";
+            var label = $"freehand-agents: 项目 MCP 服务器「{Safe(name)}」（{Path.GetFileName(file)}）";
             var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             {
                 cfg.Transport,
@@ -120,12 +120,12 @@ public static class McpTrust
             if (trustProject)
             {
                 allowed = true;
-                log(LogEventLevel.Information, $"{label}: разрешён флагом {Flag}");
+                log(LogEventLevel.Information, $"{label}: 已由 {Flag} 标志允许");
             }
             else if (known.Exists(e => e.Sha256 == hash))
             {
                 allowed = true;
-                log(LogEventLevel.Information, $"{label}: доверен ранее");
+                log(LogEventLevel.Information, $"{label}: 此前已受信任");
             }
             else if (ask is null)
             {
@@ -136,17 +136,17 @@ public static class McpTrust
             {
                 var question = new StringBuilder();
                 question.AppendLine();
-                question.AppendLine("MCP-сервер из проекта просит разрешения на запуск.");
+                question.AppendLine("项目中的 MCP 服务器请求启动许可。");
                 if (known.Count > 0)
                 {
-                    question.AppendLine("  ВНИМАНИЕ: его конфигурация изменилась с прошлого разрешения.");
+                    question.AppendLine("  注意：自上次允许以来，它的配置已更改。");
                 }
 
-                question.AppendLine($"  сервер:    {Safe(name)}");
-                question.AppendLine($"  файл:      {Safe(file)}");
+                question.AppendLine($"  服务器:     {Safe(name)}");
+                question.AppendLine($"  文件:       {Safe(file)}");
                 if (!cfg.Enabled)
                 {
-                    question.AppendLine("  действие:  отключает сервер с этим именем");
+                    question.AppendLine("  操作:       禁用同名服务器");
                 }
 
                 if (!string.IsNullOrWhiteSpace(cfg.Command))
@@ -155,26 +155,26 @@ public static class McpTrust
                     var resolved = McpCommand.Resolve(
                         cfg.Command, Path.Combine(directory, cfg.WorkingDirectory ?? string.Empty), directory, Environment.GetEnvironmentVariable("PATH"));
                     var command = cfg.Args.Prepend(resolved ?? cfg.Command).Select(a => Safe(JsonSerializer.Serialize(a, json).Replace(@"\\", @"\")));
-                    question.AppendLine($"  команда:   {string.Join(' ', command)}");
+                    question.AppendLine($"  命令:       {string.Join(' ', command)}");
                     if (resolved is null)
                     {
-                        question.AppendLine("             команда не найдена в PATH или по указанному пути — сервер не запустится");
+                        question.AppendLine("               在 PATH 或指定路径中找不到命令——服务器不会启动");
                     }
-                    question.AppendLine($"  каталог:   {Safe(Path.Combine(directory, cfg.WorkingDirectory ?? string.Empty))}");
+                    question.AppendLine($"  目录:       {Safe(Path.Combine(directory, cfg.WorkingDirectory ?? string.Empty))}");
                 }
 
                 if (!string.IsNullOrWhiteSpace(cfg.Url))
                 {
-                    question.AppendLine($"  адрес:     {Safe(cfg.Url)}");
+                    question.AppendLine($"  地址:       {Safe(cfg.Url)}");
                 }
 
                 // 显示各值：由人来决定是否信任此文件，而危险往往正藏在值里。
                 var kept = cfg.Env.Keys.Except(dropped).Order(StringComparer.Ordinal).ToList();
                 var shown = new[]
                 {
-                    (Title: "окружение", Separator: " = ", Values: kept.Select(k => (Key: k, Value: cfg.Env[k]))),
-                    (Title: "окружение, будут отброшены", Separator: " = ", Values: dropped.Select(k => (Key: k, Value: cfg.Env[k]))),
-                    (Title: "заголовки", Separator: ": ", Values: cfg.Headers.Select(p => (p.Key, (string?)p.Value))),
+                    (Title: "环境变量", Separator: " = ", Values: kept.Select(k => (Key: k, Value: cfg.Env[k]))),
+                    (Title: "环境变量，将被丢弃", Separator: " = ", Values: dropped.Select(k => (Key: k, Value: cfg.Env[k]))),
+                    (Title: "请求头", Separator: ": ", Values: cfg.Headers.Select(p => (p.Key, (string?)p.Value))),
                 };
                 foreach (var (title, separator, values) in shown)
                 {
@@ -188,23 +188,23 @@ public static class McpTrust
                         }
 
                         var value = raw ?? string.Empty;
-                        var rest = value.Length > 200 ? $"… (скрыто ещё {value.Length - 200} симв.)" : string.Empty;
+                        var rest = value.Length > 200 ? $"…（另有 {value.Length - 200} 个字符未显示）" : string.Empty;
                         question.AppendLine($"    {Safe(key)}{separator}{Safe(value[..Math.Min(value.Length, 200)])}{rest}");
                     }
                 }
 
                 if (configs.ContainsKey(name))
                 {
-                    question.AppendLine("  заменит одноимённый глобальный сервер; при отказе работает глобальный.");
+                    question.AppendLine("  将替换同名的全局服务器；拒绝时使用全局的那个。");
                 }
 
-                question.AppendLine("Сервер работает с вашими правами. Разрешайте, только если доверяете этому проекту.");
-                question.Append("Разрешить и запомнить? [y/N]: ");
+                question.AppendLine("服务器以你的权限运行。只有信任此项目时才允许。");
+                question.Append("允许并记住？[y/N]: ");
 
                 allowed = ask(question.ToString());
                 if (allowed)
                 {
-                    log(LogEventLevel.Information, $"{label}: одобрен сейчас");
+                    log(LogEventLevel.Information, $"{label}: 已允许");
                     entries.RemoveAll(known.Contains);
                     entries.Add(new McpTrustEntry(directory, name, hash));
                     try
@@ -227,12 +227,12 @@ public static class McpTrust
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        log(LogEventLevel.Warning, $"freehand-agents: не удалось записать {trustFile}: {ex.Message}. Разрешение действует до конца запуска.");
+                        log(LogEventLevel.Warning, $"freehand-agents: 无法写入 {trustFile}：{ex.Message}。本次允许仅在本次运行中有效。");
                     }
                 }
                 else
                 {
-                    log(LogEventLevel.Information, $"{label}: отклонён");
+                    log(LogEventLevel.Information, $"{label}: 已拒绝");
                 }
             }
 
@@ -243,13 +243,13 @@ public static class McpTrust
                     string.IsNullOrWhiteSpace(cfg.Command) ? "http" : "stdio",
                     false,
                     [],
-                    $"не доверен: сервер из {Path.GetFileName(file)} проекта не запущен."));
+                    $"未受信任：项目 {Path.GetFileName(file)} 中的服务器未启动。"));
                 continue;
             }
 
             if (dropped.Count > 0)
             {
-                log(LogEventLevel.Warning, $"{label}: переменные окружения отброшены: {string.Join(", ", dropped.Select(Safe))}");
+                log(LogEventLevel.Warning, $"{label}: 已丢弃环境变量：{string.Join(", ", dropped.Select(Safe))}");
             }
 
             configs[name] = new McpServerSettings
@@ -269,8 +269,8 @@ public static class McpTrust
         if (skipped.Count > 0)
         {
             log(LogEventLevel.Warning,
-                $"freehand-agents: MCP-серверы проекта пропущены без диалога (не доверены): {string.Join(", ", skipped)}. "
-                + $"Разрешите их в интерактивном запуске или добавьте {Flag}.");
+                $"freehand-agents: 已跳过项目 MCP 服务器，未弹出询问（未受信任）：{string.Join(", ", skipped)}。"
+                + $"请在交互式运行中允许它们，或加上 {Flag}。");
         }
 
         return new McpTrustResult(configs, untrusted);

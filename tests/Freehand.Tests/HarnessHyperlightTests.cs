@@ -47,7 +47,7 @@ public sealed class HarnessHyperlightTests : IDisposable
             Usage = new UsageDetails { InputTokenCount = 1000, CachedInputTokenCount = 400, OutputTokenCount = 50 },
             FinishReason = ChatFinishReason.ToolCalls,
         });
-        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "Сумма равна 5"))
+        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "和等于 5"))
         {
             Usage = new UsageDetails { InputTokenCount = 1200, CachedInputTokenCount = 800, OutputTokenCount = 40 },
             FinishReason = ChatFinishReason.Stop,
@@ -64,9 +64,9 @@ public sealed class HarnessHyperlightTests : IDisposable
             AdditionalTools = [addTool],
         });
 
-        var response = await agent.RunAsync("сложи 2 и 3", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("把 2 和 3 相加", cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("Сумма равна 5", response.Text);
+        Assert.Equal("和等于 5", response.Text);
         Assert.Equal(1, called);
         Assert.Equal(2, model.Requests.Count);
         var usage = agent.Usage;
@@ -83,7 +83,7 @@ public sealed class HarnessHyperlightTests : IDisposable
     public async Task HarnessAgent_WithHyperlightProvider_ExposesExecuteCodeTool()
     {
         var model = new StreamingFakeChatClient();
-        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "песочница готова"))
+        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "沙箱就绪"))
         {
             FinishReason = ChatFinishReason.Stop,
         });
@@ -102,10 +102,10 @@ public sealed class HarnessHyperlightTests : IDisposable
             },
         });
 
-        var response = await agent.RunAsync("привет", cancellationToken: TestContext.Current.CancellationToken);
+        var response = await agent.RunAsync("你好", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(agent.HasHyperlight);
-        Assert.Equal("песочница готова", response.Text);
+        Assert.Equal("沙箱就绪", response.Text);
         var tools = model.Requests[0].Options?.Tools;
         Assert.NotNull(tools);
         Assert.Contains(tools, t => string.Equals(t.Name, "execute_code", StringComparison.Ordinal));
@@ -123,7 +123,7 @@ public sealed class HarnessHyperlightTests : IDisposable
         }.ToProviderOptions(this.root);
 
         Assert.False(string.IsNullOrWhiteSpace(pyOptions.ModulePath));
-        Assert.True(File.Exists(pyOptions.ModulePath), $"Ожидался существующий AOT-модуль Python: {pyOptions.ModulePath}");
+        Assert.True(File.Exists(pyOptions.ModulePath), $"应存在 Python 的 AOT 模块：{pyOptions.ModulePath}");
         Assert.Equal(Path.GetFullPath(this.root), pyOptions.HostInputDirectory);
         Assert.Equal(TimeSpan.FromSeconds(15), pyOptions.ExecutionTimeout);
 
@@ -150,8 +150,8 @@ public sealed class HarnessHyperlightTests : IDisposable
     {
         var modelA = new StreamingFakeChatClient();
         var modelB = new StreamingFakeChatClient();
-        modelA.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "ответ A")));
-        modelB.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "ответ B")));
+        modelA.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "回答 A")));
+        modelB.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "回答 B")));
 
         using var agent = new FreehandHarnessAgent(modelA, new FreehandHarnessOptions
         {
@@ -161,27 +161,27 @@ public sealed class HarnessHyperlightTests : IDisposable
         });
 
         var session = await agent.CreateSessionAsync(TestContext.Current.CancellationToken);
-        var r1 = await agent.RunAsync("первый вопрос", session, cancellationToken: TestContext.Current.CancellationToken);
+        var r1 = await agent.RunAsync("第一个问题", session, cancellationToken: TestContext.Current.CancellationToken);
 
         agent.SwitchModel(modelB, contextWindow: 128_000, maxOutputTokens: 8_192);
         agent.SetReasoning(new ReasoningOptions { Effort = ReasoningEffort.High, Output = ReasoningOutput.Full });
-        var r2 = await agent.RunAsync("второй вопрос", session, cancellationToken: TestContext.Current.CancellationToken);
+        var r2 = await agent.RunAsync("第二个问题", session, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("ответ A", r1.Text);
-        Assert.Equal("ответ B", r2.Text);
+        Assert.Equal("回答 A", r1.Text);
+        Assert.Equal("回答 B", r2.Text);
         Assert.Single(modelA.Requests);
         Assert.Single(modelB.Requests);
         Assert.Equal(ReasoningEffort.High, modelB.Requests[0].Options?.Reasoning?.Effort);
         Assert.Equal(8_192, modelB.Requests[0].Options?.MaxOutputTokens);
-        Assert.Contains(modelB.Requests[0].Messages, m => m.Text.Contains("первый вопрос", StringComparison.Ordinal));
+        Assert.Contains(modelB.Requests[0].Messages, m => m.Text.Contains("第一个问题", StringComparison.Ordinal));
     }
 
     [Fact]
     public async Task HarnessAgent_SessionSerialization_ContinuesInNewAgent()
     {
         var model = new StreamingFakeChatClient();
-        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "запомнил")));
-        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "продолжаю")));
+        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "记住了")));
+        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "继续中")));
 
         JsonElement serialized;
         using (var agent1 = new FreehandHarnessAgent(model, new FreehandHarnessOptions
@@ -192,7 +192,7 @@ public sealed class HarnessHyperlightTests : IDisposable
         }))
         {
             var session1 = await agent1.CreateSessionAsync(TestContext.Current.CancellationToken);
-            await agent1.RunAsync("секретное слово: альфа", session1, cancellationToken: TestContext.Current.CancellationToken);
+            await agent1.RunAsync("秘密口令：甲", session1, cancellationToken: TestContext.Current.CancellationToken);
             serialized = await agent1.SerializeSessionAsync(session1, cancellationToken: TestContext.Current.CancellationToken);
         }
 
@@ -203,10 +203,10 @@ public sealed class HarnessHyperlightTests : IDisposable
             EnableTodoProvider = false,
         });
         var session2 = await agent2.DeserializeSessionAsync(serialized, cancellationToken: TestContext.Current.CancellationToken);
-        var reply = await agent2.RunAsync("повтори слово", session2, cancellationToken: TestContext.Current.CancellationToken);
+        var reply = await agent2.RunAsync("重复口令", session2, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal("продолжаю", reply.Text);
-        Assert.Contains(model.Requests[1].Messages, m => m.Text.Contains("альфа", StringComparison.Ordinal));
+        Assert.Equal("继续中", reply.Text);
+        Assert.Contains(model.Requests[1].Messages, m => m.Text.Contains("甲", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class HarnessHyperlightTests : IDisposable
         {
             FinishReason = ChatFinishReason.ToolCalls,
         });
-        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "операция подтверждена и выполнена"))
+        model.Script.Enqueue(_ => new ChatResponse(new ChatMessage(ChatRole.Assistant, "操作已确认并执行"))
         {
             FinishReason = ChatFinishReason.Stop,
         });
@@ -261,12 +261,12 @@ public sealed class HarnessHyperlightTests : IDisposable
                 return true;
             });
 
-        var exitCode = await conversation.RunTaskAsync("выполни операцию", output);
+        var exitCode = await conversation.RunTaskAsync("执行操作", output);
 
         Assert.Equal(0, exitCode);
         Assert.Equal(1, approvalAsked);
         Assert.True(executed);
-        Assert.Equal("операция подтверждена и выполнена" + Environment.NewLine, output.ToString());
+        Assert.Equal("操作已确认并执行" + Environment.NewLine, output.ToString());
     }
 
     [Fact]
@@ -345,7 +345,7 @@ public sealed class HarnessHyperlightTests : IDisposable
             this.Requests.Add((list, options));
             if (this.Script.Count == 0)
             {
-                throw new InvalidOperationException("Сценарий подставной модели исчерпан.");
+                throw new InvalidOperationException("假模型的脚本已用完。");
             }
 
             return Task.FromResult(this.Script.Dequeue()(list));

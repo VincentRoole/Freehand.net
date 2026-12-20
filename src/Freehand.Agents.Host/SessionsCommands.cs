@@ -121,7 +121,7 @@ public static class SessionsCommands
             var directory = options.Id is null ? null : FindSession(root, options.Id);
             if (directory is null)
             {
-                context.Error.WriteLine($"No single session matches {Quote(options.Id)} (see `freehand sessions`).");
+                context.Error.WriteLine($"没有唯一匹配 {Quote(options.Id)} 的会话（见 `freehand sessions`）。");
                 return 1;
             }
 
@@ -132,7 +132,7 @@ public static class SessionsCommands
                 if (options.Output is not null)
                 {
                     File.WriteAllText(options.Output, text, new UTF8Encoding(false));
-                    context.Out.WriteLine($"Exported to {options.Output}");
+                    context.Out.WriteLine($"已导出到 {options.Output}");
                 }
                 else
                 {
@@ -146,7 +146,7 @@ public static class SessionsCommands
             if (!options.Yes)
             {
                 var record = Read(directory);
-                context.Out.Write($"Delete session {name} ({(record?.Title is { Length: > 0 } title ? title : "untitled")})? [y/N] ");
+                context.Out.Write($"删除会话 {name}（{(record?.Title is { Length: > 0 } title ? title : "未命名")}）？[y/N] ");
                 var answer = context.In.ReadLine()?.Trim() ?? string.Empty;
                 if (answer != "y")
                 {
@@ -172,11 +172,11 @@ public static class SessionsCommands
             }
             catch (IOException ex)
             {
-                context.Error.WriteLine($"freehand-agents: не удалось удалить сессию: {ex.Message}");
+                context.Error.WriteLine($"freehand-agents: 无法删除会话：{ex.Message}");
                 return 1;
             }
 
-            context.Out.WriteLine($"Deleted {name}");
+            context.Out.WriteLine($"已删除 {name}");
             return 0;
         }
 
@@ -192,15 +192,15 @@ public static class SessionsCommands
         {
             var when = row.Updated.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
             var where = options.All && row.Cwd.Length > 0 ? $"  {row.Cwd}" : string.Empty;
-            var rawTitle = row.Title.Length > 0 ? row.Title : "(untitled)";
+            var rawTitle = row.Title.Length > 0 ? row.Title : "（未命名）";
             var title = rawTitle.Length > 60 ? rawTitle[..60] : rawTitle;
             context.Out.WriteLine(
-                $"{row.Id}  {when}  {row.Calls,4} calls  {(row.InputTokens / 1e6).ToString("0.00", CultureInfo.InvariantCulture),6}M in  {title}{where}");
+                $"{row.Id}  {when}  {row.Calls,4} 次调用  {(row.InputTokens / 1e6).ToString("0.00", CultureInfo.InvariantCulture),6}M 输入  {title}{where}");
         }
 
         if (rows.Count == 0)
         {
-            context.Out.WriteLine(options.All ? "No sessions yet." : "No sessions here yet.");
+            context.Out.WriteLine(options.All ? "还没有会话。" : "此目录还没有会话。");
         }
 
         return 0;
@@ -236,8 +236,8 @@ public static class SessionsCommands
         if (directory is null)
         {
             context.Error.WriteLine(options.Id is not null
-                ? $"No single session matches {Quote(options.Id)} (see `freehand sessions`)."
-                : "No session here yet (pass a session ID).");
+                ? $"没有唯一匹配 {Quote(options.Id)} 的会话（见 `freehand sessions`）。"
+                : "此目录还没有会话（请传入会话 ID）。");
             return 1;
         }
 
@@ -246,7 +246,7 @@ public static class SessionsCommands
         var log = TraceLog.Read(traceDir);
         if (log.Requests.Count == 0)
         {
-            context.Error.WriteLine($"{name} has no call trace: sessions record one from this version of Freehand on.");
+            context.Error.WriteLine($"{name} 没有调用追踪：从此版本起会话才会记录。");
             return 1;
         }
 
@@ -254,7 +254,7 @@ public static class SessionsCommands
         {
             if (log.Requests.All(r => TraceLog.Int(r, "n") != number))
             {
-                context.Error.WriteLine($"No request {number}; this session has 1 to {log.Requests.Max(r => TraceLog.Int(r, "n"))}.");
+                context.Error.WriteLine($"没有第 {number} 号请求；此会话共有 1 到 {log.Requests.Max(r => TraceLog.Int(r, "n"))} 号。");
                 return 1;
             }
 
@@ -262,7 +262,7 @@ public static class SessionsCommands
             if (options.Output is not null)
             {
                 File.WriteAllText(options.Output, text, new UTF8Encoding(false));
-                context.Out.WriteLine($"Request {number} written to {options.Output}" + (log.Check(number) ? string.Empty : " (it does NOT match the recorded hash)"));
+                context.Out.WriteLine($"第 {number} 号请求已写入 {options.Output}" + (log.Check(number) ? string.Empty : "（与记录的哈希不一致）"));
             }
             else
             {
@@ -275,8 +275,8 @@ public static class SessionsCommands
         if (options.Verify)
         {
             var bad = log.Requests.Select(r => TraceLog.Int(r, "n")).Where(n => !log.Check(n)).ToList();
-            context.Out.WriteLine($"{log.Requests.Count - bad.Count} of {log.Requests.Count} requests rebuild exactly as sent"
-                + (bad.Count > 0 ? $"; these do not: {string.Join(", ", bad)}" : string.Empty));
+            context.Out.WriteLine($"{log.Requests.Count} 个请求中有 {log.Requests.Count - bad.Count} 个能按发送时原样重建"
+                + (bad.Count > 0 ? $"；这些不能：{string.Join(", ", bad)}" : string.Empty));
             return bad.Count > 0 ? 1 : 0;
         }
 
@@ -285,8 +285,8 @@ public static class SessionsCommands
         var size = Directory.Exists(traceDir)
             ? Directory.EnumerateFiles(traceDir).Sum(f => new FileInfo(f).Length) / 1e6
             : 0;
-        context.Out.WriteLine($"{name} · {log.Requests.Count} requests ({failed} failed) · {editsCount} context edits · trace {size.ToString("0.0", CultureInfo.InvariantCulture)} MB");
-        context.Out.WriteLine("   #  turn  items   new  outcome");
+        context.Out.WriteLine($"{name} · {log.Requests.Count} 个请求（{failed} 个失败）· {editsCount} 次上下文编辑 · 追踪 {size.ToString("0.0", CultureInfo.InvariantCulture)} MB");
+        context.Out.WriteLine("   #  回合  条目     新增  结果");
         var printedTurns = new HashSet<int>();
         foreach (var record in log.Requests)
         {
@@ -295,8 +295,8 @@ public static class SessionsCommands
             foreach (var edit in log.Edits.Where(e => TraceLog.Int(e, "turn") == turn - 1 && printedTurns.Add(TraceLog.Int(e, "turn"))))
             {
                 context.Out.WriteLine(
-                    $"      edit ({TraceLog.String(edit, "when")}): {TraceLog.Count(edit, "removed")} items removed, "
-                    + $"{TraceLog.Count(edit, "added")} written, {TraceLog.Count(edit, "after")} in the transcript after it");
+                    $"      编辑（{TraceLog.String(edit, "when")}）：移除 {TraceLog.Count(edit, "removed")} 条，"
+                    + $"写入 {TraceLog.Count(edit, "added")} 条，之后记录中共 {TraceLog.Count(edit, "after")} 条");
             }
 
             var responses = log.Responses.TryGetValue(n, out var list) && list.Count > 0 ? list : null;
@@ -304,24 +304,24 @@ public static class SessionsCommands
             string what;
             if (outcome is null)
             {
-                what = "no outcome (cut short)";
+                what = "无结果（被中断）";
             }
             else if (TraceLog.Bool(outcome, "ok"))
             {
                 var usage = outcome["usage"] as JsonObject;
-                what = $"ok · {TraceLog.Int(usage, "input_tokens"):N0} in, {TraceLog.Int(usage, "output_tokens"):N0} out";
+                what = $"ok · 输入 {TraceLog.Int(usage, "input_tokens"):N0}，输出 {TraceLog.Int(usage, "output_tokens"):N0}";
             }
             else
             {
                 var status = WebValue.String(outcome, "status");
                 var errorType = WebValue.String(outcome, "error_type");
-                what = "failed: " + (status.Length > 0 ? status : errorType.Length > 0 ? errorType : "no answer");
+                what = "失败：" + (status.Length > 0 ? status : errorType.Length > 0 ? errorType : "无回应");
             }
 
             context.Out.WriteLine($"{n,4}  {turn,4}  {TraceLog.Int(record, "items"),5}  {TraceLog.Count(record, "add"),4}  {what}");
         }
 
-        context.Out.WriteLine("freehand trace ID --request N prints a request exactly as sent; --verify checks them all.");
+        context.Out.WriteLine("freehand trace ID --request N 按发送时原样打印某个请求；--verify 检查全部请求。");
         return 0;
     }
 
@@ -350,7 +350,7 @@ public static class SessionsCommands
 
         if (skills.Count == 0)
         {
-            context.Out.WriteLine("No skills. A skill is a directory with a SKILL.md that opens with `name:` and `description:`, in:");
+            context.Out.WriteLine("没有技能。技能是一个目录，其中的 SKILL.md 以 `name:` 和 `description:` 开头，搜索位置：");
             foreach (var directory in SkillDirectories(context.Home, cwd, trusted))
             {
                 context.Out.WriteLine($"  {directory}");
@@ -359,7 +359,7 @@ public static class SessionsCommands
 
         if (!trusted)
         {
-            context.Out.WriteLine("This folder is not trusted, so its own skills are left out.");
+            context.Out.WriteLine("此目录未受信任，因此不包含它自己的技能。");
         }
 
         return 0;

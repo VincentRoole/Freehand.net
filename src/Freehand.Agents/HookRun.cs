@@ -93,7 +93,7 @@ public sealed class HookRun
         }
         catch (Exception ex)
         {
-            this.warn?.Invoke($"⚑ hook agent_shutdown не применён: {ex.GetType().Name}: {ex.Message}");
+            this.warn?.Invoke($"⚑ hook agent_shutdown 未应用：{ex.GetType().Name}: {ex.Message}");
         }
     }
 
@@ -108,7 +108,7 @@ public sealed class HookRun
                 if (record.Verdict.Decision != Decision.Allow)
                 {
                     this.warn?.Invoke(
-                        $"⚑ hook {point.ToWireName()} вернул {record.Verdict.Decision.ToWireName()} ({record.Verdict.Reason}) — в режиме наблюдения не применяется");
+                        $"⚑ hook {point.ToWireName()} 返回 {record.Verdict.Decision.ToWireName()}（{record.Verdict.Reason}）——观察模式下不生效");
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -117,7 +117,7 @@ public sealed class HookRun
             }
             catch (Exception ex)
             {
-                this.warn?.Invoke($"⚑ hook {point.ToWireName()} не применён: {ex.GetType().Name}: {ex.Message}");
+                this.warn?.Invoke($"⚑ hook {point.ToWireName()} 未应用：{ex.GetType().Name}: {ex.Message}");
             }
 
             return;
@@ -128,7 +128,7 @@ public sealed class HookRun
         {
             // 修改后的值不会写回消息、参数和结果——运行不会从修改后的值继续。
             throw new NotSupportedException(
-                $"хук {point.ToWireName()} вернул transform, а Freehand пока не применяет изменённое значение — запуск остановлен.");
+                $"钩子 {point.ToWireName()} 返回了 transform，但 Freehand 暂不应用修改后的值——运行已停止。");
         }
     }
 

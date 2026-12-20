@@ -79,7 +79,7 @@ public sealed class SubcommandTests : IDisposable
         var context = this.Context(input: "sk-secret-value\n");
         var code = await Subcommands.RunAsync(["login", "openai"], context);
         Assert.Equal(0, code);
-        Assert.Contains("Saved in", Out(context));
+        Assert.Contains("已保存到", Out(context));
         Assert.DoesNotContain("sk-secret-value", Out(context) + Err(context));
 
         var auth = JsonNode.Parse(File.ReadAllText(Path.Combine(this.home, "auth.json")))!.AsObject();
@@ -87,23 +87,23 @@ public sealed class SubcommandTests : IDisposable
 
         var status = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["status"], status));
-        Assert.Contains("API key OPENAI_API_KEY: saved", Out(status));
+        Assert.Contains("API 密钥 OPENAI_API_KEY：已保存", Out(status));
         Assert.DoesNotContain("sk-secret-value", Out(status));
-        Assert.Contains($"Credentials: {Path.Combine(this.home, "auth.json")}", Out(status));
+        Assert.Contains($"凭据文件：{Path.Combine(this.home, "auth.json")}", Out(status));
 
         var envStatus = this.Context(new() { ["OPENAI_API_KEY"] = "from-env" });
         Assert.Equal(0, await Subcommands.RunAsync(["status"], envStatus));
-        Assert.Contains("API key OPENAI_API_KEY: environment", Out(envStatus));
+        Assert.Contains("API 密钥 OPENAI_API_KEY：环境变量", Out(envStatus));
 
         var logout = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["logout", "openai"], logout));
-        Assert.Contains("Removed the saved OpenAI API key.", Out(logout));
+        Assert.Contains("已删除保存的 OpenAI API 密钥。", Out(logout));
         Assert.False(File.Exists(Path.Combine(this.home, "auth.json")) && File.ReadAllText(Path.Combine(this.home, "auth.json")).Contains("sk-secret-value", StringComparison.Ordinal));
 
         var none = this.Context();
         Assert.Equal(1, await Subcommands.RunAsync(["status"], none));
-        Assert.Contains("Not signed in with ChatGPT", Out(none));
-        Assert.Contains("No API keys", Out(none));
+        Assert.Contains("未登录 ChatGPT", Out(none));
+        Assert.Contains("没有 API 密钥", Out(none));
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class SubcommandTests : IDisposable
     {
         var context = this.Context(input: "sk-ant\n");
         Assert.Equal(0, await Subcommands.RunAsync(["login", "anthropic", "--default"], context));
-        Assert.Contains("New sessions use Anthropic.", Out(context));
+        Assert.Contains("新会话使用 Anthropic。", Out(context));
 
         var config = UserConfig.Read(this.home);
         Assert.Equal("anthropic", config["provider"]!.GetValue<string>());
@@ -123,18 +123,18 @@ public sealed class SubcommandTests : IDisposable
 
         var empty = this.Context(input: "\n");
         Assert.Equal(1, await Subcommands.RunAsync(["login", "openai"], empty));
-        Assert.Contains("No key given; nothing was saved.", Err(empty));
+        Assert.Contains("未输入密钥；没有保存任何内容。", Err(empty));
 
         var chatgpt = this.Context();
         LoginCommands.ChatGptLogin = (ctx, _) =>
         {
-            ctx.Out.WriteLine("Signed in with ChatGPT as test@example.com.");
+            ctx.Out.WriteLine("已登录 ChatGPT，账号 test@example.com。");
             return 0;
         };
         try
         {
             Assert.Equal(0, await Subcommands.RunAsync(["login"], chatgpt));
-            Assert.Contains("Signed in with ChatGPT as test@example.com.", Out(chatgpt));
+            Assert.Contains("已登录 ChatGPT，账号 test@example.com。", Out(chatgpt));
         }
         finally
         {
@@ -160,8 +160,8 @@ public sealed class SubcommandTests : IDisposable
 
         var sync = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["models", "--sync"], sync));
-        Assert.Contains("Synced", Out(sync));
-        Assert.Contains("model entries into", Out(sync));
+        Assert.Contains("已将", Out(sync));
+        Assert.Contains("条模型条目同步到", Out(sync));
         Assert.True(File.Exists(Path.Combine(this.home, "models.json")));
         Assert.True(JsonNode.Parse(File.ReadAllText(Path.Combine(this.home, "models.json")))!["models"]!.AsObject().Count > 0);
     }
@@ -179,11 +179,11 @@ public sealed class SubcommandTests : IDisposable
         var code = await Subcommands.RunAsync(["check", "--effort", "low"], context);
 
         Assert.Equal(0, code);
-        Assert.Contains("model for the run: m1", Out(context));
-        Assert.Contains("✓ agent run: status done after 2 model calls", Out(context));
-        Assert.Contains("✓ function tool call (bash) accepted and executed", Out(context));
-        Assert.Contains("All checks passed.", Out(context));
-        Assert.Contains("input", Out(context));
+        Assert.Contains("试运行模型：m1", Out(context));
+        Assert.Contains("✓ 智能体运行：状态 done，共 2 次模型调用", Out(context));
+        Assert.Contains("✓ 函数工具调用（bash）已被接受并执行", Out(context));
+        Assert.Contains("全部检查通过。", Out(context));
+        Assert.Contains("输入", Out(context));
     }
 
     [Fact]
@@ -198,14 +198,14 @@ public sealed class SubcommandTests : IDisposable
         Assert.Equal(0, await Subcommands.RunAsync(["skills"], untrusted));
         Assert.Contains("global-one", Out(untrusted));
         Assert.DoesNotContain("local-one", Out(untrusted));
-        Assert.Contains("This folder is not trusted", Out(untrusted));
+        Assert.Contains("此目录未受信任", Out(untrusted));
 
         ProjectContext.SetTrust(this.home, this.work, true);
         var trusted = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["skills"], trusted));
         Assert.Contains("local-one", Out(trusted));
         Assert.Contains("Project skill", Out(trusted));
-        Assert.DoesNotContain("not trusted", Out(trusted));
+        Assert.DoesNotContain("未受信任", Out(trusted));
     }
 
     [Fact]
@@ -213,16 +213,16 @@ public sealed class SubcommandTests : IDisposable
     {
         var addUrl = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["mcp", "add", "docs", "--url", "https://example.com/mcp", "--header", "Authorization=Bearer ${TOKEN}"], addUrl));
-        Assert.Contains("Added docs: https://example.com/mcp", Out(addUrl));
+        Assert.Contains("已添加 docs：https://example.com/mcp", Out(addUrl));
 
         var addStdio = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["mcp", "add", "files", "--env", "TOKEN=x", "--persistent", "--", "npx", "-y", "server"], addStdio));
-        Assert.Contains("Added files: npx -y server", Out(addStdio));
+        Assert.Contains("已添加 files：npx -y server", Out(addStdio));
 
         var list = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["mcp", "list"], list));
         Assert.Contains("docs  https://example.com/mcp", Out(list));
-        Assert.Contains("files  npx -y server (persistent)", Out(list));
+        Assert.Contains("files  npx -y server (常驻)", Out(list));
 
         var servers = UserConfig.Read(this.home)["mcp_servers"]!.AsObject();
         Assert.Equal("https://example.com/mcp", servers["docs"]!["url"]!.GetValue<string>());
@@ -233,24 +233,24 @@ public sealed class SubcommandTests : IDisposable
 
         var invalidName = this.Context();
         Assert.Equal(2, await Subcommands.RunAsync(["mcp", "add", "bad name", "--url", "https://x"], invalidName));
-        Assert.Contains("A server's name", Err(invalidName));
+        Assert.Contains("服务器名只能包含", Err(invalidName));
 
         var both = this.Context();
         Assert.Equal(2, await Subcommands.RunAsync(["mcp", "add", "x", "--url", "https://x", "--", "cmd"], both));
-        Assert.Contains("Give either --url URL", Err(both));
+        Assert.Contains("请给出 --url URL", Err(both));
 
         var badPair = this.Context();
         Assert.Equal(2, await Subcommands.RunAsync(["mcp", "add", "x", "--env", "NOEQUALS", "--", "cmd"], badPair));
-        Assert.Contains("is not NAME=VALUE", Err(badPair));
+        Assert.Contains("不是 NAME=VALUE 形式", Err(badPair));
 
         var remove = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["mcp", "remove", "docs"], remove));
-        Assert.Contains("Removed docs.", Out(remove));
+        Assert.Contains("已删除 docs。", Out(remove));
         Assert.Null(UserConfig.Read(this.home)["mcp_servers"]!["docs"]);
 
         var missing = this.Context();
         Assert.Equal(1, await Subcommands.RunAsync(["mcp", "remove", "docs"], missing));
-        Assert.Contains("No MCP server is called 'docs'.", Err(missing));
+        Assert.Contains("没有名为「docs」的 MCP 服务器。", Err(missing));
     }
 
     [Fact]
@@ -260,16 +260,16 @@ public sealed class SubcommandTests : IDisposable
 
         var unknown = this.Context();
         Assert.Equal(2, await Subcommands.RunAsync(["mcp", "tools", "nope"], unknown));
-        Assert.Contains("No MCP server is called 'nope'", Err(unknown));
-        Assert.Contains("there are: docs", Err(unknown));
+        Assert.Contains("没有名为「nope」的 MCP 服务器", Err(unknown));
+        Assert.Contains("现有：docs", Err(unknown));
 
         var badJson = this.Context();
         Assert.Equal(2, await Subcommands.RunAsync(["mcp", "call", "docs", "tool", "{oops"], badJson));
-        Assert.Contains("The arguments are not valid JSON", Err(badJson));
+        Assert.Contains("参数不是有效的 JSON", Err(badJson));
 
         var notObject = this.Context();
         Assert.Equal(2, await Subcommands.RunAsync(["mcp", "call", "docs", "tool", "[1,2]"], notObject));
-        Assert.Contains("The arguments must be a JSON object", Err(notObject));
+        Assert.Contains("参数必须是 JSON 对象", Err(notObject));
     }
 
     [Fact]
@@ -298,8 +298,8 @@ public sealed class SubcommandTests : IDisposable
         Assert.Equal(0, await Subcommands.RunAsync(["sessions"], list));
         var text = Out(list);
         Assert.Contains("20260101-120000-abcd", text);
-        Assert.Contains("3 calls", text);
-        Assert.Contains("2.50M in", text);
+        Assert.Contains("3 次调用", text);
+        Assert.Contains("2.50M 输入", text);
         Assert.Contains("Hello title", text);
         Assert.DoesNotContain("20260102-120000-zzzz", text);
 
@@ -310,7 +310,7 @@ public sealed class SubcommandTests : IDisposable
         var exported = Path.Combine(this.root, "out.md");
         var export = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["sessions", "export", "20260101", "-o", exported], export));
-        Assert.Contains($"Exported to {exported}", Out(export));
+        Assert.Contains($"已导出到 {exported}", Out(export));
         var markdown = File.ReadAllText(exported);
         Assert.Contains("# 20260101-120000-abcd", markdown);
         Assert.Contains("Hello title", markdown);
@@ -326,13 +326,13 @@ public sealed class SubcommandTests : IDisposable
 
         var yes = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["sessions", "rm", "20260101", "-y"], yes));
-        Assert.Contains("Deleted 20260101-120000-abcd", Out(yes));
+        Assert.Contains("已删除 20260101-120000-abcd", Out(yes));
         Assert.False(Directory.Exists(sessionDir));
         Assert.False(Directory.Exists(Path.Combine(this.home, "trace", "20260101-120000-abcd")));
 
         var ambiguous = this.Context();
         Assert.Equal(1, await Subcommands.RunAsync(["sessions", "export", "nope"], ambiguous));
-        Assert.Contains("No single session matches", Err(ambiguous));
+        Assert.Contains("没有唯一匹配", Err(ambiguous));
     }
 
     [Fact]
@@ -355,10 +355,10 @@ public sealed class SubcommandTests : IDisposable
         var summary = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["trace"], summary));
         var text = Out(summary);
-        Assert.Contains("s-trace · 2 requests (0 failed) · 1 context edits", text);
-        Assert.Contains("edit (mid-turn): 1 items removed, 1 written, 1 in the transcript after it", text);
-        Assert.Contains("   1     1      1     1  ok · 1,234 in, 56 out", text);
-        Assert.Contains("   2     2      1     0  no outcome (cut short)", text);
+        Assert.Contains("s-trace · 2 个请求（0 个失败）· 1 次上下文编辑", text);
+        Assert.Contains("编辑（mid-turn）：移除 1 条，写入 1 条，之后记录中共 1 条", text);
+        Assert.Contains("   1     1      1     1  ok · 输入 1,234，输出 56", text);
+        Assert.Contains("   2     2      1     0  无结果（被中断）", text);
         Assert.Contains("freehand trace ID --request N", text);
 
         var request = this.Context();
@@ -369,15 +369,15 @@ public sealed class SubcommandTests : IDisposable
 
         var verify = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["trace", "s-trace", "--verify"], verify));
-        Assert.Contains("2 of 2 requests rebuild exactly as sent", Out(verify));
+        Assert.Contains("2 个请求中有 2 个能按发送时原样重建", Out(verify));
 
         var missing = this.Context();
         Assert.Equal(1, await Subcommands.RunAsync(["trace", "s-trace", "--request", "9"], missing));
-        Assert.Contains("No request 9; this session has 1 to 2.", Err(missing));
+        Assert.Contains("没有第 9 号请求；此会话共有 1 到 2 号。", Err(missing));
 
         var absent = this.Context();
         Assert.Equal(1, await Subcommands.RunAsync(["trace", "nope"], absent));
-        Assert.Contains("No single session matches", Err(absent));
+        Assert.Contains("没有唯一匹配", Err(absent));
     }
 
     [Fact]
@@ -411,19 +411,19 @@ public sealed class SubcommandTests : IDisposable
         var dry = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["gc", "--dry-run"], dry));
         var dryText = Out(dry);
-        Assert.Contains("would remove trash/old-1", dryText);
-        Assert.Contains("would remove trace/orphan (orphaned)", dryText);
-        Assert.Contains("would remove sessions/s1/log/outputs", dryText);
-        Assert.Contains("would remove snapshots/repo1 (missing workdir)", dryText);
-        Assert.Contains("would remove web.log.1", dryText);
-        Assert.Contains("Would free", dryText);
+        Assert.Contains("将删除 trash/old-1", dryText);
+        Assert.Contains("将删除 trace/orphan（孤儿）", dryText);
+        Assert.Contains("将删除 sessions/s1/log/outputs", dryText);
+        Assert.Contains("将删除 snapshots/repo1（工作目录已不存在）", dryText);
+        Assert.Contains("将删除 web.log.1", dryText);
+        Assert.Contains("可释放", dryText);
         Assert.True(Directory.Exists(trashOld));
 
         var run = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["gc"], run));
         var runText = Out(run);
-        Assert.Contains("removed trash/old-1", runText);
-        Assert.Contains("Freed", runText);
+        Assert.Contains("已删除 trash/old-1", runText);
+        Assert.Contains("已释放", runText);
         Assert.False(Directory.Exists(trashOld));
         Assert.True(Directory.Exists(trashNew));
         Assert.False(Directory.Exists(Path.Combine(this.home, "trace", "orphan")));
@@ -435,7 +435,7 @@ public sealed class SubcommandTests : IDisposable
 
         var empty = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["gc"], empty));
-        Assert.Contains("Nothing to clean (threshold: 30 days).", Out(empty));
+        Assert.Contains("没有可清理的内容（阈值：30 天）。", Out(empty));
 
         Assert.Equal("http://***@proxy:8080", MaintenanceCommands.ProxyDisplay("http://user:pass@proxy:8080"));
         Assert.Equal("http://proxy:8080", MaintenanceCommands.ProxyDisplay("http://proxy:8080"));
@@ -467,14 +467,14 @@ public sealed class SubcommandTests : IDisposable
         var text = Out(context);
         Assert.Equal(0, code);
         Assert.Contains("Freehand", text);
-        Assert.Contains("doctor (", text);
+        Assert.Contains("自检（", text);
         Assert.Contains("✓ credentials", text);
         Assert.Contains("✓ proxy", text);
         Assert.Contains("HTTPS_PROXY=http://***@proxy:8080", text);
         Assert.DoesNotContain("user:pass", text);
         Assert.Contains("editor=", text);
         Assert.Contains("disk", text);
-        Assert.Contains("0 B (empty)", text);
+        Assert.Contains("0 B（空）", text);
     }
 
     [Fact]
@@ -491,7 +491,7 @@ public sealed class SubcommandTests : IDisposable
         var context = this.Context();
         Assert.Equal(0, await Subcommands.RunAsync(["stats", "--by-model"], context));
         var text = Out(context);
-        Assert.Contains("Token use in the last 7 days", text);
+        Assert.Contains("最近 7 天的 Token 用量", text);
         Assert.Contains("Freehand · test-model", text);
         Assert.Contains("1.00M", text);
         Assert.Contains("25%", text);
@@ -504,7 +504,7 @@ public sealed class SubcommandTests : IDisposable
             Env = _ => null,
         };
         Assert.Equal(0, await Subcommands.RunAsync(["stats"], emptyContext));
-        Assert.Contains("Nothing recorded in this period.", Out(emptyContext));
+        Assert.Contains("此时间段内没有记录。", Out(emptyContext));
     }
 
     [Fact]

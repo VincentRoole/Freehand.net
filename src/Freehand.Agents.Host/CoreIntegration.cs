@@ -60,7 +60,7 @@ public static class CoreIntegration
 
         return userHooks.PreBashHook(session, workingDirectory, reason =>
         {
-            var line = HookStubs.Secrets().Replace(journal.Mask($"⚑ hook pre_bash запретил команду: {reason}"), "$1***");
+            var line = HookStubs.Secrets().Replace(journal.Mask($"⚑ hook pre_bash 已阻止命令：{reason}"), "$1***");
             journal.Write(LogEventLevel.Information, line);
             show?.Invoke(line);
         });

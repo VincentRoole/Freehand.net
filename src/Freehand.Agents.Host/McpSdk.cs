@@ -27,7 +27,7 @@ public static class McpSdk
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https"))
             {
-                throw new McpCliException($"неверный URL «{url}»: нужен http или https");
+                throw new McpCliException($"URL「{url}」无效：需要 http 或 https");
             }
 
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -57,8 +57,8 @@ public static class McpSdk
             {
                 http.Dispose();
                 throw new McpCliException(connectionTimeout.IsCancellationRequested
-                    ? $"no answer from the server in {timeout:g} seconds"
-                    : $"could not reach {url} ({ex.Message})");
+                    ? $"服务器在 {timeout:g} 秒内没有响应"
+                    : $"无法连接 {url}（{ex.Message}）");
             }
         }
 
@@ -82,7 +82,7 @@ public static class McpSdk
         var resolved = McpCommand.Resolve(command, serverDirectory, context.WorkingDirectory, searchPath);
         if (resolved is null)
         {
-            throw new McpCliException($"could not start `{McpCli.Describe(spec)}` (command not found)");
+            throw new McpCliException($"无法启动 `{McpCli.Describe(spec)}`（找不到命令）");
         }
 
         var (launchCommand, launchArguments) = McpCommand.Launch(command, resolved, commandArgs);
@@ -101,8 +101,8 @@ public static class McpSdk
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             throw new McpCliException(connectionTimeout.IsCancellationRequested
-                ? $"could not start `{McpCli.Describe(spec)}` (no answer in {timeout:g} seconds)"
-                : $"could not start `{McpCli.Describe(spec)}` ({ex.Message})");
+                ? $"无法启动 `{McpCli.Describe(spec)}`（{timeout:g} 秒内没有响应）"
+                : $"无法启动 `{McpCli.Describe(spec)}`（{ex.Message}）");
         }
     }
 
@@ -134,7 +134,7 @@ public static class McpSdk
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new McpCliException($"no answer from the server in {timeout:g} seconds");
+            throw new McpCliException($"服务器在 {timeout:g} 秒内没有响应");
         }
     }
 
@@ -163,7 +163,7 @@ public static class McpSdk
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new McpCliException($"no answer from the server in {timeout:g} seconds");
+            throw new McpCliException($"服务器在 {timeout:g} 秒内没有响应");
         }
         catch (McpException ex)
         {

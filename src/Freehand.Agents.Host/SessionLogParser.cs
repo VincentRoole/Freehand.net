@@ -32,7 +32,7 @@ public static class SessionLogParser
         @"\[harness\] turn (\d+) \| context ([\d,]+) / ([\d,]+) tokens \| total in ([\d,]+) \(cached ([\d,]+)\) out ([\d,]+) \| ([\d.]+) min elapsed",
         RegexOptions.Compiled);
     private static readonly Regex ConnectionPattern = new(
-        @"подключение (\S+) \(([^)]*)\), модель (.+?), лимит", RegexOptions.Compiled);
+        @"连接 (\S+)（([^）]*)），模型 (.+?)，上下文窗口", RegexOptions.Compiled);
     private static readonly Regex NameArgument = new(@"""name""\s*:\s*""([^""]+)""", RegexOptions.Compiled);
     private static readonly Regex ExitResult = new(@"^\s*\[exit (-?\d+),\s*([\d.]+)s\]", RegexOptions.Compiled);
     private static readonly Regex ToolResult = new(@"^\s*\[([^,\]]+),\s*([\d.]+)s\]", RegexOptions.Compiled);
@@ -44,7 +44,7 @@ public static class SessionLogParser
     {
         var connection = records.Select(r => ConnectionPattern.Match(r.Text)).FirstOrDefault(m => m.Success);
         var switches = records
-            .Where(r => r.Text.Contains("переключение модели ->", StringComparison.Ordinal))
+            .Where(r => r.Text.Contains("切换模型 ->", StringComparison.Ordinal))
             .Select(r => $"{r.Time:HH:mm:ss} {r.Text[(r.Text.IndexOf("->", StringComparison.Ordinal) + 2)..].Trim()}")
             .ToList();
 
@@ -98,7 +98,7 @@ public static class SessionLogParser
                     isBash: true,
                     time: r.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
                     tool: "bash",
-                    kind: "оболочка",
+                    kind: "shell",
                     server: "—",
                     skill: null,
                     text: Truncate(r.Text[2..].Trim(), MaxSnippetLength));
@@ -114,15 +114,15 @@ public static class SessionLogParser
                 var tool = parts.Length > 0 ? parts[0] : string.Empty;
                 var args = parts.Length > 1 ? Truncate(NormalizeInline(parts[1]), MaxSnippetLength) : string.Empty;
                 var isBuiltin = BuiltinTools.Contains(tool, StringComparer.OrdinalIgnoreCase);
-                var kind = isBuiltin ? "встроенный" : "MCP";
+                var kind = isBuiltin ? "内置" : "MCP";
                 var server = isBuiltin
                     ? "—"
-                    : (toolServers.TryGetValue(tool, out var srv) ? srv : "неизвестен");
+                    : (toolServers.TryGetValue(tool, out var srv) ? srv : "未知");
                 string? skill = null;
                 if (tool is "load_skill" or "save_skill" or "search_skills")
                 {
                     var argMatch = NameArgument.Match(r.Text);
-                    skill = string.IsNullOrEmpty(argMatch.Groups[1].Value) ? "(без имени)" : argMatch.Groups[1].Value;
+                    skill = string.IsNullOrEmpty(argMatch.Groups[1].Value) ? "（未命名）" : argMatch.Groups[1].Value;
                 }
 
                 var ev = new PendingEvent(
@@ -316,14 +316,14 @@ public static class SessionLogParser
         // 工具汇总表：bash + 内置 + MCP。
         var tools = new List<ToolRow>();
         tools.Add(toolAgg.TryGetValue("bash", out var bashAgg)
-            ? new ToolRow("bash", "оболочка", "—", bashAgg.Calls, bashAgg.TurnInputTokens, bashAgg.TurnOutputTokens, bashAgg.ContextAddedTokens)
-            : new ToolRow("bash", "оболочка", "—", 0, 0, 0, 0));
+            ? new ToolRow("bash", "shell", "—", bashAgg.Calls, bashAgg.TurnInputTokens, bashAgg.TurnOutputTokens, bashAgg.ContextAddedTokens)
+            : new ToolRow("bash", "shell", "—", 0, 0, 0, 0));
 
         foreach (var b in BuiltinTools)
         {
             tools.Add(toolAgg.TryGetValue(b, out var bAgg)
-                ? new ToolRow(b, "встроенный", "—", bAgg.Calls, bAgg.TurnInputTokens, bAgg.TurnOutputTokens, bAgg.ContextAddedTokens)
-                : new ToolRow(b, "встроенный", "—", 0, 0, 0, 0));
+                ? new ToolRow(b, "内置", "—", bAgg.Calls, bAgg.TurnInputTokens, bAgg.TurnOutputTokens, bAgg.ContextAddedTokens)
+                : new ToolRow(b, "内置", "—", 0, 0, 0, 0));
         }
 
         tools.AddRange(toolAgg.Values

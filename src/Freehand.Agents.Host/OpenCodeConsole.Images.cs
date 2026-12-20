@@ -54,7 +54,7 @@ public sealed partial class OpenCodeConsole
 
             if (images.Count >= ImageAttachments.ImagesMax)
             {
-                problems.Add($"Only {ImageAttachments.ImagesMax} images can be attached per message.");
+                problems.Add($"每条消息最多附加 {ImageAttachments.ImagesMax} 张图片。");
                 break;
             }
 
@@ -65,12 +65,12 @@ public sealed partial class OpenCodeConsole
             }
             catch (ArgumentException ex)
             {
-                problems.Add($"{stored.Label} was not attached ({ex.Message})");
+                problems.Add($"{stored.Label} 未附加（{ex.Message}）");
                 continue;
             }
 
             images.Add((stored.Label, prepared));
-            labels.Add($"[Image #{n}] {stored.Label} · {prepared.Length / 1024} КБ");
+            labels.Add($"[Image #{n}] {stored.Label} · {prepared.Length / 1024} KB");
             if (consume)
             {
                 this.attachedImages.Remove(n);
@@ -84,7 +84,7 @@ public sealed partial class OpenCodeConsole
         {
             images.Add((Path.GetFileName(path), data));
             var shown = Path.GetRelativePath(this.workingDirectory, path);
-            labels.Add($"{shown} · {data.Length / 1024} КБ");
+            labels.Add($"{shown} · {data.Length / 1024} KB");
         }
 
         return (images, labels, problems);
@@ -96,7 +96,7 @@ public sealed partial class OpenCodeConsole
         var data = ClipboardImage.TryReadPng();
         if (data is null)
         {
-            this.WriteTranscript($"{Dim}В буфере обмена нет картинки (Ctrl+V вставляет текст).{Reset}");
+            this.WriteTranscript($"{Dim}剪贴板中没有图片（Ctrl+V 会粘贴文本）。{Reset}");
             return null;
         }
 
@@ -107,7 +107,7 @@ public sealed partial class OpenCodeConsole
         }
         catch (ArgumentException ex)
         {
-            this.WriteTranscript($"{Yellow}clipboard не приложен ({ex.Message}){Reset}");
+            this.WriteTranscript($"{Yellow}剪贴板图片未附加（{ex.Message}）{Reset}");
             return null;
         }
 
@@ -119,7 +119,7 @@ public sealed partial class OpenCodeConsole
 
         if (this.attachedImages.Count >= ImageAttachments.ImagesMax)
         {
-            this.WriteTranscript($"{Yellow}Only {ImageAttachments.ImagesMax} images can be attached per message.{Reset}");
+            this.WriteTranscript($"{Yellow}每条消息最多附加 {ImageAttachments.ImagesMax} 张图片。{Reset}");
             return null;
         }
 

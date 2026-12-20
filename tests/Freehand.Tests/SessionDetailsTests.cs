@@ -22,7 +22,7 @@ public sealed class SessionDetailsTests
         Directory.CreateDirectory(logs);
         File.WriteAllText(Path.Combine(prev, "context.json"), """{"items":[{"role":"user","contents":[{"$type":"text","text":"hi"}]},{"role":"assistant","contents":[{"$type":"text","text":"ok"}]}]}""");
         File.WriteAllText(Path.Combine(logs, "freehand-20261215.log"), """
-            2026-12-15 10:59:29.731 +05:00 [INF] freehand-agents: режим Freehand, подключение anthropic (Anthropic), модель claude-haiku-5-5, лимит контекста 200000, лимит ответа 16000
+            2026-12-15 10:59:29.731 +05:00 [INF] freehand-agents: 模式 Freehand，连接 anthropic（Anthropic），模型 claude-haiku-5-5，上下文窗口 200000，输出上限 16000
             2026-12-15 11:00:29.403 +05:00 [INF] $ ls -la
             2026-12-15 11:00:29.739 +05:00 [INF]   [exit 0, 0.3s]
             2026-12-15 11:00:29.748 +05:00 [INF] [harness] turn 1 | context 5,070 / 200,000 tokens | total in 5,070 (cached 0) out 247 | 0.1 min elapsed
@@ -41,14 +41,14 @@ public sealed class SessionDetailsTests
         var report = SessionDetails.Analyze(prev, "20261215-111525-f1682d58", logs, toolServers);
         var text = string.Join("\n", SessionDetails.Render(report, includeDetails: true));
 
-        Assert.Contains("Ходов в журнале", text);
+        Assert.Contains("日志中的回合数", text);
         Assert.Contains("57,257", text);
         Assert.Contains("5,000", text);
         Assert.Contains("mcp-search", text);
         Assert.Contains("mcp_search_and_read", text);
         Assert.Contains("tetris", text);
-        Assert.Contains("оболочка", text);
-        Assert.Contains("Сообщений пользователя", text);
+        Assert.Contains("shell", text);
+        Assert.Contains("用户消息数", text);
         Assert.Contains("ls -la", text);
         Assert.DoesNotContain("bash_outside_window", text);
 
@@ -107,11 +107,11 @@ public sealed class SessionDetailsTests
             "Anthropic",
             "claude-haiku-5-5",
             [],
-            ["Сделай тетрис"],
+            ["做个俄罗斯方块"],
             new SessionTotals(1, 5070, 100, 247, 5070, 200000, 0.1, null, 7, 5, 5, 2, 0, 1),
             [new TurnRow(1, "11:00:29", 5070, 200000, 5070, 5070, 5070, 100, 100, 247, 247, 0.1, ["bash", "mcp_search_and_read"])],
             [
-                new ToolRow("bash", "оболочка", "—", 2, 2000, 100, 500),
+                new ToolRow("bash", "shell", "—", 2, 2000, 100, 500),
                 new ToolRow("mcp_search_and_read", "MCP", "mcp-search", 1, 3070, 147, 1200),
             ],
             [new SkillRow("tetris", "load_skill", 1, 1500, 80, 900)],
@@ -140,7 +140,7 @@ public sealed class SessionDetailsTests
         var loaded = store.Get("20261215-105929");
         Assert.NotNull(loaded);
         Assert.Equal("ls -la", Assert.Single(loaded!.Commands).Command);
-        Assert.Equal("Сделай тетрис", Assert.Single(loaded.Prompts));
+        Assert.Equal("做个俄罗斯方块", Assert.Single(loaded.Prompts));
 
         // 检查对 session_details 表中 JSON 字段的直接 SQL SELECT。
         using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString()))

@@ -45,7 +45,7 @@ public sealed partial class OpenCodeConsole
     {
         if (this.voice is null)
         {
-            this.WriteTranscript($"{Yellow}Голосовой ввод недоступен (отключён в Freehand:Voice:Enabled или неподдерживаемая ОС).{Reset}");
+            this.WriteTranscript($"{Yellow}语音输入不可用（Freehand:Voice:Enabled 已关闭，或系统不支持）。{Reset}");
             return false;
         }
 
@@ -67,8 +67,8 @@ public sealed partial class OpenCodeConsole
         catch (Exception ex)
         {
             this.voice.PreviewChanged -= OnPreview;
-            this.activity = "Готов";
-            this.WriteTranscript($"{Red}Не удалось запустить запись с микрофона: {ex.Message}{Reset}");
+            this.activity = "就绪";
+            this.WriteTranscript($"{Red}无法启动麦克风录音：{ex.Message}{Reset}");
             return false;
         }
 
@@ -81,7 +81,7 @@ public sealed partial class OpenCodeConsole
             {
                 this.RefreshDimensions();
                 var elapsed = clock.Elapsed;
-                this.activity = $"● Запись {elapsed:mm\\:ss} (Alt+D стоп, Enter отправка, Esc отмена)";
+                this.activity = $"● 录音 {elapsed:mm\\:ss}（Alt+D 停止，Enter 发送，Esc 取消）";
                 var preview = Volatile.Read(ref latestPreview);
                 var (previewText, previewCursor) = InsertVoiceText(prefix, suffix, preview);
                 this.RenderFooter(PreviewLine(previewText, previewCursor));
@@ -114,7 +114,7 @@ public sealed partial class OpenCodeConsole
 
             if (cancelled)
             {
-                this.activity = "Отмена записи…";
+                this.activity = "取消录音…";
                 this.RenderStatusOnly();
                 await this.voice.CancelDictationAsync();
                 editor.Load(prefix + suffix);
@@ -122,7 +122,7 @@ public sealed partial class OpenCodeConsole
                 return false;
             }
 
-            this.activity = "Распознавание…";
+            this.activity = "识别中…";
             this.RenderStatusOnly();
             var finalText = await this.voice.StopDictationAsync();
             var (combined, nextCursor) = InsertVoiceText(prefix, suffix, finalText);
@@ -133,7 +133,7 @@ public sealed partial class OpenCodeConsole
         catch (Exception ex)
         {
             this.journal.Error(ex);
-            this.WriteTranscript($"{Red}Ошибка голосового ввода: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}语音输入错误：{ex.Message}{Reset}");
             editor.Load(prefix + suffix);
             editor.MoveTo(prefix.Length);
             return false;
@@ -141,7 +141,7 @@ public sealed partial class OpenCodeConsole
         finally
         {
             this.voice.PreviewChanged -= OnPreview;
-            this.activity = "Готов";
+            this.activity = "就绪";
             this.RenderStatusOnly();
         }
     }
@@ -153,12 +153,12 @@ public sealed partial class OpenCodeConsole
             return false;
         }
 
-        this.WriteTranscript($"{Cyan}Скачивание ASR-модели {model.Id} в {this.voice.ModelsRoot}…{Reset} {Dim}(Esc — отмена){Reset}");
+        this.WriteTranscript($"{Cyan}正在下载 ASR 模型 {model.Id} 到 {this.voice.ModelsRoot}…{Reset} {Dim}（Esc 取消）{Reset}");
         using var cts = new CancellationTokenSource();
         var progress = new Progress<DownloadProgress>(p =>
         {
             var pct = p.TotalBytes > 0 ? Math.Min(100, (int)(p.BytesDownloaded * 100 / p.TotalBytes)) : 0;
-            this.activity = $"Загрузка ASR ({p.FileIndex + 1}/{p.FileCount}): {pct}%";
+            this.activity = $"下载 ASR（{p.FileIndex + 1}/{p.FileCount}）：{pct}%";
         });
 
         var downloadTask = this.voice.EnsureModelAvailableAsync(progress, cts.Token);
@@ -181,23 +181,23 @@ public sealed partial class OpenCodeConsole
             }
 
             await downloadTask;
-            this.WriteTranscript($"{Green}✓ ASR-модель {model.Id} готова.{Reset}");
+            this.WriteTranscript($"{Green}✓ ASR 模型 {model.Id} 已就绪。{Reset}");
             return true;
         }
         catch (OperationCanceledException)
         {
-            this.WriteTranscript($"{Yellow}Загрузка ASR-модели отменена.{Reset}");
+            this.WriteTranscript($"{Yellow}已取消下载 ASR 模型。{Reset}");
             return false;
         }
         catch (Exception ex)
         {
             this.journal.Error(ex);
-            this.WriteTranscript($"{Red}Не удалось скачать ASR-модель: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}无法下载 ASR 模型：{ex.Message}{Reset}");
             return false;
         }
         finally
         {
-            this.activity = "Готов";
+            this.activity = "就绪";
             this.RenderStatusOnly();
         }
     }
@@ -206,7 +206,7 @@ public sealed partial class OpenCodeConsole
     {
         if (this.voice is null)
         {
-            this.WriteTranscript($"{Yellow}Голосовой ввод отключён или не поддерживается на этой платформе.{Reset}");
+            this.WriteTranscript($"{Yellow}语音输入已关闭，或此平台不支持。{Reset}");
             return;
         }
 
@@ -217,24 +217,24 @@ public sealed partial class OpenCodeConsole
         switch (sub)
         {
             case "status":
-                var installedLabel = this.voice.IsCurrentModelAvailable ? $"{Green}установлена{Reset}" : $"{Yellow}не скачана{Reset}";
-                var micName = this.voice.CurrentMic?.FriendlyName ?? "(не найден)";
-                this.WriteTranscript($"{Bold}Голосовой ввод (Alt+D):{Reset}");
-                this.WriteTranscript($"  Каталог моделей: {this.voice.ModelsRoot}");
-                this.WriteTranscript($"  ASR-модель:      {Bold}{this.voice.CurrentModel.Id}{Reset} ({installedLabel})");
-                this.WriteTranscript($"  Микрофон:        {micName}");
-                this.WriteTranscript($"  {Dim}Подкоманды: /voice devices | /voice mic <номер|имя> | /voice models | /voice model <id>{Reset}");
+                var installedLabel = this.voice.IsCurrentModelAvailable ? $"{Green}已安装{Reset}" : $"{Yellow}未下载{Reset}";
+                var micName = this.voice.CurrentMic?.FriendlyName ?? "（未找到）";
+                this.WriteTranscript($"{Bold}语音输入（Alt+D）：{Reset}");
+                this.WriteTranscript($"  模型目录：{this.voice.ModelsRoot}");
+                this.WriteTranscript($"  ASR 模型：       {Bold}{this.voice.CurrentModel.Id}{Reset}（{installedLabel}）");
+                this.WriteTranscript($"  麦克风：         {micName}");
+                this.WriteTranscript($"  {Dim}子命令：/voice devices | /voice mic <编号|名称> | /voice models | /voice model <id>{Reset}");
                 return;
 
             case "devices":
                 var devices = this.voice.EnumerateMicrophones();
                 if (devices.Count == 0)
                 {
-                    this.WriteTranscript($"{Yellow}Активные микрофоны не найдены.{Reset}");
+                    this.WriteTranscript($"{Yellow}未找到可用的麦克风。{Reset}");
                     return;
                 }
 
-                this.WriteTranscript($"{Bold}Доступные микрофоны ({devices.Count}):{Reset}");
+                this.WriteTranscript($"{Bold}可用麦克风（{devices.Count}）：{Reset}");
                 for (var i = 0; i < devices.Count; i++)
                 {
                     var d = devices[i];
@@ -247,26 +247,26 @@ public sealed partial class OpenCodeConsole
             case "mic":
                 if (string.IsNullOrWhiteSpace(rest))
                 {
-                    this.WriteTranscript($"{Yellow}Укажите номер или часть имени микрофона: /voice mic <номер|имя>{Reset}");
+                    this.WriteTranscript($"{Yellow}请指定麦克风的编号或名称的一部分：/voice mic <编号|名称>{Reset}");
                     return;
                 }
 
                 var selectedMic = this.voice.SelectMicrophone(rest);
                 if (selectedMic is null)
                 {
-                    this.WriteTranscript($"{Yellow}Микрофон «{rest}» не найден. Список: /voice devices{Reset}");
+                    this.WriteTranscript($"{Yellow}未找到麦克风「{rest}」。列表：/voice devices{Reset}");
                     return;
                 }
 
-                this.WriteTranscript($"{Green}✓ Выбран микрофон:{Reset} {selectedMic.FriendlyName}");
+                this.WriteTranscript($"{Green}✓ 已选择麦克风：{Reset} {selectedMic.FriendlyName}");
                 return;
 
             case "models":
-                this.WriteTranscript($"{Bold}ASR-модели ({this.voice.ModelsRoot}):{Reset}");
+                this.WriteTranscript($"{Bold}ASR 模型（{this.voice.ModelsRoot}）：{Reset}");
                 foreach (var m in ModelCatalog.All)
                 {
                     var marker = m.Id == this.voice.CurrentModel.Id ? $"{Green}●{Reset}" : " ";
-                    var state = this.voice.IsModelInstalled(m) ? $"{Green}[установлена]{Reset}" : $"{Dim}[не скачана]{Reset}";
+                    var state = this.voice.IsModelInstalled(m) ? $"{Green}[已安装]{Reset}" : $"{Dim}[未下载]{Reset}";
                     this.WriteTranscript($"  {marker} {Cyan}{m.Id}{Reset} — {m.DisplayName} {state}");
                 }
 
@@ -275,14 +275,14 @@ public sealed partial class OpenCodeConsole
             case "model":
                 if (string.IsNullOrWhiteSpace(rest))
                 {
-                    this.WriteTranscript($"{Yellow}Укажите id модели: /voice model <id>. Список: /voice models{Reset}");
+                    this.WriteTranscript($"{Yellow}请指定模型 id：/voice model <id>。列表：/voice models{Reset}");
                     return;
                 }
 
                 var targetModel = ModelCatalog.TryFind(rest);
                 if (targetModel is null)
                 {
-                    this.WriteTranscript($"{Yellow}Неизвестная ASR-модель «{rest}». Список: /voice models{Reset}");
+                    this.WriteTranscript($"{Yellow}未知的 ASR 模型「{rest}」。列表：/voice models{Reset}");
                     return;
                 }
 
@@ -290,35 +290,35 @@ public sealed partial class OpenCodeConsole
                 {
                     if (!this.voice.IsModelInstalled(targetModel))
                     {
-                        this.WriteTranscript($"{Cyan}Скачивание {targetModel.Id} в {this.voice.ModelsRoot}…{Reset}");
+                        this.WriteTranscript($"{Cyan}正在下载 {targetModel.Id} 到 {this.voice.ModelsRoot}…{Reset}");
                     }
 
-                    this.activity = $"Загрузка ASR {targetModel.Id}…";
+                    this.activity = $"下载 ASR {targetModel.Id}…";
                     this.RenderStatusOnly();
                     var progress = new Progress<DownloadProgress>(p =>
                     {
                         var pct = p.TotalBytes > 0 ? Math.Min(100, (int)(p.BytesDownloaded * 100 / p.TotalBytes)) : 0;
-                        this.activity = $"Загрузка ASR ({p.FileIndex + 1}/{p.FileCount}): {pct}%";
+                        this.activity = $"下载 ASR（{p.FileIndex + 1}/{p.FileCount}）：{pct}%";
                         this.RenderStatusOnly();
                     });
                     await this.voice.SwitchModelAsync(targetModel, progress, CancellationToken.None);
-                    this.WriteTranscript($"{Green}✓ Активная ASR-модель:{Reset} {Bold}{targetModel.Id}{Reset}");
+                    this.WriteTranscript($"{Green}✓ 当前 ASR 模型：{Reset} {Bold}{targetModel.Id}{Reset}");
                 }
                 catch (Exception ex)
                 {
                     this.journal.Error(ex);
-                    this.WriteTranscript($"{Red}Не удалось переключить ASR-модель: {ex.Message}{Reset}");
+                    this.WriteTranscript($"{Red}无法切换 ASR 模型：{ex.Message}{Reset}");
                 }
                 finally
                 {
-                    this.activity = "Готов";
+                    this.activity = "就绪";
                     this.RenderStatusOnly();
                 }
 
                 return;
 
             default:
-                this.WriteTranscript($"{Yellow}Неизвестная подкоманда /voice «{sub}». Доступно: status, devices, mic, models, model.{Reset}");
+                this.WriteTranscript($"{Yellow}未知的 /voice 子命令「{sub}」。可用：status、devices、mic、models、model。{Reset}");
                 return;
         }
     }

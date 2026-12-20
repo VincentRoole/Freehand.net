@@ -81,7 +81,7 @@ public static partial class SessionDetails
         var context = ReadContext(sessionDirectory);
         var lastTurn = log.Turns.Count == 0 ? null : log.Turns[^1];
         var bashCalls = log.Tools[0].Calls;
-        var builtinCalls = log.Tools.Where(t => t.Kind == "встроенный").Sum(t => t.Calls);
+        var builtinCalls = log.Tools.Where(t => t.Kind == "内置").Sum(t => t.Calls);
         var mcpCalls = log.Tools.Where(t => t.Kind == "MCP").Sum(t => t.Calls);
 
         var totals = new SessionTotals(
@@ -131,20 +131,20 @@ public static partial class SessionDetails
     {
         var lines = new List<string>
         {
-            $"Детализация сессии {report.Name}",
-            $"Период: {report.Start:yyyy-MM-dd HH:mm:ss} — {(report.End is null ? "не закрыта" : report.End.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))}",
+            $"会话详情 {report.Name}",
+            $"时间范围：{report.Start:yyyy-MM-dd HH:mm:ss} — {(report.End is null ? "未结束" : report.End.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))}",
             report.Connection.Length == 0
-                ? "Модель: в журнале не найдена"
-                : $"Провайдер: {report.Connection} ({report.Provider}), модель: {report.Model}",
+                ? "模型：日志中未找到"
+                : $"提供方：{report.Connection}（{report.Provider}），模型：{report.Model}",
         };
         if (report.ModelSwitches.Count > 0)
         {
-            lines.Add($"Смены модели: {report.ModelSwitches.Count} ({string.Join("; ", report.ModelSwitches)})");
+            lines.Add($"模型切换：{report.ModelSwitches.Count} 次（{string.Join("；", report.ModelSwitches)}）");
         }
 
         if (report.Prompts.Count > 0)
         {
-            lines.Add($"Задача: {SessionLogParser.Truncate(report.Prompts[0], 140)}");
+            lines.Add($"任务：{SessionLogParser.Truncate(report.Prompts[0], 140)}");
         }
 
         lines.Add(string.Empty);
@@ -162,10 +162,10 @@ public static partial class SessionDetails
         }
 
         lines.Add(string.Empty);
-        lines.Add("Стоимость в журнале не записывается — смотрите счёт провайдера.");
+        lines.Add("日志不记录费用——请查看提供方的账单。");
         if (!includeDetails && (report.Commands.Count > 0 || report.ToolCalls.Count > 0))
         {
-            lines.Add($"Для списка команд и вызовов выполните: /details full {report.Name} или /details commands {report.Name}");
+            lines.Add($"查看命令与调用列表请执行：/details full {report.Name} 或 /details commands {report.Name}");
         }
 
         return lines;
@@ -176,8 +176,8 @@ public static partial class SessionDetails
     {
         var lines = new List<string>
         {
-            $"Команды и вызовы сессии {report.Name}",
-            $"Период: {report.Start:yyyy-MM-dd HH:mm:ss} — {(report.End is null ? "не закрыта" : report.End.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))}",
+            $"会话的命令与调用 {report.Name}",
+            $"时间范围：{report.Start:yyyy-MM-dd HH:mm:ss} — {(report.End is null ? "未结束" : report.End.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))}",
             string.Empty,
         };
         AddCommandsTable(lines, report.Commands);

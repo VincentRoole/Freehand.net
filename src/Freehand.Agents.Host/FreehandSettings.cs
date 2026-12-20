@@ -203,12 +203,12 @@ public sealed class HyperlightSettings
             "js" or "javascript" => HyperlightBackendKind.JavaScript,
             "wasm" or "aot" => HyperlightBackendKind.Wasm,
             var unknown => throw new ArgumentException(
-                $"неверный бэкенд Hyperlight «{unknown}»: допустимы python, js, wasm"),
+                $"Hyperlight 后端「{unknown}」无效：只能是 python、js 或 wasm"),
         };
 
         if (this.ExecutionTimeoutSeconds is <= 0)
         {
-            throw new ArgumentException("Hyperlight:ExecutionTimeoutSeconds должен быть больше нуля");
+            throw new ArgumentException("Hyperlight:ExecutionTimeoutSeconds 必须大于零");
         }
 
         var mounts = this.FileMounts
@@ -594,7 +594,7 @@ public sealed class FreehandSettings
             "on" or "true" or "medium" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.Medium, Output = ReasoningOutput.Full },
             "high" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.High, Output = ReasoningOutput.Full },
             "extrahigh" or "xhigh" or "max" => new ReasoningOptions { Effort = Microsoft.Extensions.AI.ReasoningEffort.ExtraHigh, Output = ReasoningOutput.Full },
-            _ => throw new ArgumentException($"неверный уровень рассуждений «{effort}»: допустимы off, low, medium, high, extrahigh, xhigh, max"),
+            _ => throw new ArgumentException($"推理强度「{effort}」无效：只能是 off、low、medium、high、extrahigh、xhigh 或 max"),
         };
     }
 
@@ -646,18 +646,18 @@ public sealed class FreehandSettings
         if (connection is null)
         {
             throw new ArgumentException(
-                $"неизвестное подключение «{targetProvider}» (Freehand:Provider). "
-                + $"Есть в Freehand:Providers: {string.Join(", ", this.Providers.Keys.Order(StringComparer.OrdinalIgnoreCase))}");
+                $"未知连接「{targetProvider}」（Freehand:Provider）。"
+                + $"Freehand:Providers 中有：{string.Join(", ", this.Providers.Keys.Order(StringComparer.OrdinalIgnoreCase))}");
         }
 
         var provider = Types.FirstOrDefault(t => string.Equals(t.Name, connection.Type, StringComparison.OrdinalIgnoreCase))
             ?? throw new ArgumentException(
-                $"у подключения «{name}» неизвестный Type «{connection.Type}». "
-                + $"Допустимые типы: {string.Join(", ", Types.Select(t => t.Name))}");
+                $"连接「{name}」的 Type「{connection.Type}」未知。"
+                + $"可用的类型：{string.Join(", ", Types.Select(t => t.Name))}");
         var auth = connection.Auth?.Trim() ?? string.Empty;
         if (auth.Length > 0 && auth != "google" && auth != "auto")
         {
-            throw new ArgumentException($"у подключения «{name}» неизвестный Auth «{connection.Auth}»: допустимы auto и google");
+            throw new ArgumentException($"连接「{name}」的 Auth「{connection.Auth}」未知：只能是 auto 或 google");
         }
 
         if (auth == "google")
@@ -668,7 +668,7 @@ public sealed class FreehandSettings
                 "Anthropic" => new VertexAnthropicChatClientProvider(),
                 "GoogleVertex" or "VertexAnthropic" => provider,
                 _ => throw new ArgumentException(
-                    "The Google Cloud sign-in is for Vertex AI's Chat Completions or Claude."),
+                    "Google Cloud 登录只用于 Vertex AI 的 Chat Completions 或 Claude。"),
             };
         }
 
@@ -678,7 +678,7 @@ public sealed class FreehandSettings
         if (!string.IsNullOrWhiteSpace(baseUrl)
             && (!Uri.TryCreate(baseUrl, UriKind.Absolute, out endpoint) || endpoint.Scheme is not ("http" or "https")))
         {
-            throw new ArgumentException($"неверный BaseUrl «{baseUrl}»: нужен адрес http или https");
+            throw new ArgumentException($"BaseUrl「{baseUrl}」无效：需要 http 或 https 地址");
         }
 
         // 密钥只发给为其设定的目标。被外部覆盖的 endpoint 只接收外部密钥，而非连接
@@ -694,14 +694,14 @@ public sealed class FreehandSettings
                 || auth == "google"
                 ? "no-key"
                 : throw new ArgumentException(
-                    $"не задан ключ API подключения «{name}»: Freehand:Providers:{name}:ApiKey в appsettings.Local.json "
-                    + "или переменная FREEHAND_APIKEY");
+                    $"未设置连接「{name}」的 API 密钥：请在 appsettings.Local.json 中设置 Freehand:Providers:{name}:ApiKey，"
+                    + "或设置环境变量 FREEHAND_APIKEY");
         }
 
         var id = string.IsNullOrWhiteSpace(targetModel) ? connection.Models.FirstOrDefault()?.Id : targetModel;
         if (string.IsNullOrWhiteSpace(id))
         {
-            throw new ArgumentException("не задана модель: Freehand:Model, переменная FREEHAND_MODEL или -m <id>");
+            throw new ArgumentException("未设置模型：请通过 Freehand:Model、环境变量 FREEHAND_MODEL 或 -m <id> 指定");
         }
 
         var model = connection.Models.FirstOrDefault(m => m.Id == id);
@@ -709,7 +709,7 @@ public sealed class FreehandSettings
         var outputLimit = (applyOverrides ? this.ResponseTokenLimit : null) ?? model?.OutputLimit;
         if (contextLimit <= 0 || outputLimit <= 0)
         {
-            throw new ArgumentException("лимиты токенов (ContextLimit, OutputLimit) должны быть больше нуля");
+            throw new ArgumentException("Token 限额（ContextLimit、OutputLimit）必须大于零");
         }
 
         ModelPricing? pricing = model is { InputPricePerMillion: { } pin, OutputPricePerMillion: { } pout }

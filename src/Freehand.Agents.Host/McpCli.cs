@@ -61,13 +61,13 @@ public static class McpCli
             case "list":
                 foreach (var (name, spec) in known)
                 {
-                    var tag = IsTrue(spec, "persistent") ? " (persistent)" : string.Empty;
+                    var tag = IsTrue(spec, "persistent") ? " (常驻)" : string.Empty;
                     context.Out.WriteLine($"{name}  {Describe(spec)}{tag}");
                 }
 
                 if (known.Count == 0)
                 {
-                    context.Out.WriteLine("No MCP servers. Add one with `freehand-agents mcp add NAME -- COMMAND [ARGS...]` or `freehand-agents mcp add NAME --url URL`.");
+                    context.Out.WriteLine("没有 MCP 服务器。可用 `freehand-agents mcp add NAME -- COMMAND [ARGS...]` 或 `freehand-agents mcp add NAME --url URL` 添加。");
                 }
 
                 return 0;
@@ -78,19 +78,19 @@ public static class McpCli
             case "remove":
                 if (rest.Count == 0)
                 {
-                    context.Error.WriteLine("freehand-agents: укажите имя сервера: mcp remove NAME");
+                    context.Error.WriteLine("freehand-agents: 请指定服务器名：mcp remove NAME");
                     return 2;
                 }
 
                 if (!raw.ContainsKey(rest[0]))
                 {
-                    context.Error.WriteLine($"No MCP server is called '{rest[0]}'.");
+                    context.Error.WriteLine($"没有名为「{rest[0]}」的 MCP 服务器。");
                     return 1;
                 }
 
                 raw.Remove(rest[0]);
                 UserConfig.Set(context.Home, "mcp_servers", raw);
-                context.Out.WriteLine($"Removed {rest[0]}.");
+                context.Out.WriteLine($"已删除 {rest[0]}。");
                 return 0;
 
             case "_daemon":
@@ -107,7 +107,7 @@ public static class McpCli
                 return await ToolsOrCallAsync(action, rest, known, context);
         }
 
-        context.Error.WriteLine($"freehand-agents: неизвестная команда mcp «{action}». Доступно: list, add, remove, tools, call");
+        context.Error.WriteLine($"freehand-agents: 未知的 mcp 子命令「{action}」。可用：list、add、remove、tools、call");
         return 2;
     }
 
@@ -115,7 +115,7 @@ public static class McpCli
     {
         if (args.Count == 0)
         {
-            context.Error.WriteLine("freehand-agents: укажите имя сервера: mcp add NAME -- COMMAND [ARGS...] или mcp add NAME --url URL");
+            context.Error.WriteLine("freehand-agents: 请指定服务器名：mcp add NAME -- COMMAND [ARGS...] 或 mcp add NAME --url URL");
             return 2;
         }
 
@@ -151,20 +151,20 @@ public static class McpCli
                     persistent = true;
                     break;
                 default:
-                    context.Error.WriteLine($"freehand-agents: неизвестный параметр {args[i]}. Справка: freehand-agents --help");
+                    context.Error.WriteLine($"freehand-agents: 未知参数 {args[i]}。帮助：freehand-agents --help");
                     return 2;
             }
         }
 
         if (!ServerNamePattern.IsMatch(server))
         {
-            context.Error.WriteLine("A server's name is letters, digits, `_`, `.` and `-`.");
+            context.Error.WriteLine("服务器名只能包含字母、数字、`_`、`.` 和 `-`。");
             return 2;
         }
 
         if ((url is not null) == (commandArgs.Count > 0))
         {
-            context.Error.WriteLine("Give either --url URL or, after `--`, the command that starts the server.");
+            context.Error.WriteLine("请给出 --url URL，或在 `--` 之后给出启动服务器的命令。");
             return 2;
         }
 
@@ -200,8 +200,8 @@ public static class McpCli
 
         raw[server] = spec;
         UserConfig.Set(context.Home, "mcp_servers", raw);
-        context.Out.WriteLine($"Added {server}: {Describe(spec)}");
-        context.Out.WriteLine($"New sessions are told about it; `freehand-agents mcp tools {server}` checks that it answers.");
+        context.Out.WriteLine($"已添加 {server}：{Describe(spec)}");
+        context.Out.WriteLine($"新会话会得知该服务器；`freehand-agents mcp tools {server}` 可检查它是否响应。");
         return 0;
     }
 
@@ -210,7 +210,7 @@ public static class McpCli
         var equals = item.IndexOf('=');
         if (equals <= 0)
         {
-            error = $"'{item}' is not NAME=VALUE.";
+            error = $"「{item}」不是 NAME=VALUE 形式。";
             return false;
         }
 
@@ -235,15 +235,15 @@ public static class McpCli
     {
         if (args.Count == 0)
         {
-            context.Error.WriteLine($"freehand-agents: укажите имя сервера: mcp {action} NAME ...");
+            context.Error.WriteLine($"freehand-agents: 请指定服务器名：mcp {action} NAME ...");
             return 2;
         }
 
         var server = args[0];
         if (!known.TryGetValue(server, out var spec))
         {
-            context.Error.WriteLine($"No MCP server is called '{server}'"
-                + (known.Count > 0 ? $"; there are: {string.Join(", ", known.Keys)}." : "; none is set up (`freehand-agents mcp add`)."));
+            context.Error.WriteLine($"没有名为「{server}」的 MCP 服务器"
+                + (known.Count > 0 ? $"；现有：{string.Join(", ", known.Keys)}。" : "；尚未配置任何服务器（`freehand-agents mcp add`）。"));
             return 2;
         }
 
@@ -264,7 +264,7 @@ public static class McpCli
                 default:
                     if (args[i].StartsWith('-') && args[i] != "-")
                     {
-                        context.Error.WriteLine($"freehand-agents: неизвестный параметр {args[i]}. Справка: freehand-agents --help");
+                        context.Error.WriteLine($"freehand-agents: 未知参数 {args[i]}。帮助：freehand-agents --help");
                         return 2;
                     }
 
@@ -282,7 +282,7 @@ public static class McpCli
                     }
                     else
                     {
-                        context.Error.WriteLine($"freehand-agents: лишний аргумент {args[i]}");
+                        context.Error.WriteLine($"freehand-agents: 多余的参数 {args[i]}");
                         return 2;
                     }
 
@@ -292,7 +292,7 @@ public static class McpCli
 
         if (action == "call" && tool is null)
         {
-            context.Error.WriteLine("freehand-agents: укажите инструмент: mcp call NAME TOOL '{\"key\": \"value\"}'");
+            context.Error.WriteLine("freehand-agents: 请指定工具：mcp call NAME TOOL '{\"key\": \"value\"}'");
             return 2;
         }
 
@@ -305,7 +305,7 @@ public static class McpCli
                 var parsed = JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
                 if (parsed is not JsonObject obj)
                 {
-                    context.Error.WriteLine("The arguments must be a JSON object, e.g. '{\"path\": \"README.md\"}'.");
+                    context.Error.WriteLine("参数必须是 JSON 对象，例如 '{\"path\": \"README.md\"}'。");
                     return 2;
                 }
 
@@ -313,7 +313,7 @@ public static class McpCli
             }
             catch (JsonException ex)
             {
-                context.Error.WriteLine($"The arguments are not valid JSON ({ex.Message}).");
+                context.Error.WriteLine($"参数不是有效的 JSON（{ex.Message}）。");
                 return 2;
             }
         }
@@ -406,14 +406,14 @@ public static class McpCli
             var found = tools.FirstOrDefault(t => t.Name == tool);
             if (found is null)
             {
-                context.Error.WriteLine($"{server} has no tool '{tool}'; it has: {string.Join(", ", tools.Select(t => t.Name))}.");
+                context.Error.WriteLine($"{server} 没有工具「{tool}」；它有：{string.Join(", ", tools.Select(t => t.Name))}。");
                 return 1;
             }
 
             context.Out.WriteLine(found.Name);
             context.Out.WriteLine((found.Description ?? string.Empty).Trim());
             context.Out.WriteLine();
-            context.Out.WriteLine("Input schema:");
+            context.Out.WriteLine("输入结构（schema）：");
             context.Out.WriteLine((found.InputSchema ?? new JsonObject()).ToJsonString(Readable));
             return 0;
         }
@@ -431,7 +431,7 @@ public static class McpCli
 
         if (tools.Count == 0)
         {
-            context.Out.WriteLine($"{server} offers no tools.");
+            context.Out.WriteLine($"{server} 没有提供工具。");
         }
 
         return 0;

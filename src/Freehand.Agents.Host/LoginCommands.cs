@@ -66,9 +66,9 @@ public static class LoginCommands
 
     private static readonly (string Place, Regex Allowed, string What)[] Places =
     [
-        ("region", new Regex(@"^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$"), "a region name like us-east-1"),
-        ("resource", new Regex(@"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"), "a resource name like my-resource"),
-        ("project", new Regex(@"^[a-z][a-z0-9-]{4,28}[a-z0-9]$"), "a Google Cloud project ID like my-project"),
+        ("region", new Regex(@"^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$"), "区域名（如 us-east-1）"),
+        ("resource", new Regex(@"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"), "资源名（如 my-resource）"),
+        ("project", new Regex(@"^[a-z][a-z0-9-]{4,28}[a-z0-9]$"), "Google Cloud 项目 ID（如 my-project）"),
     ];
 
     /// <summary>用于提示的所有服务。</summary>
@@ -102,7 +102,7 @@ public static class LoginCommands
                     case "--project": project = inline; break;
                     case "--port": break;
                     default:
-                        context.Error.WriteLine($"freehand-agents: неизвестный параметр {arg}. Справка: freehand-agents --help");
+                        context.Error.WriteLine($"freehand-agents: 未知参数 {arg}。帮助：freehand-agents --help");
                         return 2;
                 }
 
@@ -113,7 +113,7 @@ public static class LoginCommands
             {
                 if (i + 1 >= args.Count)
                 {
-                    context.Error.WriteLine($"freehand-agents: после {arg} нужно значение");
+                    context.Error.WriteLine($"freehand-agents: 参数 {arg} 后面要跟一个值");
                     return 2;
                 }
 
@@ -145,13 +145,13 @@ public static class LoginCommands
 
             if (arg.StartsWith('-'))
             {
-                context.Error.WriteLine($"freehand-agents: неизвестный параметр {arg}. Справка: freehand-agents --help");
+                context.Error.WriteLine($"freehand-agents: 未知参数 {arg}。帮助：freehand-agents --help");
                 return 2;
             }
 
             if (serviceSet)
             {
-                context.Error.WriteLine("freehand-agents: укажите одну службу для входа");
+                context.Error.WriteLine("freehand-agents: 请只指定一个要登录的服务");
                 return 2;
             }
 
@@ -182,12 +182,12 @@ public static class LoginCommands
                     openBrowser: noBrowser ? _ => Task.CompletedTask : null,
                     notify: text => context.Out.WriteLine(text)).GetAwaiter().GetResult();
                 var who = result.Account.Email is { Length: > 0 } email ? email : result.Account.Subject;
-                context.Out.WriteLine($"Signed in with ChatGPT as {who}.");
+                context.Out.WriteLine($"已登录 ChatGPT，账号 {who}。");
                 return 0;
             }
             catch (Exception ex) when (ex is Freehand.Auth.AuthException or HttpRequestException or TaskCanceledException or InvalidOperationException)
             {
-                context.Error.WriteLine($"ChatGPT sign-in failed: {ex.Message}");
+                context.Error.WriteLine($"ChatGPT 登录失败：{ex.Message}");
                 return 1;
             }
         }
@@ -201,12 +201,12 @@ public static class LoginCommands
                 context.Out.WriteLine(Copilot.StorageNotice(store));
                 if (!context.Interactive)
                 {
-                    context.Error.WriteLine("Copilot sign-in needs your agreement to that: pass --allow-plaintext, or use a "
-                        + "supported environment token; see docs/copilot.md.");
+                    context.Error.WriteLine("Copilot 登录需要你同意这一点：请加上 --allow-plaintext，或使用受支持的"
+                        + "环境变量令牌；见 docs/copilot.md。");
                     return 1;
                 }
 
-                context.Out.Write("Keep the sign-in in that file? [y/N] ");
+                context.Out.Write("将登录信息保存在该文件中？[y/N] ");
                 string? answer;
                 try
                 {
@@ -219,12 +219,12 @@ public static class LoginCommands
 
                 if (answer is null || answer.Trim().ToLowerInvariant() is not ("y" or "yes"))
                 {
-                    context.Out.WriteLine("Nothing was saved.");
+                    context.Out.WriteLine("没有保存任何内容。");
                     return 1;
                 }
             }
 
-            context.Out.WriteLine("Starting the official Copilot runtime (first use may download it).");
+            context.Out.WriteLine("正在启动官方 Copilot runtime（首次使用可能需要下载）。");
             context.Out.Flush();
             try
             {
@@ -234,7 +234,7 @@ public static class LoginCommands
                     {
                         var url = WebValue.String(login, "url");
                         var code = WebValue.String(login, "code");
-                        context.Out.WriteLine($"Open {url} and enter code {code}.");
+                        context.Out.WriteLine($"请打开 {url} 并输入代码 {code}。");
                         context.Out.Flush();
                         if (!browserOff && url.Length > 0)
                         {
@@ -244,13 +244,13 @@ public static class LoginCommands
                 }, new JsonObject { ["allow_plaintext"] = true }, TimeSpan.FromSeconds(600), context.Env, context.Cancellation);
                 if (!WebValue.Bool(result, "authenticated"))
                 {
-                    context.Error.WriteLine("GitHub Copilot sign-in was not completed.");
+                    context.Error.WriteLine("GitHub Copilot 登录未完成。");
                     return 1;
                 }
 
                 var login = WebValue.String(result, "login");
-                context.Out.WriteLine($"Signed in with GitHub Copilot as {(login.Length > 0 ? login : "your GitHub account")}.");
-                context.Out.WriteLine("Requests use your Copilot subscription and are subject to its usage limits and billing.");
+                context.Out.WriteLine($"已登录 GitHub Copilot，账号 {(login.Length > 0 ? login : "你的 GitHub 账号")}。");
+                context.Out.WriteLine("请求使用你的 Copilot 订阅，并受其用量限额与计费约束。");
                 if (makeDefault)
                 {
                     var data = UserConfig.Load(context.Home);
@@ -259,14 +259,14 @@ public static class LoginCommands
                 }
                 else
                 {
-                    context.Out.WriteLine("Use `freehand --provider copilot`, or sign in with --default for new sessions.");
+                    context.Out.WriteLine("可使用 `freehand --provider copilot`，或加 --default 登录以用于新会话。");
                 }
 
                 return 0;
             }
             catch (CopilotException ex)
             {
-                context.Error.WriteLine($"Copilot sign-in failed: {ex.Message}");
+                context.Error.WriteLine($"Copilot 登录失败：{ex.Message}");
                 return 1;
             }
         }
@@ -284,13 +284,13 @@ public static class LoginCommands
 
             if (problem is not null && context.Interactive)
             {
-                context.Out.WriteLine("Signing in with Google Cloud...");
+                context.Out.WriteLine("正在登录 Google Cloud……");
                 context.Out.Flush();
                 try
                 {
                     var result = GoogleOAuth.LoginAsync(null, url =>
                     {
-                        context.Out.WriteLine($"Open {url} in your browser.");
+                        context.Out.WriteLine($"请在浏览器中打开 {url}。");
                         context.Out.Flush();
                         if (!browserOff)
                         {
@@ -298,13 +298,13 @@ public static class LoginCommands
                         }
                     }, context.Cancellation, env: context.Env).GetAwaiter().GetResult();
                     context.Out.WriteLine(result.Email.Length > 0
-                        ? $"Signed in with Google Cloud as {result.Email}."
-                        : "Signed in with Google Cloud.");
+                        ? $"已登录 Google Cloud，账号 {result.Email}。"
+                        : "已登录 Google Cloud。");
                     problem = new GoogleAuth(env: context.Env).Problem();
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException)
                 {
-                    context.Error.WriteLine($"Google Cloud sign-in failed: {ex.Message}");
+                    context.Error.WriteLine($"Google Cloud 登录失败：{ex.Message}");
                 }
             }
 
@@ -312,10 +312,10 @@ public static class LoginCommands
             var data = UserConfig.Load(context.Home);
             var dropped = ConnectionsStore.SwitchProvider(data, google.Provider, extra);
             UserConfig.Save(context.Home, data);
-            context.Out.WriteLine($"New sessions use {google.Label} in the project {googlePlaces["project"]}" + (
+            context.Out.WriteLine($"新会话将在项目 {googlePlaces["project"]} 中使用 {google.Label}" + (
                 dropped.Count > 0
-                    ? $" (removed the previous provider's {string.Join(", ", dropped)} from {UserConfig.FilePath(context.Home)})."
-                    : "."));
+                    ? $"（已从 {UserConfig.FilePath(context.Home)} 移除上一个提供方的 {string.Join(", ", dropped)}）。"
+                    : "。"));
             if (problem is not null)
             {
                 context.Error.WriteLine(problem);
@@ -326,7 +326,7 @@ public static class LoginCommands
 
         if (!Services.TryGetValue(service, out var preset))
         {
-            context.Error.WriteLine($"freehand-agents: неизвестная служба «{service}». Допустимы: {string.Join(", ", AllServiceNames)}");
+            context.Error.WriteLine($"freehand-agents: 未知的服务「{service}」。可用：{string.Join(", ", AllServiceNames)}");
             return 2;
         }
 
@@ -339,7 +339,7 @@ public static class LoginCommands
         var model = deployment;
         if (preset.Deployment)
         {
-            model = (deployment ?? ReadLine(context, $"{preset.Label} deployment name", preset.Model ?? string.Empty)).Trim();
+            model = (deployment ?? ReadLine(context, $"{preset.Label} 部署名", preset.Model ?? string.Empty)).Trim();
         }
 
         return LoginKey(context, preset.Label, preset.Provider, preset.ApiKeyEnv ?? string.Empty, makeDefault, service, model, places);
@@ -349,19 +349,19 @@ public static class LoginCommands
         CommandContext context, string label, string? provider, string name, bool makeDefault,
         string? service, string? model, IReadOnlyDictionary<string, string>? places = null)
     {
-        var key = SecretPrompt.Read(context.In, context.Out, context.Interactive, $"{label} API key (not shown): ");
+        var key = SecretPrompt.Read(context.In, context.Out, context.Interactive, $"{label} API 密钥（不回显）：");
         if (string.IsNullOrWhiteSpace(key))
         {
-            context.Error.WriteLine("No key given; nothing was saved.");
+            context.Error.WriteLine("未输入密钥；没有保存任何内容。");
             return 1;
         }
 
         key = key.Trim();
         AuthFile.SetApiKey(context.Home, name, key);
-        context.Out.WriteLine($"Saved in {AuthFile.FilePath(context.Home)} (only your account can read it). It is used when {name} is not set in the environment.");
+        context.Out.WriteLine($"已保存到 {AuthFile.FilePath(context.Home)}（仅你的账户可读）。环境中未设置 {name} 时使用它。");
         if (provider is null)
         {
-            context.Out.WriteLine($"Name it in the settings that use it: \"api_key_env\": \"{name}\".");
+            context.Out.WriteLine($"在使用它的设置中引用它：\"api_key_env\": \"{name}\"。");
             return 0;
         }
 
@@ -374,10 +374,10 @@ public static class LoginCommands
         {
             var dropped = ConnectionsStore.SwitchProvider(data, provider, extra);
             UserConfig.Save(context.Home, data);
-            context.Out.WriteLine("New sessions use " + label
+            context.Out.WriteLine("新会话使用 " + label
                 + (dropped.Count > 0
-                    ? $" (removed the previous provider's {string.Join(", ", dropped)} from {UserConfig.FilePath(context.Home)})."
-                    : "."));
+                    ? $"（已从 {UserConfig.FilePath(context.Home)} 移除上一个提供方的 {string.Join(", ", dropped)}）。"
+                    : "。"));
             return 0;
         }
 
@@ -389,7 +389,7 @@ public static class LoginCommands
         var flags = $"--provider {provider}"
             + (extra.TryGetValue("api_base", out var apiBase) ? $" --api-base {apiBase} --api-key-env {name}" : string.Empty)
             + (extra.TryGetValue("model", out var presetModel) && model is not null ? $" --model {presetModel}" : string.Empty);
-        context.Out.WriteLine($"Use it with `freehand {flags}`, or make it the default: `freehand login {service} --default`.");
+        context.Out.WriteLine($"可通过 `freehand {flags}` 使用它，或将其设为默认：`freehand login {service} --default`。");
         return 0;
     }
 
@@ -474,7 +474,7 @@ public static class LoginCommands
             var value = (given ?? ReadLine(context, $"{preset.Label} {place}", offered)).Trim();
             if (!allowed.IsMatch(value))
             {
-                context.Error.WriteLine($"\"{value}\" is not {what}." + (value.Length > 0 ? string.Empty : $" Pass --{place}."));
+                context.Error.WriteLine($"\"{value}\" 不是 {what}。" + (value.Length > 0 ? string.Empty : $" 请通过 --{place} 传入。"));
                 return null;
             }
 
@@ -516,18 +516,18 @@ public static class LoginCommands
             {
                 var result = Copilot.Invoke(
                     new AuthStore(context.Home), "logout", env: context.Env, cancellationToken: context.Cancellation);
-                context.Out.WriteLine("Removed the active Copilot-managed sign-in. Credentials are managed by the official SDK runtime.");
+                context.Out.WriteLine("已移除由 Copilot 管理的登录。凭据由官方 SDK runtime 管理。");
                 if (WebValue.Bool(result, "authenticated"))
                 {
-                    context.Out.WriteLine("Another credential source remains active; check COPILOT_GITHUB_TOKEN, GH_TOKEN and gh auth.");
+                    context.Out.WriteLine("仍有其他凭据来源处于活动状态；请检查 COPILOT_GITHUB_TOKEN、GH_TOKEN 与 gh auth。");
                 }
 
-                context.Out.WriteLine("To revoke authorization, use GitHub Settings > Applications > Authorized OAuth Apps.");
+                context.Out.WriteLine("要撤销授权，请前往 GitHub Settings > Applications > Authorized OAuth Apps。");
                 return 0;
             }
             catch (CopilotException ex)
             {
-                context.Error.WriteLine($"Copilot sign-out failed: {ex.Message}");
+                context.Error.WriteLine($"Copilot 登出失败：{ex.Message}");
                 return 1;
             }
         }
@@ -539,13 +539,13 @@ public static class LoginCommands
 
         if (service != "chatgpt")
         {
-            context.Error.WriteLine($"freehand-agents: неизвестная служба «{service}». Допустимы: chatgpt, copilot, {string.Join(", ", Services.Keys)}");
+            context.Error.WriteLine($"freehand-agents: 未知的服务「{service}」。可用：chatgpt、copilot、{string.Join(", ", Services.Keys)}");
             return 2;
         }
 
         if (!AuthFile.HasLogin(context.Home))
         {
-            context.Out.WriteLine("Not signed in.");
+            context.Out.WriteLine("未登录。");
             return 0;
         }
 
@@ -561,20 +561,20 @@ public static class LoginCommands
 
         if (revoked)
         {
-            context.Out.WriteLine("Signed out of ChatGPT.");
+            context.Out.WriteLine("已登出 ChatGPT。");
             return 0;
         }
 
         AuthFile.ClearActiveTokens(context.Home);
-        context.Out.WriteLine("Signed out locally, but revocation could not be confirmed. To be sure, disconnect Freehand in ChatGPT Settings > Security and login > Sign in with ChatGPT.");
+        context.Out.WriteLine("已在本地登出，但无法确认授权已撤销。请务必在 ChatGPT Settings > Security and login > Sign in with ChatGPT 中断开 Freehand。");
         return 0;
     }
 
     private static int LogoutKey(CommandContext context, string label, string name)
     {
         context.Out.WriteLine(AuthFile.SetApiKey(context.Home, name, null)
-            ? $"Removed the saved {label} API key."
-            : $"No {label} API key is saved.");
+            ? $"已删除保存的 {label} API 密钥。"
+            : $"没有保存 {label} API 密钥。");
         return 0;
     }
 
@@ -588,14 +588,14 @@ public static class LoginCommands
         {
             var email = WebValue.String(account, "email");
             var subject = WebValue.String(account, "subject");
-            context.Out.WriteLine($"Signed in with ChatGPT as {(email.Length > 0 ? email : subject)}");
+            context.Out.WriteLine($"已登录 ChatGPT，账号 {(email.Length > 0 ? email : subject)}");
             if (account!["plan_usage"] is JsonValue plan && plan.TryGetValue<bool>(out var planUsage) && planUsage)
             {
-                context.Out.WriteLine("Using ChatGPT plan · Manage usage: https://chatgpt.com/settings/usage");
+                context.Out.WriteLine("使用 ChatGPT 套餐 · 管理用量：https://chatgpt.com/settings/usage");
             }
             else
             {
-                context.Out.WriteLine("Plan usage is not enabled for this sign-in; run `freehand login` again and allow it.");
+                context.Out.WriteLine("此登录未启用套餐用量查询；请重新运行 `freehand login` 并允许。");
             }
 
             var expires = 0.0;
@@ -606,42 +606,42 @@ public static class LoginCommands
 
             var left = expires - DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             context.Out.WriteLine(left > 0
-                ? $"Access token: valid for {(long)Math.Floor(left / 60)} min (refreshed automatically)"
-                : "Access token: expired (refreshed automatically)");
+                ? $"访问令牌：还有 {(long)Math.Floor(left / 60)} 分钟有效期（自动刷新）"
+                : "访问令牌：已过期（自动刷新）");
         }
         else
         {
-            context.Out.WriteLine("Not signed in with ChatGPT (`freehand login`).");
+            context.Out.WriteLine("未登录 ChatGPT（`freehand login`）。");
         }
 
         var saved = AuthFile.FileApiKeys(context.Home);
         var found = ApiKeyInventory.Find(Services.Values.Select(s => s.ApiKeyEnv ?? string.Empty).Concat(saved.Select(p => p.Key)), saved.Select(p => p.Key), context.Env);
         foreach (var (name, where) in found)
         {
-            context.Out.WriteLine($"API key {name}: {where}");
+            context.Out.WriteLine($"API 密钥 {name}：{where}");
         }
 
         if (found.Count == 0)
         {
-            context.Out.WriteLine("No API keys (`freehand login openai`, `freehand login anthropic`, or the environment).");
+            context.Out.WriteLine("没有 API 密钥（`freehand login openai`、`freehand login anthropic` 或环境变量）。");
         }
 
         var copilotReady = Copilot.Ready(new AuthStore(context.Home), context.Env);
         if (copilotReady)
         {
-            context.Out.WriteLine("GitHub Copilot: configured (official runtime verifies credentials when used).");
+            context.Out.WriteLine("GitHub Copilot：已配置（使用时由官方 runtime 校验凭据）。");
         }
 
         var googleReady = new GoogleAuth(env: context.Env).Problem() is null;
         if (googleReady)
         {
-            context.Out.WriteLine("Google Cloud: configured (Vertex AI uses its sign-in).");
+            context.Out.WriteLine("Google Cloud：已配置（Vertex AI 使用其登录）。");
         }
 
         var settings = UserConfig.Load(context.Home);
         var provider = WebValue.String(settings, "provider") is { Length: > 0 } configured ? configured : "openai-responses";
-        context.Out.WriteLine($"Provider of new sessions: {provider}" + (settings["gateway"] is JsonObject { } gateway && WebValue.String(gateway, "api_base").Length > 0 ? " (through the gateway in config.json)" : string.Empty));
-        context.Out.WriteLine($"Credentials: {AuthFile.FilePath(context.Home)}");
+        context.Out.WriteLine($"新会话的提供方：{provider}" + (settings["gateway"] is JsonObject { } gateway && WebValue.String(gateway, "api_base").Length > 0 ? "（经 config.json 中的网关）" : string.Empty));
+        context.Out.WriteLine($"凭据文件：{AuthFile.FilePath(context.Home)}");
         return signedIn || found.Count > 0 || copilotReady || googleReady ? 0 : 1;
     }
 
@@ -661,7 +661,7 @@ public static class LoginCommands
     /// <param name="context">运行上下文。</param>
     public static int Limits(CommandContext context)
     {
-        context.Error.WriteLine("Plan usage limits are unavailable: the ChatGPT plan sign-in (Freehand.Auth) is not integrated yet.");
+        context.Error.WriteLine("套餐限额暂不可用：尚未接入 ChatGPT 套餐登录（Freehand.Auth）。");
         return 1;
     }
 }

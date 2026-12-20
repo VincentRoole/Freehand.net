@@ -163,7 +163,7 @@ public static class GitFlow
 
         if (summary.Branch.Length == 0)
         {
-            return Hint("Commit", "Switch to a branch first (the repository is on a detached HEAD).");
+            return Hint("提交", "请先切换到某个分支（仓库当前处于 detached HEAD 状态）。");
         }
 
         var onDefault = summary.Branch == summary.DefaultBranch;
@@ -171,40 +171,40 @@ public static class GitFlow
         {
             if (summary.Remote.Length == 0 || summary.Behind > 0)
             {
-                return new GitQuick("Commit", "commit");
+                return new GitQuick("提交", "commit");
             }
 
             return onDefault
-                ? new GitQuick("Commit & push", "commit-push")
-                : new GitQuick("Commit, push & PR", "commit-push-pr");
+                ? new GitQuick("提交并推送", "commit-push")
+                : new GitQuick("提交、推送并创建 PR", "commit-push-pr");
         }
 
         if (summary.Remote.Length == 0)
         {
-            return Hint("Commit", "Nothing to commit, and no remote to push to.");
+            return Hint("提交", "没有可提交的内容，也没有可推送的远程仓库。");
         }
 
         if (summary.Behind > 0 && summary.Ahead > 0)
         {
-            return Hint("Sync", "The branch and its upstream have diverged: pull or rebase in the terminal.");
+            return Hint("同步", "分支与上游已分叉：请在终端中 pull 或 rebase。");
         }
 
         if (summary.Behind > 0)
         {
-            return new GitQuick("Pull", "pull");
+            return new GitQuick("拉取", "pull");
         }
 
         if (summary.Ahead > 0)
         {
-            return onDefault ? new GitQuick("Push", "push") : new GitQuick("Push & create PR", "push-pr");
+            return onDefault ? new GitQuick("推送", "push") : new GitQuick("推送并创建 PR", "push-pr");
         }
 
         if (!onDefault && summary.Upstream.Length > 0)
         {
-            return new GitQuick("Create PR", "pr");
+            return new GitQuick("创建 PR", "pr");
         }
 
-        return Hint("Up to date", "Nothing to commit or push.");
+        return Hint("已是最新", "没有可提交或推送的内容。");
     }
 
     /// <summary>仓库的主分支：取自 <c>refs/remotes/&lt;remote&gt;/HEAD</c>，否则为 main/master/trunk。</summary>
@@ -274,7 +274,7 @@ public static class GitFlow
     {
         if (string.IsNullOrWhiteSpace(message))
         {
-            throw new GitFlowException("Write a commit message.");
+            throw new GitFlowException("请填写提交信息。");
         }
 
         RunGit(root, "add", "--all");
@@ -288,12 +288,12 @@ public static class GitFlow
     {
         if (raw is null || !RemoteNamePattern.IsMatch(raw) || raw.Contains("..", StringComparison.Ordinal))
         {
-            throw new GitFlowException("Invalid remote name.");
+            throw new GitFlowException("远程仓库名无效。");
         }
 
         if (!remotes.Contains(raw, StringComparer.Ordinal))
         {
-            throw new GitFlowException("Choose a configured remote.");
+            throw new GitFlowException("请选择一个已配置的远程仓库。");
         }
 
         return raw;
@@ -310,18 +310,18 @@ public static class GitFlow
         var branch = Try(root, "branch", "--show-current");
         if (branch.Length == 0)
         {
-            throw new GitFlowException("Switch to a branch before pushing.");
+            throw new GitFlowException("推送前请先切换到某个分支。");
         }
 
         if (!IsValidBranch(root, branch))
         {
-            throw new GitFlowException("Invalid branch name.");
+            throw new GitFlowException("分支名无效。");
         }
 
         var remotes = Lines(Try(root, "remote"));
         if (remotes.Count == 0)
         {
-            throw new GitFlowException("Add a remote in the Git panel before pushing.");
+            throw new GitFlowException("推送前请先添加远程仓库。");
         }
 
         if (upstream is not null)
@@ -332,7 +332,7 @@ public static class GitFlow
         if (Try(root, "rev-parse", "--abbrev-ref", "@{upstream}").Length > 0)
         {
             var target = PushTarget(root, branch)
-                ?? throw new GitFlowException("Git's configuration does not name one branch this push would update. Push from a terminal.");
+                ?? throw new GitFlowException("Git 配置中没有指定这次推送要更新的分支。请在终端中推送。");
             return new GitPushPlan(branch, RemoteName(target.Remote, remotes), target.Ref["refs/heads/".Length..], false);
         }
 
@@ -354,12 +354,12 @@ public static class GitFlow
         if (expect is not null && expect != $"{plan.Remote}/{plan.Into}")
         {
             throw new GitFlowException(
-                $"The push target changed to {plan.Remote}/{plan.Into} after you confirmed. Nothing was pushed; check the branch and remote, then push again.");
+                $"确认之后推送目标变成了 {plan.Remote}/{plan.Into}。没有推送任何内容；请检查分支与远程仓库后重试。");
         }
 
         if (!IsValidBranch(root, plan.Into))
         {
-            throw new GitFlowException("Invalid remote branch name.");
+            throw new GitFlowException("远程分支名无效。");
         }
 
         // 仓库配置不会选择本地或 SSH 远程仓库另一端的程序
@@ -380,13 +380,13 @@ public static class GitFlow
     {
         if (string.IsNullOrWhiteSpace(raw))
         {
-            throw new GitFlowException("Name the branch.");
+            throw new GitFlowException("请填写分支名。");
         }
 
         var name = raw.Trim();
         if (name.StartsWith('-') || name.Length > 200)
         {
-            throw new GitFlowException("Invalid branch name.");
+            throw new GitFlowException("分支名无效。");
         }
 
         return name;
@@ -405,7 +405,7 @@ public static class GitFlow
         }
         catch (GitFlowException)
         {
-            throw new GitFlowException("Invalid branch name.");
+            throw new GitFlowException("分支名无效。");
         }
 
         var args = new List<string> { "switch", "-c", branch };
@@ -413,7 +413,7 @@ public static class GitFlow
         {
             if (baseBranch.StartsWith('-'))
             {
-                throw new GitFlowException("Invalid base branch.");
+                throw new GitFlowException("基准分支无效。");
             }
 
             args.Add(baseBranch.Trim());
@@ -445,19 +445,19 @@ public static class GitFlow
         }
         catch (GitFlowException)
         {
-            throw new GitFlowException("Invalid branch name.");
+            throw new GitFlowException("分支名无效。");
         }
 
         if (ListBranches(root).Contains(name, StringComparer.Ordinal))
         {
-            throw new GitFlowException($"A branch named {name} already exists. Choose another name.");
+            throw new GitFlowException($"分支 {name} 已存在。请换一个名字。");
         }
 
         if (baseBranch.Length > 0)
         {
             if (baseBranch.StartsWith('-'))
             {
-                throw new GitFlowException("Invalid base branch.");
+                throw new GitFlowException("基准分支无效。");
             }
 
             _ = RunGit(root, "rev-parse", "--verify", "--quiet", baseBranch + "^{commit}");
@@ -494,39 +494,39 @@ public static class GitFlow
         var main = MainWorktree(root);
         if (string.Equals(main, root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
         {
-            throw new GitFlowException("This conversation is not in a linked worktree.");
+            throw new GitFlowException("此对话不在链接的工作树中。");
         }
 
         var branch = Try(root, "branch", "--show-current");
         if (branch.Length == 0)
         {
-            throw new GitFlowException("The worktree is not on a branch.");
+            throw new GitFlowException("该工作树不在任何分支上。");
         }
 
         if (branch.StartsWith('-'))
         {
-            throw new GitFlowException("Invalid branch name.");
+            throw new GitFlowException("分支名无效。");
         }
 
         if (RunGit(root, "status", "--porcelain=v1", "--untracked-files=no").Trim().Length > 0)
         {
-            throw new GitFlowException("Commit the worktree's changes first: only commits are merged.");
+            throw new GitFlowException("请先提交工作树中的改动：只有提交会被合并。");
         }
 
         var target = Try(main, "branch", "--show-current");
         if (target.Length == 0)
         {
-            throw new GitFlowException("The main folder is not on a branch.");
+            throw new GitFlowException("主目录不在任何分支上。");
         }
 
         if (target == branch)
         {
-            throw new GitFlowException("The main folder has this branch checked out already.");
+            throw new GitFlowException("主目录已检出该分支。");
         }
 
         if (RunGit(main, "status", "--porcelain=v1", "--untracked-files=no").Trim().Length > 0)
         {
-            throw new GitFlowException($"The main folder ({main}) has uncommitted changes. Commit or stash them, then merge again.");
+            throw new GitFlowException($"主目录（{main}）有未提交的改动。请先提交或暂存（stash），然后再合并。");
         }
 
         try
@@ -538,7 +538,7 @@ public static class GitFlow
         {
             _ = Try(main, "merge", "--abort");
             throw new GitFlowException(
-                $"The merge into {target} conflicts, so it was undone; nothing changed in {main}. Merge in a terminal to resolve it.\n\n{ex.Message}");
+                $"合并到 {target} 时发生冲突，已撤销；{main} 中没有任何变化。请在终端中合并以解决冲突。\n\n{ex.Message}");
         }
     }
 
@@ -553,7 +553,7 @@ public static class GitFlow
         var output = RunGit(cwd, ["rev-parse", "--show-toplevel"]).Trim();
         if (output.Length == 0)
         {
-            throw new GitFlowException("This folder is not in a Git repository.");
+            throw new GitFlowException("此目录不是 Git 仓库。");
         }
 
         return Path.GetFullPath(output);
@@ -667,12 +667,12 @@ public static class GitFlow
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            throw new GitFlowException("Could not start git. Is it installed?");
+            throw new GitFlowException("无法启动 git。是否已安装？");
         }
 
         if (process is null)
         {
-            throw new GitFlowException("Could not start git. Is it installed?");
+            throw new GitFlowException("无法启动 git。是否已安装？");
         }
 
         using (process)
@@ -691,7 +691,7 @@ public static class GitFlow
                     // 进程已经结束
                 }
 
-                throw new GitFlowException("The operation timed out. Check the terminal before trying it again.");
+                throw new GitFlowException("操作超时。重试前请先在终端中检查状态。");
             }
 
             Task.WaitAll([stdout, stderr], 2000);
@@ -699,7 +699,7 @@ public static class GitFlow
             var error = stderr.IsCompletedSuccessfully ? stderr.Result : string.Empty;
             if (process.ExitCode != 0)
             {
-                var message = (error.Length > 0 ? error : output.Length > 0 ? output : "The operation failed.").Trim();
+                var message = (error.Length > 0 ? error : output.Length > 0 ? output : "操作失败。").Trim();
                 throw new GitFlowException(message.Length > 4000 ? message[^4000..] : message);
             }
 

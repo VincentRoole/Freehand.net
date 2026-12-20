@@ -3,9 +3,9 @@ namespace Freehand.Agents.Host;
 /// <summary>回滚后告诉模型「用户撤销了自己上一次消息之后的文件修改」的附注。</summary>
 public static class UndoNote
 {
-    /// <summary>文件列表最多列 20 个路径，其余折叠为「и ещё N」。</summary>
+    /// <summary>文件列表最多列 20 个路径，其余折叠为「等 N 个」。</summary>
     public static string Describe(IReadOnlyList<SnapshotChange> changes) =>
-        string.Join(", ", changes.Take(20).Select(c => c.Path)) + (changes.Count > 20 ? $" и ещё {changes.Count - 20}" : string.Empty);
+        string.Join(", ", changes.Take(20).Select(c => c.Path)) + (changes.Count > 20 ? $" 等 {changes.Count - 20} 个" : string.Empty);
 
     /// <summary>附注全文：<paramref name="label"/> 是被撤销的消息标签。</summary>
     public static string Build(string label, IReadOnlyList<SnapshotChange> changes) =>

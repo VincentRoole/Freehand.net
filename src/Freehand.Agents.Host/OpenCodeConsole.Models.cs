@@ -16,7 +16,7 @@ public sealed partial class OpenCodeConsole
         var all = this.settings.ListAvailableModels();
         if (all.Count == 0)
         {
-            this.WriteTranscript($"{Yellow}В appsettings.json нет настроенных моделей.{Reset}");
+            this.WriteTranscript($"{Yellow}appsettings.json 中没有配置任何模型。{Reset}");
             return;
         }
 
@@ -80,7 +80,7 @@ public sealed partial class OpenCodeConsole
         var match = ModelQuery.Resolve(this.settings.ListAvailableModels(), query);
         if (match is null)
         {
-            this.WriteTranscript($"{Yellow}Модель «{query}» не найдена. Нажмите Ctrl+P / Ctrl+M для списка.{Reset}");
+            this.WriteTranscript($"{Yellow}未找到模型「{query}」。按 Ctrl+P / Ctrl+M 查看列表。{Reset}");
             return;
         }
 
@@ -96,7 +96,7 @@ public sealed partial class OpenCodeConsole
         }
         catch (Exception ex)
         {
-            this.WriteTranscript($"{Red}Не удалось переключить на {choice.ProviderName}/{choice.ModelId}: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}无法切换到 {choice.ProviderName}/{choice.ModelId}：{ex.Message}{Reset}");
         }
     }
 
@@ -139,10 +139,10 @@ public sealed partial class OpenCodeConsole
 
         this.journal.Write(
             LogEventLevel.Information,
-            $"freehand-agents: переключение модели -> {next.Name} ({next.Provider.Name}), {next.Connection.Model}");
+            $"freehand-agents: 切换模型 -> {next.Name}（{next.Provider.Name}），{next.Connection.Model}");
         this.WriteTranscript(
-            $"{Green}✓ Модель переключена:{Reset} {Bold}{next.Name}/{next.Connection.Model}{Reset}"
-            + (next.ContextLimit is { } cw ? $" {Dim}(контекст {StatusBar.FormatTokens(cw)}){Reset}" : string.Empty));
+            $"{Green}✓ 已切换模型：{Reset} {Bold}{next.Name}/{next.Connection.Model}{Reset}"
+            + (next.ContextLimit is { } cw ? $" {Dim}（上下文 {StatusBar.FormatTokens(cw)}）{Reset}" : string.Empty));
     }
 
     private void RenderModelPicker(IReadOnlyList<ModelChoice> items, int selectedIndex, string filter)
@@ -153,12 +153,12 @@ public sealed partial class OpenCodeConsole
 
         var sb = new StringBuilder();
         sb.Append("\x1b[?25l"); // 隐藏光标
-        var header = $" Выбор AI-модели (↑/↓, Enter, Esc) | фильтр: {filter} ";
+        var header = $" 选择 AI 模型（↑/↓、Enter、Esc）| 筛选：{filter} ";
         sb.Append($"\x1b[{startRow};1H\x1b[2K{Bold}{Cyan}{TextWidth.Fit(header, this.width)}{Reset}");
 
         if (items.Count == 0)
         {
-            sb.Append($"\x1b[{startRow + 1};1H\x1b[2K{Dim}  Ничего не найдено{Reset}");
+            sb.Append($"\x1b[{startRow + 1};1H\x1b[2K{Dim}  没有匹配项{Reset}");
         }
         else
         {
@@ -176,7 +176,7 @@ public sealed partial class OpenCodeConsole
                 var m = items[idx];
                 var marker = ModelQuery.IsCurrent(m, this.currentSelection) ? "●" : " ";
                 var ctx = m.ContextLimit is { } cw ? $" [{StatusBar.FormatTokens(cw)}]" : string.Empty;
-                var creds = m.HasCredentials ? string.Empty : " [нет ключа]";
+                var creds = m.HasCredentials ? string.Empty : " [没有密钥]";
                 var line = $" {marker} {TextWidth.PadRight(m.ProviderName, 12)} {m.ModelDisplayName} ({m.ModelId}){ctx}{creds}";
                 var fitted = TextWidth.Fit(line, this.width);
                 sb.Append($"\x1b[{row};1H\x1b[2K");

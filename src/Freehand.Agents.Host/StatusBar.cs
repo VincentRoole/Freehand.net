@@ -19,7 +19,7 @@ public sealed record StatusBarState(
 public static class StatusBar
 {
     private const string Reset = "\x1b[0m";
-    private const string HintText = " Alt+D голос  |  Ctrl+P / Ctrl+M модель  |  /help  |  /voice  |  /clear  |  Ctrl+C стоп";
+    private const string HintText = " Alt+D 语音  |  Ctrl+P / Ctrl+M 模型  |  /help  |  /voice  |  /clear  |  Ctrl+C 停止";
 
     /// <summary>紧凑格式化 token 数量：<c>850</c>、<c>12.4k</c>、<c>1.25M</c>。</summary>
     public static string FormatTokens(long count)
@@ -71,7 +71,7 @@ public static class StatusBar
 
             if (usage.Turn > 0)
             {
-                sb.Append(" | ход ").Append(usage.Turn.ToString(CultureInfo.InvariantCulture));
+                sb.Append(" | 回合 ").Append(usage.Turn.ToString(CultureInfo.InvariantCulture));
             }
         }
         else
@@ -229,7 +229,7 @@ public static class StatusBar
     /// <param name="messagesAfter">编辑后的消息数。</param>
     /// <param name="byModel">由模型编辑（<see langword="true"/>）还是由人编辑。</param>
     public static string FormatContextEditLine(int messagesBefore, int messagesAfter, bool byModel = true) =>
-        $"◆ {(byModel ? "Модель изменила свой контекст" : "Вы изменили контекст")} · {messagesBefore} → {messagesAfter} сообщений";
+        $"◆ {(byModel ? "模型修改了自己的上下文" : "你修改了上下文")} · {messagesBefore} → {messagesAfter} 条消息";
 
     /// <summary>不含 ANSI 的底栏最底行：左侧为提示信息，右侧为上下文条（如有窗口且有空间时显示）。</summary>
     /// <param name="state">状态栏状态。</param>

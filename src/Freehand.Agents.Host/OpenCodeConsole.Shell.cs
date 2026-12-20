@@ -17,7 +17,7 @@ public sealed partial class OpenCodeConsole
             return;
         }
 
-        this.activity = $"Команда: {command.Split('\n')[0]}";
+        this.activity = $"命令：{command.Split('\n')[0]}";
         this.RenderStatusOnly();
         this.WriteTranscript($"{Yellow}$ {command.ReplaceLineEndings(" ↵ ")}{Reset}");
         int exitCode;
@@ -34,13 +34,13 @@ public sealed partial class OpenCodeConsole
         }
         catch (OperationCanceledException)
         {
-            this.WriteTranscript($"{Yellow}[прервано пользователем]{Reset}");
+            this.WriteTranscript($"{Yellow}[用户已中断]{Reset}");
             return;
         }
         catch (Exception ex)
         {
             this.journal.Error(ex);
-            this.WriteTranscript($"{Red}Ошибка: {ex.Message}{Reset}");
+            this.WriteTranscript($"{Red}错误：{ex.Message}{Reset}");
             return;
         }
         finally
@@ -52,7 +52,7 @@ public sealed partial class OpenCodeConsole
 
             if (!this.busy)
             {
-                this.activity = "Готов";
+                this.activity = "就绪";
             }
 
             this.RenderStatusOnly();
@@ -80,13 +80,13 @@ public sealed partial class OpenCodeConsole
                 {
                     if (fa.QueueMessage(fs, shared))
                     {
-                        this.WriteTranscript($"{Dim}Модель увидит этот вывод на следующем шаге хода (!! — без передачи).{Reset}");
+                        this.WriteTranscript($"{Dim}模型会在本回合的下一步看到这段输出（!! 表示不共享）。{Reset}");
                         return;
                     }
                 }
                 catch (InvalidOperationException ex)
                 {
-                    this.WriteTranscript($"{Yellow}Вывод не передан: {ex.Message}{Reset}");
+                    this.WriteTranscript($"{Yellow}输出未共享给模型：{ex.Message}{Reset}");
                     return;
                 }
             }
@@ -95,19 +95,19 @@ public sealed partial class OpenCodeConsole
                 try
                 {
                     fa.AddUserContext(fs, shared);
-                    this.WriteTranscript($"{Dim}Модель увидит этот вывод со следующим сообщением (!! — без передачи).{Reset}");
+                    this.WriteTranscript($"{Dim}模型会在下一条消息时看到这段输出（!! 表示不共享）。{Reset}");
                     return;
                 }
                 catch (SessionBusyException)
                 {
                     this.WriteTranscript(
-                        $"{Yellow}Модель работает с этой сессией в другом окне или терминале; вывод не передан.{Reset}");
+                        $"{Yellow}模型正在另一个窗口或终端中使用此会话；输出未共享。{Reset}");
                     return;
                 }
             }
         }
 
         this.pendingContext = this.pendingContext.Length == 0 ? shared : this.pendingContext + "\n\n" + shared;
-        this.WriteTranscript($"{Dim}Модель увидит этот вывод со следующим сообщением (!! — без передачи).{Reset}");
+        this.WriteTranscript($"{Dim}模型会在下一条消息时看到这段输出（!! 表示不共享）。{Reset}");
     }
 }

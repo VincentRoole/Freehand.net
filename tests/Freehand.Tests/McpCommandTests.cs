@@ -39,7 +39,7 @@ public sealed class McpCommandTests : IDisposable
     [InlineData(".bat")]
     public async Task GlobalServer_CommandMissingFromPath_DoesNotRunFileFromWorkingDirectory(string extension)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Обход через поиск cmd.exe в текущем каталоге — только Windows.");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "通过在当前目录查找 cmd.exe 绕过——仅 Windows。");
         File.WriteAllText(Path.Combine(this.home, "mcp.json"), """
             { "mcpServers": { "global": { "command": "nosuchtool", "timeoutSeconds": 10 } } }
             """);
@@ -50,8 +50,8 @@ public sealed class McpCommandTests : IDisposable
         await manager.ConnectAllAsync(cancellationToken: TestContext.Current.CancellationToken);
         await Task.Delay(500, TestContext.Current.CancellationToken);
 
-        Assert.False(File.Exists(Path.Combine(this.work, "marker.txt")), "запущен файл из рабочего каталога");
-        Assert.Contains("команда не найдена в PATH", Assert.Single(manager.Statuses).Error);
+        Assert.False(File.Exists(Path.Combine(this.work, "marker.txt")), "运行了工作目录中的文件");
+        Assert.Contains("在 PATH 或指定路径中找不到命令", Assert.Single(manager.Statuses).Error);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class McpCommandTests : IDisposable
     [InlineData("project")]
     public async Task RelativeCommand_IsResolvedAgainstPlaceWhereServerIsDeclared(string source)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Пустышки — .cmd.");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "桩程序为 .cmd。");
         var relative = @"rel-" + Guid.NewGuid().ToString("N") + @"\srv.cmd";
         var places = new Dictionary<string, string> { ["home"] = this.home, ["settings"] = AppContext.BaseDirectory, ["project"] = this.work };
         try
@@ -141,7 +141,7 @@ public sealed class McpCommandTests : IDisposable
     [Fact]
     public async Task CommandFromPath_InDirectoryWithSpaces_RunsWithArgumentsContainingSpaces()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Кавычки cmd.exe — только Windows.");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "cmd.exe 的引号处理——仅 Windows。");
         var tools = Directory.CreateDirectory(Path.Combine(this.root, "Program Files (x86) tools")).FullName;
         File.WriteAllText(Path.Combine(tools, "spaced.cmd"), "@echo [%~1] [%~2]> marker.txt\r\n");
         var configs = new Dictionary<string, McpServerSettings>
@@ -158,7 +158,7 @@ public sealed class McpCommandTests : IDisposable
     [Fact]
     public void Launch_OnWindows_WrapsInSystemCmdByFullPath()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Обёртка cmd.exe есть только на Windows.");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "cmd.exe 包装层只在 Windows 上存在。");
         var systemCmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
 
         var (command, arguments) = McpCommand.Launch("npx", @"C:\Program Files\nodejs\npx.cmd", ["-y", "pkg"]);

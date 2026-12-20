@@ -44,7 +44,7 @@ public static class ModelsCommands
             var bundled = ModelMetadata.Bundled();
             if (bundled.Count == 0)
             {
-                context.Out.WriteLine("Catalog sync is disabled (`model_catalog_url` is empty/null) or returned no entries.");
+                context.Out.WriteLine("目录同步已禁用（`model_catalog_url` 为空或 null），或没有返回任何条目。");
                 return 0;
             }
 
@@ -64,7 +64,7 @@ public static class ModelsCommands
             var temporary = path + "." + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + ".tmp";
             File.WriteAllText(temporary, file.ToJsonString(Readable) + "\n", new UTF8Encoding(false));
             File.Move(temporary, path, overwrite: true);
-            context.Out.WriteLine($"Synced {bundled.Count} model entries into {path}.");
+            context.Out.WriteLine($"已将 {bundled.Count} 条模型条目同步到 {path}。");
             return 0;
         }
 
@@ -89,8 +89,8 @@ public static class ModelsCommands
         if (connection is null)
         {
             context.Error.WriteLine(
-                $"freehand-agents: неизвестное подключение «{name}» (Freehand:Providers). "
-                + $"Есть: {string.Join(", ", settings.Providers.Keys.Order(StringComparer.OrdinalIgnoreCase))}");
+                $"freehand-agents: 未知连接「{name}」（Freehand:Providers）。"
+                + $"现有：{string.Join(", ", settings.Providers.Keys.Order(StringComparer.OrdinalIgnoreCase))}");
             return 1;
         }
 
@@ -107,7 +107,7 @@ public static class ModelsCommands
 
         if (connection.Models.Count == 0)
         {
-            context.Error.WriteLine($"freehand-agents: у подключения «{name}» нет моделей в Models.");
+            context.Error.WriteLine($"freehand-agents: 连接「{name}」的 Models 中没有模型。");
             return 1;
         }
 
@@ -132,7 +132,7 @@ public static class ModelsCommands
         }
         catch (CopilotException ex)
         {
-            context.Error.WriteLine($"Could not list Copilot models: {ex.Message}");
+            context.Error.WriteLine($"无法列出 Copilot 模型：{ex.Message}");
             return 1;
         }
     }
@@ -156,7 +156,7 @@ public static class ModelsCommands
                 default:
                     if (args[i].StartsWith('-'))
                     {
-                        context.Error.WriteLine($"freehand-agents: неизвестный параметр {args[i]}. Справка: freehand-agents --help");
+                        context.Error.WriteLine($"freehand-agents: 未知参数 {args[i]}。帮助：freehand-agents --help");
                         return 2;
                     }
 
@@ -167,7 +167,7 @@ public static class ModelsCommands
 
         if (effort is not ("low" or "medium" or "high"))
         {
-            context.Error.WriteLine($"freehand-agents: effort must be low, medium or high (got «{effort}»)");
+            context.Error.WriteLine($"freehand-agents: --effort 只能是 low、medium 或 high（当前为「{effort}」）");
             return 2;
         }
 
@@ -200,12 +200,12 @@ public static class ModelsCommands
                 if (key.Length == 0)
                 {
                     context.Error.WriteLine(variable.Length > 0
-                        ? $"No {variable}. Save it with `freehand-agents login {service}`, or set the environment variable."
-                        : $"Set the key for {preset.Label}.");
+                        ? $"缺少 {variable}。请用 `freehand-agents login {service}` 保存，或设置该环境变量。"
+                        : $"请设置 {preset.Label} 的密钥。");
                     return 1;
                 }
 
-                var modelId = model ?? preset.Model ?? ConnectionsStore.DefaultModel(name) ?? throw new ArgumentException("не задана модель: --model");
+                var modelId = model ?? preset.Model ?? ConnectionsStore.DefaultModel(name) ?? throw new ArgumentException("未设置模型：请用 --model 指定");
                 var capabilities = ModelMetadata.Lookup(modelId);
                 var chatProvider = name switch
                 {
@@ -248,10 +248,10 @@ public static class ModelsCommands
 
         var reasoning = FreehandSettings.ParseReasoning(effort);
         var target = selection.Connection.Model;
-        var addressText = selection.Connection.BaseUrl?.ToString() ?? "(provider default address)";
-        context.Out.WriteLine($"Freehand check: {selection.Name} ({selection.Provider.Name}) at {addressText}");
-        context.Out.WriteLine($"  ✓ model list: configured model {target} (live discovery is not performed by this build)");
-        context.Out.WriteLine($"  model for the run: {target} (reasoning effort {effort})");
+        var addressText = selection.Connection.BaseUrl?.ToString() ?? "（提供方默认地址）";
+        context.Out.WriteLine($"Freehand 检查：{selection.Name}（{selection.Provider.Name}），地址 {addressText}");
+        context.Out.WriteLine($"  ✓ 模型列表：已配置模型 {target}（本版本不做在线发现）");
+        context.Out.WriteLine($"  试运行模型：{target}（推理强度 {effort}）");
 
         var ok = true;
         void Report(bool passed, string text)
@@ -301,20 +301,20 @@ public static class ModelsCommands
             var result = await agent.RunTurnAsync(CheckTask, context.Cancellation);
             var usage = agent.Usage;
             var done = result.Status == "done";
-            Report(done, $"agent run: status {result.Status} after {usage.Turn} model calls" + (done ? string.Empty : $" — {result.Summary}"));
+            Report(done, $"智能体运行：状态 {result.Status}，共 {usage.Turn} 次模型调用" + (done ? string.Empty : $" — {result.Summary}"));
             Report(events.GetValueOrDefault("text") >= 1 && events.Values.Sum() >= 1,
-                $"events: {events.Values.Sum()} ({string.Join(", ", events.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"))})");
+                $"事件：{events.Values.Sum()}（{string.Join(", ", events.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}"))}）");
             var contextText = File.Exists(Path.Combine(sessionDirectory, "context.json"))
                 ? File.ReadAllText(Path.Combine(sessionDirectory, "context.json"), Encoding.UTF8)
                 : string.Empty;
             Report(contextText.Contains("freehand-check", StringComparison.Ordinal) && contextText.Contains("ok", StringComparison.Ordinal),
-                "function tool call (bash) accepted and executed");
-            Report(done && usage.Turn >= 2, $"multi-turn tool + status round trip accepted ({usage.Turn} model calls)");
-            context.Out.WriteLine($"  tokens: input {usage.InputTokens.ToString("N0", CultureInfo.InvariantCulture)} (cached {usage.CachedTokens.ToString("N0", CultureInfo.InvariantCulture)}), output {usage.OutputTokens.ToString("N0", CultureInfo.InvariantCulture)}");
+                "函数工具调用（bash）已被接受并执行");
+            Report(done && usage.Turn >= 2, $"多回合工具调用与状态往返正常（{usage.Turn} 次模型调用）");
+            context.Out.WriteLine($"  Token：输入 {usage.InputTokens.ToString("N0", CultureInfo.InvariantCulture)}（缓存 {usage.CachedTokens.ToString("N0", CultureInfo.InvariantCulture)}），输出 {usage.OutputTokens.ToString("N0", CultureInfo.InvariantCulture)}");
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !context.Cancellation.IsCancellationRequested)
         {
-            Report(false, $"agent run failed: {ex.Message}");
+            Report(false, $"智能体运行失败：{ex.Message}");
         }
         finally
         {
@@ -328,7 +328,7 @@ public static class ModelsCommands
             }
         }
 
-        context.Out.WriteLine(ok ? "All checks passed." : "Some checks failed.");
+        context.Out.WriteLine(ok ? "全部检查通过。" : "部分检查未通过。");
         return ok ? 0 : 1;
     }
 }

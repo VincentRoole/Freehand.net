@@ -44,8 +44,8 @@ public static class MaintenanceCommands
     public static int Update(CommandContext context)
     {
         context.Out.WriteLine(
-            $"Freehand {Version}: automatic update is not supported in this build. "
-            + "Update the sources with `git pull` and rebuild (or publish with `dotnet publish`).");
+            $"Freehand {Version}：本构建不支持自动更新。"
+            + "请用 `git pull` 更新源码并重新构建（或用 `dotnet publish` 发布）。");
         return 0;
     }
 
@@ -75,14 +75,14 @@ public static class MaintenanceCommands
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                actions.Add($"  skipped {label}: it is reached through a link or is not under {home}");
+                actions.Add($"  已跳过 {label}：它经由链接访问，或不在 {home} 之下");
                 return;
             }
 
             var attributes = File.Exists(path) || Directory.Exists(path) ? File.GetAttributes(path) : (FileAttributes?)null;
             var size = attributes is { } a && (a & FileAttributes.ReparsePoint) != 0 ? 0 : SafePath.DirBytes(path);
             freed += size;
-            actions.Add($"  {(dry ? "would remove" : "removed")} {label} ({CliSubcommands.FormatBytes(size)})");
+            actions.Add($"  {(dry ? "将删除" : "已删除")} {label}（{CliSubcommands.FormatBytes(size)}）");
             if (!dry)
             {
                 try
@@ -91,7 +91,7 @@ public static class MaintenanceCommands
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    actions.Add($"  could not remove {label}: {ex.Message}");
+                    actions.Add($"  无法删除 {label}：{ex.Message}");
                 }
             }
         }
@@ -149,7 +149,7 @@ public static class MaintenanceCommands
                 var name = Path.GetFileName(entry);
                 if (!knownIds.Contains(name))
                 {
-                    Remove(entry, $"trace/{name} (orphaned)");
+                    Remove(entry, $"trace/{name}（孤儿）");
                 }
             }
         }
@@ -216,7 +216,7 @@ public static class MaintenanceCommands
                     if (target.Length > 0 && !Directory.Exists(target) && !File.Exists(target)
                         && new DateTimeOffset(Directory.GetLastWriteTimeUtc(repo), TimeSpan.Zero) < cutoff)
                     {
-                        Remove(repo, $"snapshots/{Path.GetFileName(repo)} (missing workdir)");
+                        Remove(repo, $"snapshots/{Path.GetFileName(repo)}（工作目录已不存在）");
                         continue;
                     }
                 }
@@ -244,11 +244,11 @@ public static class MaintenanceCommands
                 context.Out.WriteLine(action);
             }
 
-            context.Out.WriteLine($"{(dry ? "Would free" : "Freed")} {CliSubcommands.FormatBytes(freed)}.");
+            context.Out.WriteLine($"{(dry ? "可释放" : "已释放")} {CliSubcommands.FormatBytes(freed)}。");
         }
         else
         {
-            context.Out.WriteLine($"Nothing to clean (threshold: {days.ToString("0.###", CultureInfo.InvariantCulture)} days).");
+            context.Out.WriteLine($"没有可清理的内容（阈值：{days.ToString("0.###", CultureInfo.InvariantCulture)} 天）。");
         }
 
         return 0;
@@ -271,7 +271,7 @@ public static class MaintenanceCommands
         }
 
         var platform = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "win32" : OperatingSystem.IsMacOS() ? "darwin" : "linux";
-        context.Out.WriteLine($"Freehand {Version} doctor ({platform}, .NET {Environment.Version})");
+        context.Out.WriteLine($"Freehand {Version} 自检（{platform}，.NET {Environment.Version}）");
 
         // 1. Git（/undo 和 @file 需要）。
         var git = FindOnPath(context, "git");
@@ -281,7 +281,7 @@ public static class MaintenanceCommands
         }
         else
         {
-            Row(null, "git", "not found (/undo snapshots disabled)");
+            Row(null, "git", "未找到（/undo 快照已禁用）");
         }
 
         // 2. Shell 外壳。
@@ -295,11 +295,11 @@ public static class MaintenanceCommands
             shellPath = null;
         }
 
-        Row(shellPath is not null, "shell", shellPath ?? "neither bash nor pwsh found on PATH");
+        Row(shellPath is not null, "shell", shellPath ?? "PATH 中既没有 bash 也没有 pwsh");
 
         // 3. 凭据与个人文件的权限。
         var configured = CredentialsConfigured(context);
-        Row(configured, "credentials", configured ? "configured" : "not configured — run `freehand login` or set an API key");
+        Row(configured, "credentials", configured ? "已配置" : "未配置——请运行 `freehand login` 或设置 API 密钥");
         if (!OperatingSystem.IsWindows())
         {
             foreach (var fileName in new[] { "auth.json", "web.json" })
@@ -313,7 +313,7 @@ public static class MaintenanceCommands
                 var mode = (int)File.GetUnixFileMode(path) & 0x1FF;
                 var safe = (mode & 0x3F) == 0;
                 var octal = "0o" + Convert.ToString(mode, 8).PadLeft(3, '0');
-                Row(safe, fileName, $"mode {octal}" + (safe ? string.Empty : $" (too open; run `chmod 600 {path}`)"));
+                Row(safe, fileName, $"权限 {octal}" + (safe ? string.Empty : $"（过于开放；请运行 `chmod 600 {path}`）"));
             }
         }
 
@@ -323,14 +323,14 @@ public static class MaintenanceCommands
             .Where(p => !string.IsNullOrEmpty(p.Value))
             .Select(p => $"{p.Name}={ProxyDisplay(p.Value!)}")
             .ToList();
-        Row(true, "proxy", proxies.Count > 0 ? string.Join(", ", proxies) : "none");
+        Row(true, "proxy", proxies.Count > 0 ? string.Join(", ", proxies) : "无");
         var editor = !string.IsNullOrEmpty(context.Env("VISUAL")) ? context.Env("VISUAL")!
             : !string.IsNullOrEmpty(context.Env("EDITOR")) ? context.Env("EDITOR")!
-            : "unset";
+            : "未设置";
         var clipboard = OperatingSystem.IsMacOS() ? "osascript"
-            : FindOnPath(context, "wl-paste") ?? FindOnPath(context, "xclip") ?? "none";
-        var node = FindOnPath(context, "node") is not null ? "yes" : "no";
-        Row(true, "tools", $"editor={editor}, clipboard={clipboard}, node={node}");
+            : FindOnPath(context, "wl-paste") ?? FindOnPath(context, "xclip") ?? "无";
+        var node = FindOnPath(context, "node") is not null ? "有" : "无";
+        Row(true, "tools", $"editor={editor}，clipboard={clipboard}，node={node}");
 
         // 5. ~/.freehand 占用的磁盘空间。
         var sizes = new (string Name, long Bytes)[]
@@ -343,8 +343,8 @@ public static class MaintenanceCommands
         };
         var total = sizes.Sum(s => s.Bytes);
         var parts = string.Join(", ", sizes.Where(s => s.Bytes > 0).Select(s => $"{s.Name} {CliSubcommands.FormatBytes(s.Bytes)}"));
-        var detail = total > 0 ? $"{CliSubcommands.FormatBytes(total)} ({parts})" : "0 B (empty)";
-        Row(total > 1_000_000_000 ? null : true, "disk", detail + (total > 1_000_000_000 ? " — run `freehand gc`" : string.Empty));
+        var detail = total > 0 ? $"{CliSubcommands.FormatBytes(total)} ({parts})" : "0 B（空）";
+        Row(total > 1_000_000_000 ? null : true, "disk", detail + (total > 1_000_000_000 ? " —— 请运行 `freehand gc`" : string.Empty));
         return ok ? 0 : 1;
     }
 

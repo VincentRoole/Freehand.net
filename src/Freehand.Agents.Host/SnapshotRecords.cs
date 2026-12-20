@@ -21,9 +21,9 @@ public sealed class SnapshotConflictException : SnapshotException
 
     private static string Describe(IReadOnlyList<string> paths)
     {
-        var shown = string.Join(", ", paths.Take(10)) + (paths.Count > 10 ? $" and {paths.Count - 10} more" : string.Empty);
-        return $"{shown} changed after the agent edited {(paths.Count > 1 ? "them" : "it")}, in the same places. "
-               + "Nothing was restored, so those changes are kept.";
+        var shown = string.Join(", ", paths.Take(10)) + (paths.Count > 10 ? $" 等 {paths.Count - 10} 个" : string.Empty);
+        return $"{shown} 在智能体编辑{(paths.Count > 1 ? "它们" : "它")}之后又被改动，且位置相同。"
+               + "没有恢复任何文件，这些改动已保留。";
     }
 }
 

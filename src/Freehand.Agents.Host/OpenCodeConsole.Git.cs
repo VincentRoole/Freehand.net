@@ -9,35 +9,35 @@ public sealed partial class OpenCodeConsole
         var summary = GitFlow.Summary(this.workingDirectory);
         if (summary is null)
         {
-            this.WriteTranscript($"{Dim}Этот каталог не Git-репозиторий.{Reset}");
+            this.WriteTranscript($"{Dim}此目录不是 Git 仓库。{Reset}");
             return;
         }
 
         this.WriteTranscript($"{Bold}Git:{Reset} {summary.Root}");
-        this.WriteTranscript($"  Ветка:    {(summary.Branch.Length > 0 ? summary.Branch : "(detached HEAD)")}"
+        this.WriteTranscript($"  分支:     {(summary.Branch.Length > 0 ? summary.Branch : "(detached HEAD)")}"
                              + (summary.Upstream.Length > 0 ? $" → {summary.Upstream}" : string.Empty)
                              + $" {Dim}(+{summary.Ahead} / -{summary.Behind}){Reset}");
-        this.WriteTranscript($"  Изменено: {summary.Changes} файл(ов)"
+        this.WriteTranscript($"  更改:     {summary.Changes} 个文件"
                              + (summary.Changed.Count > 0 ? $" {Dim}{string.Join(", ", summary.Changed)}{Reset}" : string.Empty));
-        this.WriteTranscript($"  Remote:   {(summary.Remote.Length > 0 ? summary.Remote : "нет")}"
-                             + (summary.DefaultBranch.Length > 0 ? $", основная ветка {summary.DefaultBranch}" : string.Empty)
+        this.WriteTranscript($"  远程:     {(summary.Remote.Length > 0 ? summary.Remote : "无")}"
+                             + (summary.DefaultBranch.Length > 0 ? $"，主分支 {summary.DefaultBranch}" : string.Empty)
                              + (summary.PushTo.Length > 0 ? $", push → {summary.PushTo}" : string.Empty));
         if (summary.LinkedWorktree)
         {
-            this.WriteTranscript($"  Worktree: связанный, основной каталог {summary.MainWorktree}");
+            this.WriteTranscript($"  工作树:   链接的工作树，主目录 {summary.MainWorktree}");
         }
 
         var quick = summary.Quick;
         this.WriteTranscript(quick.Action is not null
-            ? $"  Далее:    {quick.Label} {Dim}(/commit{(quick.Action.Contains("push", StringComparison.Ordinal) ? ", /push" : string.Empty)}){Reset}"
-            : $"  Далее:    {quick.Label} — {quick.Hint}");
+            ? $"  下一步:   {quick.Label} {Dim}(/commit{(quick.Action.Contains("push", StringComparison.Ordinal) ? ", /push" : string.Empty)}){Reset}"
+            : $"  下一步:   {quick.Label} —— {quick.Hint}");
     }
 
     private void CommitAll(string message)
     {
         if (string.IsNullOrWhiteSpace(message))
         {
-            this.WriteTranscript($"{Yellow}Укажите сообщение коммита: /commit <сообщение>{Reset}");
+            this.WriteTranscript($"{Yellow}请填写提交信息：/commit <信息>{Reset}");
             return;
         }
 
@@ -49,7 +49,7 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript(line);
             }
 
-            this.WriteTranscript($"{Green}✓ Коммит создан.{Reset}");
+            this.WriteTranscript($"{Green}✓ 已创建提交。{Reset}");
         }
         catch (GitFlowException ex)
         {
@@ -70,9 +70,9 @@ public sealed partial class OpenCodeConsole
             return;
         }
 
-        if (!this.Confirm($"Отправить ветку {plan.Branch} → {plan.Remote}/{plan.Into}?"))
+        if (!this.Confirm($"推送分支 {plan.Branch} → {plan.Remote}/{plan.Into}？"))
         {
-            this.WriteTranscript($"{Dim}Push отменён.{Reset}");
+            this.WriteTranscript($"{Dim}已取消推送。{Reset}");
             return;
         }
 
@@ -84,7 +84,7 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript(line);
             }
 
-            this.WriteTranscript($"{Green}✓ Отправлено: {plan.Remote}/{plan.Into}{Reset}");
+            this.WriteTranscript($"{Green}✓ 已推送：{plan.Remote}/{plan.Into}{Reset}");
         }
         catch (GitFlowException ex)
         {
@@ -94,9 +94,9 @@ public sealed partial class OpenCodeConsole
 
     private void PullBranch()
     {
-        if (!this.Confirm("Обновить ветку (git pull --ff-only)?"))
+        if (!this.Confirm("更新分支（git pull --ff-only）？"))
         {
-            this.WriteTranscript($"{Dim}Обновление отменено.{Reset}");
+            this.WriteTranscript($"{Dim}已取消更新。{Reset}");
             return;
         }
 
@@ -108,7 +108,7 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript(line);
             }
 
-            this.WriteTranscript($"{Green}✓ Ветка обновлена.{Reset}");
+            this.WriteTranscript($"{Green}✓ 分支已更新。{Reset}");
         }
         catch (GitFlowException ex)
         {
@@ -121,14 +121,14 @@ public sealed partial class OpenCodeConsole
         var parts = arg.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0)
         {
-            this.WriteTranscript($"{Yellow}Укажите имя ветки: /branch <имя> [от какой ветки]{Reset}");
+            this.WriteTranscript($"{Yellow}请指定分支名：/branch <名称> [起点分支]{Reset}");
             return;
         }
 
         try
         {
             _ = GitFlow.CreateBranch(this.workingDirectory, parts[0], parts.Length > 1 ? parts[1] : null);
-            this.WriteTranscript($"{Green}✓ Ветка создана и выбрана: {parts[0]}{Reset}");
+            this.WriteTranscript($"{Green}✓ 已创建并切换到分支：{parts[0]}{Reset}");
         }
         catch (GitFlowException ex)
         {
@@ -141,15 +141,15 @@ public sealed partial class OpenCodeConsole
         var parts = arg.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0)
         {
-            this.WriteTranscript($"{Yellow}Укажите ветку: /worktree <новая ветка> [от какой ветки]{Reset}");
+            this.WriteTranscript($"{Yellow}请指定分支：/worktree <新分支> [起点分支]{Reset}");
             return;
         }
 
         try
         {
             var path = GitFlow.NewWorktree(this.workingDirectory, parts[0], parts.Length > 1 ? parts[1] : string.Empty);
-            this.WriteTranscript($"{Green}✓ Worktree: {path}{Reset}");
-            this.WriteTranscript($"{Dim}Новый разговор в этом каталоге: freehand-agents -C \"{path}\"{Reset}");
+            this.WriteTranscript($"{Green}✓ 工作树：{path}{Reset}");
+            this.WriteTranscript($"{Dim}在此目录开始新对话：freehand-agents -C \"{path}\"{Reset}");
         }
         catch (GitFlowException ex)
         {
@@ -159,9 +159,9 @@ public sealed partial class OpenCodeConsole
 
     private void MergeBack()
     {
-        if (!this.Confirm("Слить ветку этого worktree в основную ветку репозитория?"))
+        if (!this.Confirm("将此工作树的分支合并到仓库的主分支？"))
         {
-            this.WriteTranscript($"{Dim}Оставлено.{Reset}");
+            this.WriteTranscript($"{Dim}已保留，未更改。{Reset}");
             return;
         }
 
@@ -173,7 +173,7 @@ public sealed partial class OpenCodeConsole
                 this.WriteTranscript(line);
             }
 
-            this.WriteTranscript($"{Green}✓ Ветка {result.Branch} слита в {result.Into} ({result.Main}).{Reset}");
+            this.WriteTranscript($"{Green}✓ 分支 {result.Branch} 已合并到 {result.Into}（{result.Main}）。{Reset}");
         }
         catch (GitFlowException ex)
         {
