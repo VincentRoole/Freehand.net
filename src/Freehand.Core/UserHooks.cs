@@ -285,8 +285,10 @@ public sealed class UserHooks
             process.StandardInput.BaseStream.Write(stdinBytes, 0, stdinBytes.Length);
             process.StandardInput.Close();
             // 输出在进程运行期间就读取：大量输出不会塞满管道，进程退出时输出已经在手。
-            var stdoutTask = ReadToEnd(process.StandardOutput);
-            var stderrTask = ReadToEnd(process.StandardError);
+            var stdout = new PipeReader(process.StandardOutput);
+            var stderr = new PipeReader(process.StandardError);
+            stdout.Start();
+            stderr.Start();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(spec.TimeoutSeconds));
             try
             {
@@ -295,19 +297,25 @@ public sealed class UserHooks
             catch (OperationCanceledException)
             {
                 Kill(process);
+                stdout.Stop();
+                stderr.Stop();
                 return (-1, string.Empty, string.Empty,
                     $"hook timed out after {spec.TimeoutSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s");
             }
 
-            // 钩子的后台子进程可能使输出管道保持打开：我们只短暂等待，不等到它结束。
-            if (!Task.WaitAll([stdoutTask, stderrTask], 1000))
+            // 钩子的后台子进程可能使输出管道保持打开（同台机器上并发启动的其它进程也可能继承写端）：
+            // 只等一小会儿，但已经收到的输出照常保留，不因为管道迟迟不关闭而丢掉。
+            var deadline = Environment.TickCount64 + 1000;
+            stdout.Join(deadline);
+            stderr.Join(deadline);
+            if (!stdout.Finished || !stderr.Finished)
             {
                 Kill(process);
             }
 
-            var stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
-            var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
-            return (process.ExitCode, stdout, stderr, null);
+            var output = stdout.Stop();
+            var error = stderr.Stop();
+            return (process.ExitCode, output, error, null);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
         {
@@ -374,11 +382,83 @@ public sealed class UserHooks
     }
 
     /// <summary>
-    /// 在独立线程上读完管道：Windows 的匿名管道只支持阻塞读取，ReadToEndAsync 会占用线程池线程，
-    /// 线程池繁忙时读取会被推迟，钩子退出后输出还没到手。
+    /// 在独立线程上读管道并累计已收到的文字：Windows 的匿名管道只支持阻塞读取，ReadToEndAsync 会占用线程池线程，
+    /// 线程池繁忙时读取会被推迟；而 ReadToEnd 要等到管道关闭才返回，写端若被别的进程继承，钩子退出后输出也拿不到。
+    /// 这里读多少记多少，<see cref="Stop"/> 之后不再追加。
     /// </summary>
-    private static Task<string> ReadToEnd(StreamReader reader) =>
-        Task.Factory.StartNew(reader.ReadToEnd, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    private sealed class PipeReader(StreamReader reader)
+    {
+        private readonly StringBuilder text = new();
+        private Thread? thread;
+        private volatile bool stopped;
+
+        public bool Finished => this.thread is null || !this.thread.IsAlive;
+
+        /// <summary>已收到的全部文字。</summary>
+        public string Text
+        {
+            get
+            {
+                lock (this.text)
+                {
+                    return this.text.ToString();
+                }
+            }
+        }
+
+        public void Start()
+        {
+            this.thread = new Thread(this.ReadLoop) { IsBackground = true };
+            this.thread.Start();
+        }
+
+        /// <summary>等到 <paramref name="deadline"/>（<see cref="Environment.TickCount64"/> 毫秒）为止。</summary>
+        public void Join(long deadline)
+        {
+            var left = deadline - Environment.TickCount64;
+            if (left > 0 && this.thread is { } running)
+            {
+                running.Join((int)Math.Min(left, int.MaxValue));
+            }
+        }
+
+        /// <summary>停止读取：关闭管道解除阻塞的读，并返回已收到的文字。关闭不在调用线程上等待，因为匿名管道的 CloseHandle 可能要等到读操作返回。</summary>
+        public string Stop()
+        {
+            this.stopped = true;
+            // 正在读最后一段的线程让它把这段记完；阻塞在空管道上的线程不会被这一小段等待耽误。
+            if (this.thread is { IsAlive: true } alive)
+            {
+                alive.Join(50);
+            }
+
+            var result = this.Text;
+            _ = Task.Factory.StartNew(
+                () => { try { reader.Dispose(); } catch (IOException) { } },
+                CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+            return result;
+        }
+
+        private void ReadLoop()
+        {
+            var buffer = new char[4096];
+            try
+            {
+                int count;
+                while (!this.stopped && (count = reader.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    lock (this.text)
+                    {
+                        this.text.Append(buffer, 0, count);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // 管道已关闭或读取已停止：后台线程上的异常不能外泄。
+            }
+        }
+    }
 
     /// <summary>结束钩子及其子进程并等待它退出，这样调用方返回时它已不再占用文件。</summary>
     private static void Kill(Process process)
