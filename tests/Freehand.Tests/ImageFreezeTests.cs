@@ -86,6 +86,18 @@ public sealed class ImageFreezeTests : IDisposable
     }
 
     [Fact]
+    public void Freeze_RejectsIncompleteLocalImageFrames()
+    {
+        Assert.Equal("not a supported PNG, JPEG, GIF or WEBP image.", Error(() =>
+            AgentImage.FromBytes(Png[..8]).Freeze(this.Work, this.Session, 0)));
+
+        var damaged = Png.ToArray();
+        damaged[^13] ^= 1;
+        Assert.Equal("not a supported PNG, JPEG, GIF or WEBP image.", Error(() =>
+            AgentImage.FromBytes(damaged).Freeze(this.Work, this.Session, 0)));
+    }
+
+    [Fact]
     public void Freeze_DeduplicatesBySha256_AndLeavesExistingBlobsAlone()
     {
         var first = AgentImage.FromBytes(Png, "image/png").Freeze(this.Work, this.Session, 0);

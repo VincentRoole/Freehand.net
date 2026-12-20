@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Microsoft.Extensions.AI;
 
@@ -117,7 +118,7 @@ public sealed class AgentImage
         }
 
         var mime = MimeOf(data);
-        if (mime.Length == 0)
+        if (mime.Length == 0 || !LooksComplete(data, mime))
         {
             throw new InvalidOperationException("not a supported PNG, JPEG, GIF or WEBP image.");
         }
@@ -142,6 +143,46 @@ public sealed class AgentImage
         }
 
         return new DataContent(data, mime) { Name = fileName };
+    }
+
+    private static bool LooksComplete(ReadOnlySpan<byte> data, string mime) => mime switch
+    {
+        "image/png" => CompletePng(data),
+        "image/jpeg" => data.IndexOf(new byte[] { 0xFF, 0xDA }) >= 0 && data.LastIndexOf(new byte[] { 0xFF, 0xD9 }) >= 0,
+        "image/gif" => data.Length > 13 && data[13..].IndexOf((byte)0x2C) >= 0 && data[^2..].SequenceEqual(new byte[] { 0x00, 0x3B }),
+        "image/webp" => data.Length >= 21 && data[12..16] is var kind
+            && (kind.SequenceEqual("VP8 "u8) || kind.SequenceEqual("VP8L"u8) || kind.SequenceEqual("VP8X"u8))
+            && BinaryPrimitives.ReadUInt32LittleEndian(data[4..8]) + 8 <= data.Length,
+        _ => false,
+    };
+
+    private static bool CompletePng(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 24 || !data[12..16].SequenceEqual("IHDR"u8)) return false;
+        var pos = 8;
+        var pixels = false;
+        while (pos + 12 <= data.Length)
+        {
+            var size = BinaryPrimitives.ReadUInt32BigEndian(data[pos..]);
+            if (size > int.MaxValue || pos + 12L + size > data.Length) return false;
+            var end = pos + 8 + (int)size;
+            if (Crc32(data[(pos + 4)..end]) != BinaryPrimitives.ReadUInt32BigEndian(data[end..])) return false;
+            if (data[(pos + 4)..(pos + 8)].SequenceEqual("IDAT"u8) && size > 0) pixels = true;
+            if (data[(pos + 4)..(pos + 8)].SequenceEqual("IEND"u8)) return pixels && size == 0;
+            pos = end + 4;
+        }
+        return false;
+    }
+
+    private static uint Crc32(ReadOnlySpan<byte> data)
+    {
+        var crc = uint.MaxValue;
+        foreach (var value in data)
+        {
+            crc ^= value;
+            for (var i = 0; i < 8; i++) crc = (crc >> 1) ^ (0xEDB88320u & unchecked((uint)-(int)(crc & 1)));
+        }
+        return ~crc;
     }
 
     private static byte[] ReadLocal(string raw, string workingDirectory, string sessionDirectory, int limit)
