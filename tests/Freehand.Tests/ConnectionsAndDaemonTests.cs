@@ -84,6 +84,31 @@ public sealed class ConnectionsAndDaemonTests : IDisposable
     }
 
     [Fact]
+    public void ResolveSelection_ValidatesRequestKey_WithoutExposingIt()
+    {
+        var config = new JsonObject { ["provider"] = "openai-chat", ["api_base"] = "https://api.example/v1", ["model"] = "m1" };
+        var id = ConnectionsStore.SaveProfile(this.home, null, "Work", config, makeDefault: false);
+        var variable = UserConfig.Read(this.home)["connections"]![id]!["config"]!["api_key_env"]!.GetValue<string>();
+
+        // 交给请求之前去掉首尾空白（环境变量与保存的密钥都一样）。
+        Assert.Equal("trimmed-key",
+            ConnectionsStore.ResolveSelection(this.home, id, name => name == variable ? "  trimmed-key  " : null).Connection.ApiKey);
+        AuthFile.SetApiKey(this.home, variable, "  saved-key  ");
+        Assert.Equal("saved-key", ConnectionsStore.ResolveSelection(this.home, id, _ => null).Connection.ApiKey);
+
+        // 放不进 HTTP 头的密钥在发出前拒绝，报错里只有变量名，没有密钥本身。
+        AuthFile.SetApiKey(this.home, variable, "bad\nsecret-value");
+        var savedError = Assert.Throws<InvalidOperationException>(() => ConnectionsStore.ResolveSelection(this.home, id, _ => null));
+        Assert.Contains(variable, savedError.Message);
+        Assert.DoesNotContain("secret-value", savedError.Message);
+
+        var envError = Assert.Throws<InvalidOperationException>(
+            () => ConnectionsStore.ResolveSelection(this.home, id, name => name == variable ? "bad\u00E9env-value" : null));
+        Assert.Contains(variable, envError.Message);
+        Assert.DoesNotContain("env-value", envError.Message);
+    }
+
+    [Fact]
     public void ValidateConfig_RejectsBadSettings()
     {
         Assert.Throws<ArgumentException>(() => ConnectionsStore.ValidateConfig(new JsonObject { ["unknown"] = 1 }));

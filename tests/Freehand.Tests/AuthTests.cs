@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Freehand.Auth;
+using Freehand.Web;
 using Xunit;
 
 namespace Freehand.Tests;
@@ -22,6 +23,26 @@ public sealed class AuthTests : IDisposable
 
     private AuthStore NewStore(FakeAuthHandler handler) =>
         new(this.root, handler, FakeAuthHandler.TestAuthBase);
+
+    [Fact]
+    public void SessionRequestApiKey_TrimsSavedValue_AndDoesNotExposeInvalidSecret()
+    {
+        var home = Directory.CreateTempSubdirectory("freehand-request-key-").FullName;
+        try
+        {
+            SessionStore.SetApiKey(home, "OPENAI_API_KEY", "  saved-key  ");
+            Assert.Equal("saved-key", SessionStore.RequestApiKey(home, "OPENAI_API_KEY"));
+
+            SessionStore.SetApiKey(home, "OPENAI_API_KEY", "bad\nsecret-value");
+            var error = Assert.Throws<InvalidOperationException>(() => SessionStore.RequestApiKey(home, "OPENAI_API_KEY"));
+            Assert.Contains("OPENAI_API_KEY", error.Message);
+            Assert.DoesNotContain("secret-value", error.Message);
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
 
     private static Func<string, Task> Browser(
         FakeAuthHandler fake, string? clientId = "oaiapp_test", string? state = null,

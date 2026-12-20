@@ -396,6 +396,18 @@ public static partial class SessionStore
         return WebJson.GetString(ApiKeys(home), env);
     }
 
+    /// <summary>读取将要发送的密钥，去除首尾空白并拒绝 HTTP 头无法编码的值。</summary>
+    public static string RequestApiKey(string home, string env)
+    {
+        var key = ApiKey(home, env).Trim();
+        if (key.Any(ch => ch > 0x7F || char.IsControl(ch)))
+        {
+            throw new InvalidOperationException($"API 密钥（{env}）包含无效字符，请检查配置。");
+        }
+
+        return key;
+    }
+
     /// <summary>文件夹信任的键：Git 仓库根目录或文件夹本身。</summary>
     public static string ProjectKey(string cwd)
     {

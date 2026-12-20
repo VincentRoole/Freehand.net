@@ -44,7 +44,7 @@ public static class ModelDiscovery
         var gateway = cfg["gateway"] as JsonObject;
         if (gateway is not null && WebJson.GetString(gateway, "api_base").Length > 0)
         {
-            var gatewayKey = SessionStore.ApiKey(home, WebJson.GetString(gateway, "api_key_env"));
+            var gatewayKey = SessionStore.RequestApiKey(home, WebJson.GetString(gateway, "api_key_env"));
             var baseUrl = WebJson.GetString(gateway, "api_base").TrimEnd('/');
             return await FetchStandardAsync(baseUrl + "/models", gatewayKey, provider, home, false, cancellationToken);
         }
@@ -67,7 +67,7 @@ public static class ModelDiscovery
             return await FetchStandardAsync(apiBase + "/models", token, provider, home, true, cancellationToken);
         }
 
-        var key = WebJson.GetString(cfg, "auth") == "none" ? string.Empty : SessionStore.ApiKey(home, Connections.KeyEnv(cfg));
+        var key = WebJson.GetString(cfg, "auth") == "none" ? string.Empty : SessionStore.RequestApiKey(home, Connections.KeyEnv(cfg));
         if (provider == "anthropic")
         {
             if (key.Length == 0)

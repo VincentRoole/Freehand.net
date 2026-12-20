@@ -647,12 +647,8 @@ public static class ConnectionsStore
         }
         else
         {
-            key = variable.Length == 0 ? string.Empty : get(variable) ?? string.Empty;
-            if (key.Length == 0 && variable.Length > 0
-                && AuthFile.FileApiKeys(home)[variable] is JsonValue saved && saved.TryGetValue<string>(out var text))
-            {
-                key = text;
-            }
+            // 这个密钥会随请求发出：去掉首尾空白，并在交给 HTTP 头之前拒绝无法编码的值（报错不回显密钥）。
+            key = Credentials.RequestApiKey(new AuthStore(home), variable, get) ?? string.Empty;
         }
 
         if (key.Length == 0)

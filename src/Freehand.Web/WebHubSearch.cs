@@ -179,7 +179,7 @@ public sealed partial class WebHub
             env = provider == "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
         }
 
-        var key = SessionStore.ApiKey(this.Home, env);
+        var key = SessionStore.RequestApiKey(this.Home, env);
         var baseRaw = WebJson.GetString(config, "api_base");
         Uri? baseUri = Uri.TryCreate(baseRaw, UriKind.Absolute, out var parsed) ? parsed : null;
         var auth = WebJson.GetString(config, "auth", "auto");

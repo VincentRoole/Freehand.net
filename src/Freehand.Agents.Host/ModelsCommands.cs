@@ -188,9 +188,7 @@ public static class ModelsCommands
             {
                 var name = provider ?? preset.Provider;
                 var variable = keyEnv ?? preset.ApiKeyEnv ?? string.Empty;
-                var key = !string.IsNullOrEmpty(context.Env(variable))
-                    ? context.Env(variable)!
-                    : AuthFile.FileApiKeys(context.Home)[variable] is JsonValue saved && saved.TryGetValue<string>(out var text) ? text : string.Empty;
+                var key = Credentials.RequestApiKey(new AuthStore(context.Home), variable, context.Env) ?? string.Empty;
                 var address = baseUrl ?? preset.ApiBase ?? ConnectionsStore.DefaultApiBase(name);
                 if (key.Length == 0 && !string.IsNullOrEmpty(address) && address.Contains("localhost", StringComparison.OrdinalIgnoreCase))
                 {

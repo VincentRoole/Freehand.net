@@ -687,6 +687,7 @@ public sealed class FreehandSettings
         var apiKey = !string.IsNullOrWhiteSpace(overriddenBaseUrl) ? this.ApiKey
             : !string.IsNullOrWhiteSpace(connection.BaseUrl) || string.IsNullOrWhiteSpace(this.ApiKey) ? connection.ApiKey
             : this.ApiKey;
+        apiKey = apiKey?.Trim();
         if (apiKey is not null && apiKey.Any(ch => ch > 0x7F || char.IsControl(ch)))
         {
             throw new ArgumentException("API 密钥包含无效字符，请检查配置。");
