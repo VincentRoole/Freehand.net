@@ -140,7 +140,7 @@ internal sealed class SessionLog
 public sealed class SessionBusyException(string message) : Exception(message);
 
 /// <summary>会话目录的进程间锁（<c>.state/session.lock</c>，基于 <c>fcntl.flock</c>）。</summary>
-internal sealed class SessionLock : IDisposable
+public sealed class SessionLock : IDisposable
 {
     private FileStream? stream;
 

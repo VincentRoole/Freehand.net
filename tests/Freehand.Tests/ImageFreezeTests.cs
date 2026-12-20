@@ -86,6 +86,18 @@ public sealed class ImageFreezeTests : IDisposable
     }
 
     [Fact]
+    public void Freeze_RejectsIncompleteLocalImageFrames()
+    {
+        Assert.Equal("not a supported PNG, JPEG, GIF or WEBP image.", Error(() =>
+            AgentImage.FromBytes(Png[..8]).Freeze(this.Work, this.Session, 0)));
+
+        var damaged = Png.ToArray();
+        damaged[^13] ^= 1;
+        Assert.Equal("not a supported PNG, JPEG, GIF or WEBP image.", Error(() =>
+            AgentImage.FromBytes(damaged).Freeze(this.Work, this.Session, 0)));
+    }
+
+    [Fact]
     public void Freeze_DeduplicatesBySha256_AndLeavesExistingBlobsAlone()
     {
         var first = AgentImage.FromBytes(Png, "image/png").Freeze(this.Work, this.Session, 0);
@@ -112,13 +124,15 @@ public sealed class ImageFreezeTests : IDisposable
         Assert.Throws<ArgumentException>(() => AgentImage.FromBase64("", "image/png"));
         Assert.Throws<ArgumentException>(() => AgentImage.FromBase64(Convert.ToBase64String(Png), " "));
         Assert.Throws<ArgumentNullException>(() => AgentImage.FromDataContent(null!));
-        Assert.Equal("image/jpeg", AgentImage.FromBase64(Convert.ToBase64String(Jpeg), "image/jpeg").Freeze(this.Work, this.Session, 0).MediaType);
+        var completeJpeg = Jpeg.Concat(new byte[] { 0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0x3F, 0, 0xFF, 0xD9 }).ToArray();
+        Assert.Equal("image/jpeg", AgentImage.FromBase64(Convert.ToBase64String(completeJpeg), "image/jpeg").Freeze(this.Work, this.Session, 0).MediaType);
 
-        var existing = new DataContent(Gif89, "image/gif") { Name = "old.gif" };
+        var existingBytes = Gif89.Concat(new byte[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x2C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x3B }).ToArray();
+        var existing = new DataContent(existingBytes, "image/gif") { Name = "old.gif" };
         var frozen = AgentImage.FromDataContent(existing).Freeze(this.Work, this.Session, 0);
         Assert.Equal("image/gif", frozen.MediaType);
         Assert.Equal("old.gif", frozen.Name);
-        Assert.Equal(Gif89, frozen.Data.ToArray());
+        Assert.Equal(existing.Data.ToArray(), frozen.Data.ToArray());
     }
 
     [Fact]

@@ -234,7 +234,19 @@ public static partial class CliSubcommands
                 }
             }
 
-            DeleteTree(root, directory);
+            try
+            {
+                using (SessionLock.Acquire(directory))
+                {
+                    // 先确认没有正在运行的回合，再释放锁让 Windows 能删除锁文件。
+                }
+                DeleteTree(root, directory);
+            }
+            catch (SessionBusyException ex)
+            {
+                context.Error.WriteLine(ex.Message);
+                return 1;
+            }
             context.Out.WriteLine($"Deleted {name}");
             return 0;
         }

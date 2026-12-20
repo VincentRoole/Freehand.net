@@ -131,7 +131,7 @@ Top-level keys:
 | `provider` | `openai-responses`, `openai-chat`, `anthropic`, `copilot`, `github-copilot` | provider selection; Web builds an Anthropic client for `anthropic`, a Copilot client for `copilot`, Vertex clients when `auth: google`, otherwise Responses or Chat Completions |
 | `model` | model id | sent in requests; default `gpt-6.1-sol` / `claude-opus-5-5` |
 | `reasoning_effort` | `off`, `low`, `medium`, `high`, `xhigh`, `max` | `ChatOptions.Reasoning` and the provider field (default `high`) |
-| `api_base`, `api_key_env`, `auth` | URL, env var name, `auto`/`api_key`/`chatgpt`/`google`/`none` | endpoint and key source (`SessionStore.ApiKey`: environment first, then `auth.json`); custom endpoints without a key send `no-key`; `auth=none` allows an empty key; `auth=google` uses Google Cloud ADC (Vertex AI, [google-vertex.md](google-vertex.md)); `provider=copilot` uses GitHub Copilot sign-in ([copilot.md](copilot.md)) |
+| `api_base`, `api_key_env`, `auth` | URL, env var name, `auto`/`api_key`/`chatgpt`/`google`/`none` | final endpoint with no redirects and key source (`SessionStore.ApiKey`: environment first, then `auth.json`); custom endpoints without a key send `no-key`; `auth=none` allows an empty key; `auth=google` uses Google Cloud ADC (Vertex AI, [google-vertex.md](google-vertex.md)); `provider=copilot` uses GitHub Copilot sign-in ([copilot.md](copilot.md)) |
 | `bash_timeout_s` | 1..86400 | default shell command timeout |
 | `context_window` | integer | context window; new sessions take it from `ModelData.ContextWindow` (`models.json` → bundled catalog → table) |
 | `max_output_tokens` | integer | copied into the session config; the core sets `ChatOptions.MaxOutputTokens` and the provider override |

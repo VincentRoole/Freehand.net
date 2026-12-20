@@ -301,7 +301,7 @@ public sealed partial class Agent
     /// </summary>
     private int DeclareTools()
     {
-        var schema = ShellToolSchema();
+        var schema = ShellToolSchema(this.options.Interactive);
         var description = ShellToolDescription(this.Shell, this.options.WorkingDirectory, this.options.DefaultTimeoutSeconds);
         var tools = new List<AITool> { AIFunctionFactory.CreateDeclaration(this.Shell.Name, description, schema) };
         var toolChars = schema.GetRawText().Length + description.Length + 200;

@@ -187,12 +187,12 @@ public sealed class AgentToolExecutionTests : IDisposable
         Assert.StartsWith("$ echo one\n", Encoding.UTF8.GetString(output), StringComparison.Ordinal);
         Assert.NotEqual([0xEF, 0xBB, 0xBF], output.Take(3));
 
-        // 声明给模型的 shell 工具：三个参数、不允许额外属性、command 与 description 必填。
+        // 无交互运行省略面向人的 description 参数。
         var schema = this.model.Requests[^1].Options!.Tools!.OfType<AIFunctionDeclaration>().Single(tool => tool.Name == name).JsonSchema;
         Assert.Equal("object", schema.GetProperty("type").GetString());
         Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
-        Assert.Equal(["command", "timeout_s", "description"], schema.GetProperty("properties").EnumerateObject().Select(p => p.Name));
-        Assert.Equal(["command", "description"], schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal(["command", "timeout_s"], schema.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["command"], schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
         Assert.Equal("integer", schema.GetProperty("properties").GetProperty("timeout_s").GetProperty("type").GetString());
     }
 

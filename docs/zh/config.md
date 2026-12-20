@@ -96,7 +96,7 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
 | `provider` | `openai-responses`、`openai-chat`、`anthropic`、`copilot`、`github-copilot` | Provider 选择；Web 为 `anthropic` 创建 Anthropic 客户端，为 `copilot` 创建 Copilot 客户端，`auth: google` 时创建 Vertex 客户端，其余为 Responses 或 Chat Completions |
 | `model` | 模型 ID | 写入请求；默认 `gpt-6.1-sol` / `claude-opus-5-5` |
 | `reasoning_effort` | `off`、`low`、`medium`、`high`、`xhigh`、`max` | `ChatOptions.Reasoning` 与 Provider 字段（默认 `high`） |
-| `api_base`、`api_key_env`、`auth` | URL、环境变量名、`auto`/`api_key`/`chatgpt`/`google`/`none` | 端点与密钥来源（`SessionStore.ApiKey`：先环境变量，再 `auth.json`）；无密钥的自定义端点发送 `no-key`；`auth=none` 允许空密钥；`auth=google` 使用 Google Cloud ADC（Vertex AI，见 [google-vertex.md](google-vertex.md)）；`provider=copilot` 使用 GitHub Copilot 登录（见 [copilot.md](copilot.md)） |
+| `api_base`、`api_key_env`、`auth` | URL、环境变量名、`auto`/`api_key`/`chatgpt`/`google`/`none` | 最终端点（不跟随重定向）与密钥来源（`SessionStore.ApiKey`：先环境变量，再 `auth.json`）；无密钥的自定义端点发送 `no-key`；`auth=none` 允许空密钥；`auth=google` 使用 Google Cloud ADC（Vertex AI，见 [google-vertex.md](google-vertex.md)）；`provider=copilot` 使用 GitHub Copilot 登录（见 [copilot.md](copilot.md)） |
 | `bash_timeout_s` | 1..86400 | 默认 Shell 命令超时 |
 | `context_window` | 整数 | 上下文窗口；新会话从 `ModelData.ContextWindow` 获取（`models.json` → 内置目录 → 表） |
 | `max_output_tokens` | 整数 | 复制到会话配置；核心设置 `ChatOptions.MaxOutputTokens` 与 Provider 覆盖字段 |
