@@ -234,7 +234,16 @@ public static partial class CliSubcommands
                 }
             }
 
-            DeleteTree(root, directory);
+            try
+            {
+                using var sessionLock = SessionLock.Acquire(directory);
+                DeleteTree(root, directory);
+            }
+            catch (SessionBusyException ex)
+            {
+                context.Error.WriteLine(ex.Message);
+                return 1;
+            }
             context.Out.WriteLine($"Deleted {name}");
             return 0;
         }
