@@ -1,4 +1,3 @@
-using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -29,30 +28,9 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
         IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         var prepared = this.Prepare(messages, options);
-        var previous = ProviderCallContext.Current;
-        ProviderCallContext.Current = prepared.State;
-        try
-        {
-            // 输入元素已存放在原始参数中；MEAI 不应从空列表中添加自己的元素。
-            var response = await this.inner.GetResponseAsync([], prepared.Options, cancellationToken).ConfigureAwait(false);
-            return Enrich(response);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (ClientResultException ex)
-        {
-            throw OpenAIRequestException.Translate(ex, prepared.State, this.settings.BaseUrl, this.settings.Model);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
-        {
-            throw OpenAIRequestException.TranslateNetwork(ex, prepared.State, this.settings.BaseUrl);
-        }
-        finally
-        {
-            ProviderCallContext.Current = previous;
-        }
+        // 输入元素已存放在原始参数中；MEAI 不应从空列表中添加自己的元素。
+        return await OpenAIProviderCall.RunAsync(
+            this.inner, [], prepared.Options, prepared.State, this.settings, Enrich, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -61,44 +39,11 @@ internal sealed class OpenAIResponsesProviderClient : IChatClient
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var prepared = this.Prepare(messages, options);
-        var previous = ProviderCallContext.Current;
-        ProviderCallContext.Current = prepared.State;
-        await using var enumerator = this.inner.GetStreamingResponseAsync(
-            [], prepared.Options, cancellationToken).GetAsyncEnumerator(cancellationToken);
-        try
+        await foreach (var update in OpenAIProviderCall.StreamAsync(
+            this.inner, [], prepared.Options, prepared.State, this.settings, EnrichStreaming, cancellationToken)
+            .ConfigureAwait(false))
         {
-            while (true)
-            {
-                ChatResponseUpdate update;
-                try
-                {
-                    if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
-                    {
-                        break;
-                    }
-
-                    update = enumerator.Current;
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (ClientResultException ex)
-                {
-                    throw OpenAIRequestException.Translate(
-                        ex, prepared.State, this.settings.BaseUrl, this.settings.Model);
-                }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
-                {
-                    throw OpenAIRequestException.TranslateNetwork(ex, prepared.State, this.settings.BaseUrl);
-                }
-
-                yield return EnrichStreaming(update);
-            }
-        }
-        finally
-        {
-            ProviderCallContext.Current = previous;
+            yield return update;
         }
     }
 

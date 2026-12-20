@@ -52,6 +52,9 @@ public sealed class PlanLimits
 
     internal static string Version => typeof(PlanLimits).Assembly.GetName().Version?.ToString(3) ?? "0";
 
+    /// <summary>按平台查找可执行文件时尝试的扩展名（Windows 上 npm 安装的是 .cmd 包装脚本）。</summary>
+    private static readonly string[] ExecutableExtensions = OperatingSystem.IsWindows() ? ["", ".exe", ".cmd", ".bat"] : [""];
+
     /// <summary>Codex CLI 的路径：来自 PATH 或常见位置（包括 node 目录）。</summary>
     public string? FindCodex()
     {
@@ -65,49 +68,15 @@ public sealed class PlanLimits
             return this.codexPath;
         }
 
-        var found = FindOnPath("codex");
-        if (found is not null)
-        {
-            return found;
-        }
-
         var places = new List<string>
         {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin"),
             "/opt/homebrew/bin",
             "/usr/local/bin",
         };
-        var node = FindOnPath("node");
-        if (node is not null)
-        {
-            var directory = Path.GetDirectoryName(ResolveRealPath(node));
-            if (!string.IsNullOrEmpty(directory))
-            {
-                places.Insert(0, directory);
-            }
-        }
-
-        foreach (var place in places)
-        {
-            var candidate = Path.Combine(place, "codex");
-            if (IsExecutableFile(candidate))
-            {
-                return candidate;
-            }
-
-            if (OperatingSystem.IsWindows())
-            {
-                foreach (var extension in new[] { ".exe", ".cmd", ".bat" })
-                {
-                    if (IsExecutableFile(candidate + extension))
-                    {
-                        return candidate + extension;
-                    }
-                }
-            }
-        }
-
-        return null;
+        InsertNodeDirectory(places);
+        return FindOnPath("codex") ?? places.Select(place => FindWithExtensions(place, "codex", ExecutableExtensions))
+            .FirstOrDefault(found => found is not null);
     }
 
     /// <summary>npm 的路径：来自 PATH 或位于 node 旁边。</summary>
@@ -129,32 +98,35 @@ public sealed class PlanLimits
             return found;
         }
 
+        var besideNode = new List<string>();
+        InsertNodeDirectory(besideNode);
+        return besideNode.Count == 0 ? null : FindWithExtensions(besideNode[0], "npm", ExecutableExtensions);
+    }
+
+    /// <summary>把 node 可执行文件所在的目录（解析符号链接后）插到列表最前面；找不到 node 时不改。</summary>
+    private static void InsertNodeDirectory(List<string> places)
+    {
         var node = FindOnPath("node");
         if (node is null)
         {
-            return null;
+            return;
         }
 
         var directory = Path.GetDirectoryName(ResolveRealPath(node));
-        if (string.IsNullOrEmpty(directory))
+        if (!string.IsNullOrEmpty(directory))
         {
-            return null;
+            places.Insert(0, directory);
         }
+    }
 
-        var beside = Path.Combine(directory, "npm");
-        if (IsExecutableFile(beside))
+    private static string? FindWithExtensions(string directory, string name, string[] extensions)
+    {
+        foreach (var extension in extensions)
         {
-            return beside;
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            foreach (var extension in new[] { ".cmd", ".bat", ".exe" })
+            var candidate = Path.Combine(directory, name + extension);
+            if (IsExecutableFile(candidate))
             {
-                if (IsExecutableFile(beside + extension))
-                {
-                    return beside + extension;
-                }
+                return candidate;
             }
         }
 
@@ -164,22 +136,10 @@ public sealed class PlanLimits
     /// <summary>根据 Codex CLI 数据得出的 ChatGPT 套餐余量（不含 <c>checked</c> 字段）。</summary>
     public JsonObject ChatGpt()
     {
-        JsonObject Base() => new()
-        {
-            ["source"] = "Codex CLI",
-            ["manage"] = AuthStore.UsageUrl,
-            ["service"] = "ChatGPT plan",
-        };
-
         var codex = this.FindCodex();
         if (string.IsNullOrEmpty(codex))
         {
-            var missing = Base();
-            missing["state"] = "missing";
-            missing["install"] = CodexInstall;
-            missing["login"] = CodexLogin;
-            missing["can_install"] = this.FindNpm() is not null;
-            return missing;
+            return CodexLimits.Missing(CodexInstall, CodexLogin, this.FindNpm() is not null);
         }
 
         IReadOnlyList<JsonObject> replies;
@@ -198,53 +158,10 @@ public sealed class PlanLimits
         catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException
             or Win32Exception or UnauthorizedAccessException or TimeoutException or OperationCanceledException)
         {
-            var error = Base();
-            error["state"] = "error";
-            error["detail"] = Truncate(ex.Message, 200);
-            return error;
+            return CodexLimits.Failed(AuthHelpers.Truncate(ex.Message, 200), CodexLogin);
         }
 
-        var limits = replies.Count > 1 ? replies[1] : new JsonObject();
-        if (limits.ContainsKey("error"))
-        {
-            var message = limits["error"] is JsonObject errorObject
-                ? AuthHelpers.StringField(errorObject, "message") ?? string.Empty
-                : string.Empty;
-            var lower = message.ToLowerInvariant();
-            var signedOut = lower.Contains("401", StringComparison.Ordinal)
-                || lower.Contains("unauthorized", StringComparison.Ordinal)
-                || lower.Contains("not logged in", StringComparison.Ordinal)
-                || lower.Contains("auth", StringComparison.Ordinal);
-            var failed = Base();
-            failed["state"] = signedOut ? "signed_out" : "error";
-            failed["login"] = CodexLogin;
-            var line = message.IndexOfAny(['\r', '\n']);
-            failed["detail"] = Truncate(line >= 0 ? message[..line] : message, 200);
-            return failed;
-        }
-
-        var result = limits["result"] as JsonObject ?? new JsonObject();
-        var byLimit = result["rateLimitsByLimitId"] as JsonObject;
-        var snapshot = byLimit?["codex"] as JsonObject;
-        if (snapshot is null || snapshot.Count == 0)
-        {
-            snapshot = result["rateLimits"] as JsonObject;
-        }
-
-        snapshot ??= new JsonObject();
-        var windows = CodexWindows(snapshot);
-        var answer = Base();
-        if (windows.Count == 0)
-        {
-            answer["state"] = "error";
-            answer["detail"] = "Codex returned no limits for this account.";
-            return answer;
-        }
-
-        answer["state"] = "ok";
-        answer["plan"] = AuthHelpers.StringField(snapshot, "planType") ?? string.Empty;
-        answer["windows"] = windows;
-        return answer;
+        return CodexLimits.FromReplies(replies, CodexLogin);
     }
 
     /// <summary>使用固定的 npm 命令安装 Codex CLI（应界面要求）。</summary>
@@ -272,7 +189,7 @@ public sealed class PlanLimits
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
         {
-            return new JsonObject { ["ok"] = false, ["detail"] = Truncate(ex.Message, 300) };
+            return new JsonObject { ["ok"] = false, ["detail"] = AuthHelpers.Truncate(ex.Message, 300) };
         }
 
         using (process)
@@ -401,38 +318,6 @@ public sealed class PlanLimits
     private static string QuoteForCmd(string arg) =>
         arg.Length > 0 && arg.IndexOfAny([' ', '\t', '"']) < 0 ? arg : "\"" + arg.Replace("\"", "\\\"") + "\"";
 
-    private static JsonArray CodexWindows(JsonObject snapshot)
-    {
-        var windows = new JsonArray();
-        foreach (var key in new[] { "primary", "secondary" })
-        {
-            if (snapshot[key] is not JsonObject window)
-            {
-                continue;
-            }
-
-            var used = AuthHelpers.NumberValue(window["usedPercent"]);
-            if (used is null)
-            {
-                continue;
-            }
-
-            var resets = AuthHelpers.NumberValue(window["resetsAt"]);
-            var minutes = AuthHelpers.NumberValue(window["windowDurationMins"]);
-            windows.Add(new JsonObject
-            {
-                ["id"] = key,
-                ["used_percent"] = Math.Clamp(used.Value, 0.0, 100.0),
-                ["minutes"] = minutes is > 0 ? (int)minutes.Value : (int?)null,
-                ["resets_at"] = resets is > 0 ? resets.Value : (double?)null,
-            });
-        }
-
-        return windows;
-    }
-
-    private static string Truncate(string text, int max) => text.Length <= max ? text : text[..max];
-
     private static string ResolveRealPath(string path)
     {
         try
@@ -497,133 +382,6 @@ public sealed class PlanLimits
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
-        }
-    }
-}
-
-/// <summary>启动 Codex 的 app-server，并通过 stdin/stdout 交换 JSON-RPC 字符串（端口 <c>limits._rpc</c>）。</summary>
-internal static class CodexRpc
-{
-    public static IReadOnlyList<JsonObject> Run(
-        string executable, IReadOnlyList<(string Method, JsonObject? Parameters)> calls, TimeSpan timeout)
-    {
-        var process = new Process { StartInfo = PlanLimits.CreateStartInfo(executable, ["app-server"]) };
-        try
-        {
-            if (!process.Start())
-            {
-                throw new IOException("Could not start the app server.");
-            }
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
-        {
-            process.Dispose();
-            throw new IOException(ex.Message, ex);
-        }
-
-        using (process)
-        {
-            using var timeoutCts = new CancellationTokenSource();
-            timeoutCts.Token.Register(() =>
-            {
-                try
-                {
-                    if (!process.HasExited)
-                    {
-                        process.Kill(entireProcessTree: true);
-                    }
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
-                {
-                    // 进程已经退出。
-                }
-            });
-            timeoutCts.CancelAfter(timeout);
-            _ = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
-            try
-            {
-                void Send(JsonObject message)
-                {
-                    process.StandardInput.WriteLine(message.ToJsonString());
-                    process.StandardInput.Flush();
-                }
-
-                JsonObject Reply(int want)
-                {
-                    while (true)
-                    {
-                        var line = process.StandardOutput.ReadLine();
-                        if (line is null)
-                        {
-                            throw new IOException("the app server closed before it answered");
-                        }
-
-                        try
-                        {
-                            if (JsonNode.Parse(line) is JsonObject data && data["id"] is JsonValue idValue
-                                && idValue.TryGetValue<int>(out var id) && id == want)
-                            {
-                                return data;
-                            }
-                        }
-                        catch (JsonException)
-                        {
-                            // 无关字符串或没有 id 的通知——跳过。
-                        }
-                    }
-                }
-
-                Send(new JsonObject
-                {
-                    ["id"] = 0,
-                    ["method"] = "initialize",
-                    ["params"] = new JsonObject
-                    {
-                        ["clientInfo"] = new JsonObject
-                        {
-                            ["name"] = "freehand",
-                            ["title"] = "Freehand",
-                            ["version"] = PlanLimits.Version,
-                        },
-                    },
-                });
-                Reply(0);
-                Send(new JsonObject { ["method"] = "initialized" });
-                var replies = new List<JsonObject>();
-                for (var index = 0; index < calls.Count; index++)
-                {
-                    var request = new JsonObject
-                    {
-                        ["id"] = index + 1,
-                        ["method"] = calls[index].Method,
-                    };
-                    if (calls[index].Parameters is { } parameters)
-                    {
-                        request["params"] = parameters.DeepClone();
-                    }
-
-                    Send(request);
-                    replies.Add(Reply(index + 1));
-                }
-
-                return replies;
-            }
-            finally
-            {
-                try
-                {
-                    if (!process.HasExited)
-                    {
-                        process.Kill(entireProcessTree: true);
-                    }
-
-                    process.WaitForExit(5000);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
-                {
-                    // 进程已经退出。
-                }
-            }
         }
     }
 }

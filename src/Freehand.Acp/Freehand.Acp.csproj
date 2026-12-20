@@ -15,4 +15,7 @@
     <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
     <ProjectReference Include="..\Freehand.OpenAI\Freehand.OpenAI.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Freehand.Tests" />
+  </ItemGroup>
 </Project>

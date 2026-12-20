@@ -1,8 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -36,59 +33,22 @@ public sealed class ChatGptSignIn(AuthStore store)
         var existing = newAccount ? null : store.Active();
         var reauth = existing is { ClientId.Length: > 0 };
         var clientId = reauth ? existing!.ClientId! : AuthStore.DynamicClientId;
-        var verifier = AuthHelpers.Base64Url(RandomNumberGenerator.GetBytes(32));
-        var state = AuthHelpers.Base64Url(RandomNumberGenerator.GetBytes(32));
-        var nonce = AuthHelpers.Base64Url(RandomNumberGenerator.GetBytes(32));
-        var callback = new LoopbackCallbackServer(state, port);
+        var pkce = AuthHelpers.Pkce();
+        var state = AuthHelpers.RandomToken();
+        var nonce = AuthHelpers.RandomToken();
+        var callback = new LoopbackCallbackServer(
+            AuthStore.CallbackPath, port, state,
+            "ChatGPT was not connected. You can close this window.",
+            "Signed in. You can close this window and return to the terminal.");
         IReadOnlyDictionary<string, string> result;
         try
         {
-            var parameters = new List<KeyValuePair<string, string>>
-            {
-                new("client_id", clientId),
-                new("response_type", "code"),
-                new("redirect_uri", callback.RedirectUri),
-                new("scope", AuthStore.Scope),
-                new("resource", AuthStore.Resource),
-                new("state", state),
-                new("nonce", nonce),
-                new("code_challenge", AuthHelpers.Base64Url(SHA256.HashData(Encoding.UTF8.GetBytes(verifier)))),
-                new("code_challenge_method", "S256"),
-                new("ext_agent_host_id", hostId),
-            };
-            if (reauth)
-            {
-                if (!string.IsNullOrEmpty(existing!.Email))
-                {
-                    parameters.Add(new KeyValuePair<string, string>("login_hint", existing.Email!));
-                }
-            }
-            else
-            {
-                parameters.Add(new KeyValuePair<string, string>("agent_name_hint", AuthStore.AgentName));
-            }
-
-            var query = string.Join(
-                "&", parameters.Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}"));
-            var url = $"{store.AuthBase}/api/accounts/authorize?{query}";
+            var parameters = AuthorizeParameters(clientId, callback.RedirectUri, state, nonce, pkce.Challenge, hostId,
+                reauth ? existing!.Email : null);
+            var url = $"{store.AuthBase}/api/accounts/authorize?{AuthHelpers.Query(parameters)}";
             notify?.Invoke($"Continue with ChatGPT in your browser. If it does not open, visit:\n{url}");
-            if (openBrowser is null)
-            {
-                try
-                {
-                    using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-                }
-                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-                {
-                    // 浏览器未能打开：地址已通过 notify 传递。
-                }
-            }
-            else
-            {
-                await openBrowser(url).ConfigureAwait(false);
-            }
-
-            result = await callback.WaitAsync(timeout ?? TimeSpan.FromSeconds(600), cancellationToken).ConfigureAwait(false);
+            await OpenBrowserAsync(url, openBrowser).ConfigureAwait(false);
+            result = await WaitAsync(callback.Completion, timeout, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -100,48 +60,62 @@ public sealed class ChatGptSignIn(AuthStore store)
             throw new AuthException($"ChatGPT sign-in was not completed ({error})");
         }
 
-        string issued;
-        if (reauth)
+        var issued = IssuedClientId(result, reauth, clientId);
+        var token = await this.ExchangeCodeAsync(issued, result["code"], pkce.Verifier, callback.RedirectUri, cancellationToken)
+            .ConfigureAwait(false);
+        var claims = AuthHelpers.CheckIdToken(
+            IdTokenOf(token), issued, nonce, store.AuthBase, store.NowSeconds());
+        var subject = AuthHelpers.StringField(claims, "sub")!;
+        if (reauth && !string.IsNullOrEmpty(existing!.Subject) && subject != existing.Subject)
         {
-            if (result.TryGetValue("client_id", out var callbackClient) && !string.IsNullOrEmpty(callbackClient)
-                && callbackClient != clientId)
-            {
-                throw new AuthException("the callback returned a different client ID than this registration; not saved");
-            }
-
-            issued = clientId;
-        }
-        else
-        {
-            if (!result.TryGetValue("client_id", out var callbackClient) || string.IsNullOrEmpty(callbackClient)
-                || callbackClient == AuthStore.DynamicClientId)
-            {
-                throw new AuthException("registration incomplete: the callback did not contain an issued client ID");
-            }
-
-            issued = callbackClient;
+            throw new AuthException("signed in as a different account; use `freehand login --new-account` to add it");
         }
 
-        JsonObject token;
+        return this.SaveAccount(subject, claims, issued, hostId, token);
+    }
+
+    /// <summary>打开登录地址：调用方提供的打开函数，或系统默认浏览器（打不开时地址已经通过 notify 传出）。</summary>
+    private static async Task OpenBrowserAsync(string url, Func<string, Task>? openBrowser)
+    {
+        if (openBrowser is not null)
+        {
+            await openBrowser(url).ConfigureAwait(false);
+            return;
+        }
+
         try
         {
-            token = await store.PostFormAsync(
+            using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            // 浏览器未能打开：地址已通过 notify 传递。
+        }
+    }
+
+    /// <summary>用授权码换取令牌；失败时把 HTTP 状态/错误码或网络错误类型翻译成 <see cref="AuthException"/>。</summary>
+    private async Task<JsonObject> ExchangeCodeAsync(
+        string clientId, string code, string codeVerifier, string redirectUri, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await store.PostFormAsync(
                 $"{store.AuthBase}/api/accounts/oauth/token",
                 new Dictionary<string, string>
                 {
                     ["grant_type"] = "authorization_code",
-                    ["client_id"] = issued,
-                    ["code"] = result["code"],
-                    ["code_verifier"] = verifier,
-                    ["redirect_uri"] = callback.RedirectUri,
+                    ["client_id"] = clientId,
+                    ["code"] = code,
+                    ["code_verifier"] = codeVerifier,
+                    ["redirect_uri"] = redirectUri,
                     ["resource"] = AuthStore.Resource,
                 },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
         catch (AuthHttpException ex)
         {
-            var code = AuthHelpers.ErrorCode(ex.Body);
-            throw new AuthException($"code exchange failed (HTTP {ex.Status}, {code ?? "no error code"}); run `freehand login` again");
+            var errorCode = AuthHelpers.ErrorCode(ex.Body);
+            throw new AuthException($"code exchange failed (HTTP {ex.Status}, {errorCode ?? "no error code"}); run `freehand login` again");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or OperationCanceledException or TimeoutException)
         {
@@ -152,20 +126,16 @@ public sealed class ChatGptSignIn(AuthStore store)
 
             throw new AuthException($"code exchange failed ({AuthHelpers.ErrorTypeName(ex)})");
         }
+    }
 
-        var idToken = AuthHelpers.StringField(token, "id_token");
-        if (string.IsNullOrEmpty(idToken))
-        {
-            throw new AuthException("token response did not contain an ID token");
-        }
+    /// <summary>令牌响应中的 ID token；没有则无法确认登录的是谁。</summary>
+    private static string IdTokenOf(JsonObject token) =>
+        AuthHelpers.StringField(token, "id_token")
+        ?? throw new AuthException("token response did not contain an ID token");
 
-        var claims = AuthHelpers.CheckIdToken(idToken, issued, nonce, store.AuthBase, store.NowSeconds());
-        var subject = AuthHelpers.StringField(claims, "sub")!;
-        if (reauth && !string.IsNullOrEmpty(existing!.Subject) && subject != existing.Subject)
-        {
-            throw new AuthException("signed in as a different account; use `freehand login --new-account` to add it");
-        }
-
+    /// <summary>写入账户（注册信息、令牌和套餐范围）并把它设为当前账户；返回是否为该账户的首次注册。</summary>
+    private SignInResult SaveAccount(string subject, JsonObject claims, string clientId, string hostId, JsonObject token)
+    {
         var data = store.Load();
         var accounts = data["accounts"] as JsonObject ?? new JsonObject();
         data["accounts"] = accounts;
@@ -174,13 +144,75 @@ public sealed class ChatGptSignIn(AuthStore store)
         account["subject"] = subject;
         account["email"] = claims["email"] is JsonValue emailValue && emailValue.TryGetValue<string>(out var email) ? email : null;
         account["issuer"] = claims["iss"] is JsonValue issuerValue && issuerValue.TryGetValue<string>(out var issuer) ? issuer : null;
-        account["client_id"] = issued;
+        account["client_id"] = clientId;
         account["ext_agent_host_id"] = hostId;
         store.ApplyTokenResponse(account, token);
         accounts[subject] = account;
         data["active"] = subject;
         store.Save(data);
         return new SignInResult(AuthStore.ToAccount(subject, account), first);
+    }
+
+    /// <summary>OAuth 授权请求的查询参数：已注册的账户带 <c>login_hint</c>，首次注册带应用名。</summary>
+    internal static List<(string Key, string Value)> AuthorizeParameters(
+        string clientId, string redirectUri, string state, string nonce, string codeChallenge, string hostId, string? loginHint)
+    {
+        List<(string Key, string Value)> parameters =
+        [
+            ("client_id", clientId),
+            ("response_type", "code"),
+            ("redirect_uri", redirectUri),
+            ("scope", AuthStore.Scope),
+            ("resource", AuthStore.Resource),
+            ("state", state),
+            ("nonce", nonce),
+            ("code_challenge", codeChallenge),
+            ("code_challenge_method", "S256"),
+            ("ext_agent_host_id", hostId),
+        ];
+        parameters.Add(string.IsNullOrEmpty(loginHint)
+            ? ("agent_name_hint", AuthStore.AgentName)
+            : ("login_hint", loginHint));
+        return parameters;
+    }
+
+    /// <summary>等待浏览器回调；超时且调用方未取消时报告超时。</summary>
+    internal static async Task<IReadOnlyDictionary<string, string>> WaitAsync(
+        Task<IReadOnlyDictionary<string, string>> completion, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await completion.WaitAsync(timeout ?? TimeSpan.FromSeconds(600), cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw new AuthException("timed out waiting for the browser sign-in");
+        }
+    }
+
+    /// <summary>
+    /// 校验回调并决定令牌交换使用的 client_id：重新登录必须与注册时一致，首次注册必须带回新颁发的 ID。
+    /// 调用方需先确认回调没有 <c>error</c>。
+    /// </summary>
+    internal static string IssuedClientId(IReadOnlyDictionary<string, string> callback, bool reauth, string requested)
+    {
+        callback.TryGetValue("client_id", out var returned);
+        if (reauth)
+        {
+            if (!string.IsNullOrEmpty(returned) && returned != requested)
+            {
+                throw new AuthException("the callback returned a different client ID than this registration; not saved");
+            }
+
+            return requested;
+        }
+
+        if (string.IsNullOrEmpty(returned) || returned == AuthStore.DynamicClientId)
+        {
+            throw new AuthException("registration incomplete: the callback did not contain an issued client ID");
+        }
+
+        return returned;
     }
 
     /// <summary>
@@ -296,227 +328,5 @@ public sealed class ChatGptSignIn(AuthStore store)
         }
 
         return result;
-    }
-}
-
-/// <summary>运行在 127.0.0.1 上的本地 HTTP 服务器，用于登录后浏览器的回调。</summary>
-internal sealed class LoopbackCallbackServer : IAsyncDisposable
-{
-    private readonly string state;
-    private readonly TcpListener listener;
-    private readonly CancellationTokenSource stop = new();
-    private readonly TaskCompletionSource<IReadOnlyDictionary<string, string>> completed =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly Task acceptTask;
-
-    public LoopbackCallbackServer(string state, int port)
-    {
-        this.state = state;
-        this.listener = new TcpListener(IPAddress.Loopback, port);
-        try
-        {
-            this.listener.Start();
-        }
-        catch (SocketException) when (port != 0)
-        {
-            // 仅指定端口被占用：只更换端口，地址保持 127.0.0.1 不变。
-            this.listener = new TcpListener(IPAddress.Loopback, 0);
-            this.listener.Start();
-        }
-
-        this.Port = ((IPEndPoint)this.listener.LocalEndpoint).Port;
-        this.acceptTask = this.AcceptAsync();
-    }
-
-    public int Port { get; }
-
-    public string RedirectUri => $"http://127.0.0.1:{this.Port}{AuthStore.CallbackPath}";
-
-    public async Task<IReadOnlyDictionary<string, string>> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(timeout);
-        try
-        {
-            return await this.completed.Task.WaitAsync(cts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new AuthException("timed out waiting for the browser sign-in");
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        this.stop.Cancel();
-        this.listener.Stop();
-        try
-        {
-            await this.acceptTask.ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException)
-        {
-            // 服务器已经停止。
-        }
-
-        this.stop.Dispose();
-    }
-
-    private async Task AcceptAsync()
-    {
-        try
-        {
-            while (!this.stop.IsCancellationRequested && !this.completed.Task.IsCompleted)
-            {
-                TcpClient client;
-                try
-                {
-                    client = await this.listener.AcceptTcpClientAsync(this.stop.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (SocketException) when (this.stop.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (ObjectDisposedException)
-                {
-                    break;
-                }
-
-                using (client)
-                {
-                    try
-                    {
-                        var stream = client.GetStream();
-                        var target = await ReadRequestTargetAsync(stream, this.stop.Token).ConfigureAwait(false);
-                        if (target is null)
-                        {
-                            continue;
-                        }
-
-                        var question = target.IndexOf('?');
-                        var path = question >= 0 ? target[..question] : target;
-                        var query = question >= 0 ? target[(question + 1)..] : string.Empty;
-                        if (path != AuthStore.CallbackPath)
-                        {
-                            await WriteResponseAsync(stream, 404, "Not found.", this.stop.Token).ConfigureAwait(false);
-                            continue;
-                        }
-
-                        var parameters = ParseQuery(query);
-                        if (!parameters.TryGetValue("state", out var callbackState) || callbackState != this.state)
-                        {
-                            await WriteResponseAsync(
-                                stream, 400, "This sign-in link does not match the pending Freehand sign-in.",
-                                this.stop.Token).ConfigureAwait(false);
-                            continue;
-                        }
-
-                        if (parameters.TryGetValue("error", out var error) && error.Length > 0)
-                        {
-                            await WriteResponseAsync(
-                                stream, 400, "ChatGPT was not connected. You can close this window.",
-                                this.stop.Token).ConfigureAwait(false);
-                        }
-                        else if (!parameters.TryGetValue("code", out var code) || code.Length == 0)
-                        {
-                            await WriteResponseAsync(
-                                stream, 400, "The callback did not contain an authorization code.",
-                                this.stop.Token).ConfigureAwait(false);
-                            parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["error"] = "missing_code" };
-                        }
-                        else
-                        {
-                            await WriteResponseAsync(
-                                stream, 200, "Signed in. You can close this window and return to the terminal.",
-                                this.stop.Token).ConfigureAwait(false);
-                        }
-
-                        this.completed.TrySetResult(parameters);
-                        break;
-                    }
-                    catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
-                    {
-                        // 浏览器在响应之前关闭了连接——等待下一个请求。
-                    }
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
-        {
-            this.completed.TrySetException(ex);
-        }
-    }
-
-    private static async Task<string?> ReadRequestTargetAsync(NetworkStream stream, CancellationToken cancellationToken)
-    {
-        var buffer = new byte[4096];
-        using var collected = new MemoryStream();
-        while (collected.Length < 65_536)
-        {
-            var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            if (read <= 0)
-            {
-                return null;
-            }
-
-            collected.Write(buffer, 0, read);
-            var text = Encoding.ASCII.GetString(collected.ToArray());
-            if (text.Contains("\r\n\r\n", StringComparison.Ordinal))
-            {
-                var lineEnd = text.IndexOf("\r\n", StringComparison.Ordinal);
-                var firstLine = lineEnd >= 0 ? text[..lineEnd] : text;
-                var parts = firstLine.Split(' ');
-                return parts.Length >= 2 ? parts[1] : null;
-            }
-        }
-
-        return null;
-    }
-
-    private static Dictionary<string, string> ParseQuery(string query)
-    {
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var equals = part.IndexOf('=');
-            var name = equals >= 0 ? part[..equals] : part;
-            var value = equals >= 0 ? part[(equals + 1)..] : string.Empty;
-            if (name.Length == 0 || value.Length == 0)
-            {
-                continue;
-            }
-
-            name = Uri.UnescapeDataString(name.Replace('+', ' '));
-            value = Uri.UnescapeDataString(value.Replace('+', ' '));
-            result.TryAdd(name, value);
-        }
-
-        return result;
-    }
-
-    private static async Task WriteResponseAsync(
-        NetworkStream stream, int status, string text, CancellationToken cancellationToken)
-    {
-        var body = Encoding.UTF8.GetBytes(
-            "<!doctype html><meta charset=utf-8><title>Freehand</title>"
-            + $"<body style='font-family:system-ui;padding:3em'><p>{text}</p></body>");
-        var reason = status switch { 200 => "OK", 400 => "Bad Request", _ => "Not Found" };
-        var head = Encoding.ASCII.GetBytes(
-            $"HTTP/1.1 {status} {reason}\r\nContent-Type: text/html; charset=utf-8\r\n"
-            + $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n");
-        try
-        {
-            await stream.WriteAsync(head, cancellationToken).ConfigureAwait(false);
-            await stream.WriteAsync(body, cancellationToken).ConfigureAwait(false);
-            await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
-        {
-            // 响应未到达浏览器——这不会使已获取的代码失效。
-        }
     }
 }

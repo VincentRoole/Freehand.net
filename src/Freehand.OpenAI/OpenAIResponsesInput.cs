@@ -27,129 +27,144 @@ internal static class OpenAIResponsesInput
                 }
 
                 seenOther = true;
-                if (!string.IsNullOrWhiteSpace(text))
-                {
-                    items.Add(ResponseItem.CreateDeveloperMessageItem(text));
-                }
-
+                AddDeveloper(items, text);
                 continue;
             }
 
             seenOther = true;
             if (message.Role == ChatRole.User && ProviderOptions.IsNote(message))
             {
-                var noteText = ProviderOptions.TextOf(message);
-                if (!string.IsNullOrWhiteSpace(noteText))
-                {
-                    items.Add(ResponseItem.CreateDeveloperMessageItem(noteText));
-                }
-
-                continue;
+                AddDeveloper(items, ProviderOptions.TextOf(message));
             }
-
-            if (message.Role == ChatRole.User)
+            else if (message.Role == ChatRole.User)
             {
-                var parts = new List<ResponseContentPart>();
-                foreach (var content in message.Contents)
-                {
-                    switch (content)
-                    {
-                        case TextContent text:
-                            parts.Add(ResponseContentPart.CreateInputTextPart(text.Text ?? string.Empty));
-                            break;
-                        case DataContent data when data.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase):
-                            parts.Add(ResponseContentPart.CreateInputImagePart(new Uri(
-                                $"data:{data.MediaType};base64,{Convert.ToBase64String(data.Data.Span)}")));
-                            break;
-                        case UriContent uri when uri.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase):
-                            parts.Add(ResponseContentPart.CreateInputImagePart(uri.Uri));
-                            break;
-                    }
-                }
-
-                if (parts.Count > 0)
-                {
-                    items.Add(ResponseItem.CreateUserMessageItem(parts));
-                }
-
-                continue;
+                AddUser(items, message);
             }
-
-            if (message.Role == ChatRole.Assistant)
+            else if (message.Role == ChatRole.Assistant)
             {
-                foreach (var content in message.Contents)
-                {
-                    switch (content)
-                    {
-                        case TextReasoningContent reasoning:
-                            // 在 store=false 时，推理元素只能通过加密内容来校验；
-                            // 否则它会破坏后续所有请求（原始版本中的 sendable）。
-                            if (string.IsNullOrEmpty(reasoning.ProtectedData))
-                            {
-                                continue;
-                            }
-
-                            var reasoningItem = new ReasoningResponseItem(reasoning.Text ?? string.Empty)
-                            {
-                                EncryptedContent = reasoning.ProtectedData,
-                            };
-                            if (string.IsNullOrEmpty(reasoning.Text))
-                            {
-                                reasoningItem.Patch.Set("$.summary"u8, "[]"u8);
-                            }
-
-                            if (reasoning.AdditionalProperties is { } reasoningProperties &&
-                                reasoningProperties.TryGetValue("content", out var contentValue) &&
-                                contentValue is not null)
-                            {
-                                try
-                                {
-                                    var contentNode = contentValue switch
-                                    {
-                                        JsonElement element => JsonNode.Parse(element.GetRawText()),
-                                        JsonNode node => node.DeepClone(),
-                                        string text => JsonNode.Parse(text),
-                                        _ => JsonSerializer.SerializeToNode(contentValue, AIJsonUtilities.DefaultOptions),
-                                    };
-                                    if (contentNode is not null)
-                                    {
-                                        reasoningItem.Patch.Set(
-                                            "$.content"u8,
-                                            System.Text.Encoding.UTF8.GetBytes(contentNode.ToJsonString()));
-                                    }
-                                }
-                                catch (JsonException)
-                                {
-                                    // content 字段未能解析 —— 推理内容不带该字段发送
-                                }
-                            }
-
-                            items.Add(reasoningItem);
-                            break;
-                        case FunctionCallContent call:
-                            items.Add(ResponseItem.CreateFunctionCallItem(
-                                call.CallId, call.Name, BinaryData.FromString(ProviderOptions.ArgumentsJson(call))));
-                            break;
-                        case TextContent text when !string.IsNullOrEmpty(text.Text):
-                            items.Add(ResponseItem.CreateAssistantMessageItem(text.Text, null));
-                            break;
-                    }
-                }
-
-                continue;
+                AddAssistant(items, message);
             }
-
-            if (message.Role == ChatRole.Tool)
+            else if (message.Role == ChatRole.Tool)
             {
-                foreach (var result in message.Contents.OfType<FunctionResultContent>())
-                {
-                    items.Add(ResponseItem.CreateFunctionCallOutputItem(
-                        result.CallId, ProviderOptions.ResultText(result.Result)));
-                }
+                AddToolResults(items, message);
             }
         }
 
         instructions = system.Count > 0 ? string.Join("\n\n", system) : null;
         return items;
+    }
+
+    private static void AddDeveloper(List<ResponseItem> items, string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            items.Add(ResponseItem.CreateDeveloperMessageItem(text));
+        }
+    }
+
+    // 文本与图片成为一条用户消息；没有可用部分时不产生元素。
+    private static void AddUser(List<ResponseItem> items, ChatMessage message)
+    {
+        var parts = new List<ResponseContentPart>();
+        foreach (var content in message.Contents)
+        {
+            switch (content)
+            {
+                case TextContent text:
+                    parts.Add(ResponseContentPart.CreateInputTextPart(text.Text ?? string.Empty));
+                    break;
+                case DataContent data when data.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase):
+                    parts.Add(ResponseContentPart.CreateInputImagePart(new Uri(
+                        $"data:{data.MediaType};base64,{Convert.ToBase64String(data.Data.Span)}")));
+                    break;
+                case UriContent uri when uri.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase):
+                    parts.Add(ResponseContentPart.CreateInputImagePart(uri.Uri));
+                    break;
+            }
+        }
+
+        if (parts.Count > 0)
+        {
+            items.Add(ResponseItem.CreateUserMessageItem(parts));
+        }
+    }
+
+    private static void AddAssistant(List<ResponseItem> items, ChatMessage message)
+    {
+        foreach (var content in message.Contents)
+        {
+            switch (content)
+            {
+                case TextReasoningContent reasoning:
+                    if (ReasoningItem(reasoning) is { } item)
+                    {
+                        items.Add(item);
+                    }
+
+                    break;
+                case FunctionCallContent call:
+                    items.Add(ResponseItem.CreateFunctionCallItem(
+                        call.CallId, call.Name, BinaryData.FromString(ProviderOptions.ArgumentsJson(call))));
+                    break;
+                case TextContent text when !string.IsNullOrEmpty(text.Text):
+                    items.Add(ResponseItem.CreateAssistantMessageItem(text.Text, null));
+                    break;
+            }
+        }
+    }
+
+    // 在 store=false 时，推理元素只能通过加密内容来校验；没有加密内容的推理不发送，
+    // 否则它会破坏后续所有请求（原始版本中的 sendable）。
+    private static ReasoningResponseItem? ReasoningItem(TextReasoningContent reasoning)
+    {
+        if (string.IsNullOrEmpty(reasoning.ProtectedData))
+        {
+            return null;
+        }
+
+        var item = new ReasoningResponseItem(reasoning.Text ?? string.Empty)
+        {
+            EncryptedContent = reasoning.ProtectedData,
+        };
+        if (string.IsNullOrEmpty(reasoning.Text))
+        {
+            item.Patch.Set("$.summary"u8, "[]"u8);
+        }
+
+        if (reasoning.AdditionalProperties is { } properties &&
+            properties.TryGetValue("content", out var contentValue) && contentValue is not null &&
+            ContentNode(contentValue) is { } contentNode)
+        {
+            item.Patch.Set("$.content"u8, System.Text.Encoding.UTF8.GetBytes(contentNode.ToJsonString()));
+        }
+
+        return item;
+    }
+
+    // 原始版本还保留推理元素的 content 字段；未能解析时不带该字段发送。
+    private static JsonNode? ContentNode(object? value)
+    {
+        try
+        {
+            return value switch
+            {
+                JsonElement element => JsonNode.Parse(element.GetRawText()),
+                JsonNode node => node.DeepClone(),
+                string text => JsonNode.Parse(text),
+                _ => JsonSerializer.SerializeToNode(value, AIJsonUtilities.DefaultOptions),
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static void AddToolResults(List<ResponseItem> items, ChatMessage message)
+    {
+        foreach (var result in message.Contents.OfType<FunctionResultContent>())
+        {
+            items.Add(ResponseItem.CreateFunctionCallOutputItem(result.CallId, ProviderOptions.ResultText(result.Result)));
+        }
     }
 }

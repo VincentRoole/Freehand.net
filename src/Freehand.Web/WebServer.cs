@@ -13,17 +13,10 @@ namespace Freehand.Web;
 public sealed partial class WebServer
 {
     private const long BodyMax = 64_000_000;
-    private const string BootstrapScope = "/api/workbench/bootstrap.js";
-
-    private static readonly HashSet<string> TicketRoutes = new(StringComparer.Ordinal)
-    {
-        "images", "queued-images", "file", "pdf", "events",
-    };
 
     private readonly WebServerOptions options;
     private readonly WebHub hub;
-    private readonly Lock gate = new();
-    private readonly Dictionary<string, (string Scope, double Expires)> tickets = new(StringComparer.Ordinal);
+    private readonly TicketBook tickets;
     private readonly Dictionary<string, (byte[] Data, string Type)> staticFiles = new(StringComparer.Ordinal);
     private readonly string? staticProblem;
     private readonly string token;
@@ -35,6 +28,7 @@ public sealed partial class WebServer
         this.options = options;
         this.hub = new WebHub(options);
         this.token = NewToken();
+        this.tickets = new TicketBook(WebJson.Now, NewToken);
         var root = this.FindStaticRoot();
         if (root is null)
         {
@@ -150,111 +144,20 @@ public sealed partial class WebServer
     }
 
     /// <summary>为 path 区域签发限时票据；原有的有效票据会被延长。</summary>
-    public string IssueTicket(string scope, string held)
+    public string IssueTicket(string scope, string held) =>
+        this.tickets.Issue(scope, held, this.options.TicketTtlSeconds);
+
+    /// <summary>请求中与访问控制有关的事实。</summary>
+    private static RequestFacts FactsOf(HttpContext ctx, bool changing, Dictionary<string, string> query)
     {
-        lock (this.gate)
-        {
-            var now = WebJson.Now();
-            foreach (var expired in this.tickets.Where(t => t.Value.Expires <= now).Select(t => t.Key).ToList())
-            {
-                this.tickets.Remove(expired);
-            }
-
-            var ticket = held.Length > 0 && this.tickets.TryGetValue(held, out var existing) && existing.Scope == scope
-                ? held
-                : this.NewToken();
-            this.tickets[ticket] = (scope, now + this.options.TicketTtlSeconds);
-            return ticket;
-        }
-    }
-
-    /// <summary>票据是否可用于该路径：只能访问自己的区域，且只能访问会话允许的路由。</summary>
-    public bool TicketAllows(string ticket, string path)
-    {
-        string scope;
-        lock (this.gate)
-        {
-            if (!this.tickets.TryGetValue(ticket, out var item))
-            {
-                return false;
-            }
-
-            if (item.Expires <= WebJson.Now())
-            {
-                this.tickets.Remove(ticket);
-                return false;
-            }
-
-            scope = item.Scope;
-        }
-
-        if (scope == BootstrapScope)
-        {
-            return path == scope;
-        }
-
-        if (scope.StartsWith("/api/sessions/", StringComparison.Ordinal) && scope.EndsWith('/') && path.StartsWith(scope, StringComparison.Ordinal))
-        {
-            var rest = path[scope.Length..];
-            var slash = rest.IndexOf('/');
-            var area = slash < 0 ? rest : rest[..slash];
-            return TicketRoutes.Contains(area);
-        }
-
-        return false;
-    }
-
-    private bool OwnHost(HttpContext ctx)
-    {
-        var host = ctx.Request.Headers.Host.ToString();
-        return string.Equals(host, $"127.0.0.1:{this.port}", StringComparison.OrdinalIgnoreCase)
-               || string.Equals(host, $"localhost:{this.port}", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private bool OwnOrigin(HttpContext ctx)
-    {
-        var origin = ctx.Request.Headers.Origin.ToString();
-        return string.Equals(origin, $"http://127.0.0.1:{this.port}", StringComparison.OrdinalIgnoreCase)
-               || string.Equals(origin, $"http://localhost:{this.port}", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private bool Allowed(HttpContext ctx, bool changing, Dictionary<string, string> query, string path)
-    {
-        if (!this.OwnHost(ctx))
-        {
-            return false;
-        }
-
-        if (ctx.Request.Headers.ContainsKey("Origin") && !this.OwnOrigin(ctx))
-        {
-            return false;
-        }
-
-        if (changing)
-        {
-            var contentType = ctx.Request.ContentType ?? string.Empty;
-            var media = contentType.Split(';')[0].Trim();
-            if (!string.Equals(media, "application/json", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-        }
-
-        if (!changing && query.TryGetValue("ticket", out var ticket) && ticket.Length > 0 && this.TicketAllows(ticket, path))
-        {
-            return true;
-        }
-
-        var bearer = ctx.Request.Headers.Authorization.ToString();
-        var given = bearer.StartsWith("Bearer ", StringComparison.Ordinal) ? bearer[7..] : string.Empty;
-        return FixedEquals(given, this.token);
-    }
-
-    private static bool FixedEquals(string a, string b)
-    {
-        var left = SHA256.HashData(Encoding.UTF8.GetBytes(a));
-        var right = SHA256.HashData(Encoding.UTF8.GetBytes(b));
-        return CryptographicOperations.FixedTimeEquals(left, right) && a.Length == b.Length;
+        var authorization = ctx.Request.Headers.Authorization.ToString();
+        return new RequestFacts(
+            ctx.Request.Headers.Host.ToString(),
+            ctx.Request.Headers.ContainsKey("Origin") ? ctx.Request.Headers.Origin.ToString() : null,
+            changing,
+            ctx.Request.ContentType ?? string.Empty,
+            query.GetValueOrDefault("ticket", string.Empty),
+            authorization.StartsWith("Bearer ", StringComparison.Ordinal) ? authorization[7..] : string.Empty);
     }
 
     private static Dictionary<string, string> QueryOf(HttpContext ctx)
@@ -347,7 +250,7 @@ public sealed partial class WebServer
         this.hub.Touch();
         var path = ctx.Request.Path.Value ?? "/";
         var query = QueryOf(ctx);
-        if (!this.OwnHost(ctx))
+        if (!RequestGuard.OwnsHost(ctx.Request.Headers.Host.ToString(), this.port))
         {
             await ReplyText(ctx, 403, "Not this server's host.\n");
             return;
@@ -379,7 +282,7 @@ public sealed partial class WebServer
                 return;
             }
 
-            if (path == "/" && query.TryGetValue("token", out var given) && !FixedEquals(given, this.token))
+            if (path == "/" && query.TryGetValue("token", out var given) && !RequestGuard.FixedEquals(given, this.token))
             {
                 await ReplyText(ctx, 403, "This link is not valid for the running server.\n");
                 return;
@@ -417,7 +320,8 @@ public sealed partial class WebServer
             return;
         }
 
-        if (!this.Allowed(ctx, changing, query, path))
+        var facts = FactsOf(ctx, changing, query);
+        if (!RequestGuard.Owns(facts, this.port) || !RequestGuard.Allows(facts, path, this.tickets, this.token))
         {
             if (changing)
             {

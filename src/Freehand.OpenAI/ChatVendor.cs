@@ -5,6 +5,9 @@ using System.Text.Json.Nodes;
 
 namespace Freehand.OpenAI;
 
+// 请求中的附加字段：名称和它的 JSON 值（UTF-8 字节）。
+using FieldList = System.Collections.Generic.List<(string Name, byte[] Utf8Json)>;
+
 /// <summary>不同兼容服务的 Chat Completions 特性（移植自 providers.py:738-793, 1024-1026）。</summary>
 internal static class ChatVendor
 {
@@ -95,211 +98,210 @@ internal static class ChatVendor
         return (interleaved || host.Contains("openrouter.ai", StringComparison.Ordinal), fillEmpty);
     }
 
-    /// <summary>特定服务的推理力度字段；<paramref name="effort"/> 已经标准化。</summary>
-    public static List<(string Name, byte[] Utf8Json)> EffortFields(string effort, string host, string slug)
+    /// <summary>
+    /// 特定服务的推理力度字段；<paramref name="effort"/> 已经标准化。按顺序取第一条命中的服务规则，
+    /// 都不命中时为空（请求不带力度字段）。
+    /// </summary>
+    public static FieldList EffortFields(string effort, string host, string slug)
     {
-        var fields = new List<(string Name, byte[] Utf8Json)>();
         var off = effort == "none";
         var rated = !off && effort is "low" or "medium" or "high" or "xhigh" or "max";
+        return OpenRouter(effort, off, host)
+               ?? MistralDeepSeek(effort, off, host, slug)
+               ?? DeepSeek(effort, off, host, slug)
+               ?? Kimi(effort, off, host, slug)
+               ?? Glm(effort, off, host, slug)
+               ?? MiniMax(effort, off, rated, host, slug)
+               ?? Qwen(effort, off, host, slug)
+               ?? Mistral(effort, off, host, slug)
+               ?? Groq(effort, off, host, slug)
+               ?? ReasoningEffort(effort, off, host, slug)
+               ?? [];
+    }
 
-        if (host.Contains("openrouter.ai", StringComparison.Ordinal))
+    private const StringComparison Ordinal = StringComparison.Ordinal;
+
+    private static FieldList Enabled() => [("thinking", ObjectBytes(("type", "enabled")))];
+
+    // OpenRouter 对所有模型使用统一的 reasoning 对象。
+    private static FieldList? OpenRouter(string effort, bool off, string host) =>
+        host.Contains("openrouter.ai", Ordinal) ? [("reasoning", ObjectBytes(("effort", off ? "none" : effort)))] : null;
+
+    // Mistral 托管的 DeepSeek V4。
+    private static FieldList? MistralDeepSeek(string effort, bool off, string host, string slug) =>
+        host.EndsWith(".mistral.ai", Ordinal) && slug.StartsWith("deepseek-v4", Ordinal)
+            ? [("reasoning_effort", StringBytes(off ? "none" : effort))]
+            : null;
+
+    private static FieldList? DeepSeek(string effort, bool off, string host, string slug)
+    {
+        if (!(host.EndsWith("deepseek.com", Ordinal) || slug.StartsWith("deepseek-reasoner", Ordinal)
+              || slug.StartsWith("deepseek-v3.2", Ordinal) || slug.StartsWith("deepseek-v4", Ordinal)))
         {
-            fields.Add(("reasoning", ObjectBytes(("effort", off ? "none" : effort))));
-            return fields;
+            return null;
         }
 
-        if (host.EndsWith(".mistral.ai", StringComparison.Ordinal) && slug.StartsWith("deepseek-v4", StringComparison.Ordinal))
+        var fields = new FieldList { ("thinking", ObjectBytes(("type", off ? "disabled" : "enabled"))) };
+        if (!off && (slug.StartsWith("deepseek-v4", Ordinal) || slug.StartsWith("deepseek-flash", Ordinal)))
         {
-            fields.Add(("reasoning_effort", StringBytes(off ? "none" : effort)));
-            return fields;
-        }
-
-        if (host.EndsWith("deepseek.com", StringComparison.Ordinal) ||
-            slug.StartsWith("deepseek-reasoner", StringComparison.Ordinal) ||
-            slug.StartsWith("deepseek-v3.2", StringComparison.Ordinal) ||
-            slug.StartsWith("deepseek-v4", StringComparison.Ordinal))
-        {
-            fields.Add(("thinking", ObjectBytes(("type", off ? "disabled" : "enabled"))));
-            if (!off && (slug.StartsWith("deepseek-v4", StringComparison.Ordinal) ||
-                         slug.StartsWith("deepseek-flash", StringComparison.Ordinal)))
-            {
-                fields.Add(("reasoning_effort", StringBytes(effort)));
-            }
-
-            return fields;
-        }
-
-        if (host.EndsWith("moonshot.ai", StringComparison.Ordinal) ||
-            host.EndsWith("moonshot.cn", StringComparison.Ordinal) ||
-            host.EndsWith("kimi.ai", StringComparison.Ordinal) ||
-            host.EndsWith("kimi.com", StringComparison.Ordinal) ||
-            slug.StartsWith("kimi-k2", StringComparison.Ordinal) ||
-            slug.StartsWith("kimi-k3", StringComparison.Ordinal))
-        {
-            if (slug.StartsWith("kimi-k3", StringComparison.Ordinal))
-            {
-                if (!off)
-                {
-                    fields.Add(("reasoning_effort", StringBytes(effort)));
-                }
-            }
-            else if (slug.StartsWith("kimi-k2.7", StringComparison.Ordinal))
-            {
-                fields.Add(("thinking", ObjectBytes(("type", "enabled"))));
-            }
-            else if (slug.StartsWith("kimi-k2.5", StringComparison.Ordinal) ||
-                     slug.StartsWith("kimi-k2.6", StringComparison.Ordinal))
-            {
-                fields.Add(("thinking", ObjectBytes(("type", off ? "disabled" : "enabled"))));
-            }
-
-            return fields;
-        }
-
-        if (host.EndsWith("bigmodel.cn", StringComparison.Ordinal) ||
-            host.EndsWith("z.ai", StringComparison.Ordinal) ||
-            slug.StartsWith("glm-4.5", StringComparison.Ordinal) ||
-            slug.StartsWith("glm-4.6", StringComparison.Ordinal) ||
-            slug.StartsWith("glm-4.7", StringComparison.Ordinal) ||
-            slug.StartsWith("glm-5", StringComparison.Ordinal))
-        {
-            if (IsGlm53OrLater(slug))
-            {
-                fields.Add(("thinking", ObjectBytes(("type", "enabled"))));
-                if (!off)
-                {
-                    fields.Add(("reasoning_effort", StringBytes(effort)));
-                }
-            }
-            else if (slug.StartsWith("glm-5.2", StringComparison.Ordinal) && !off)
-            {
-                fields.Add(("thinking", ObjectBytes(("type", "enabled"))));
-                fields.Add(("reasoning_effort", StringBytes(effort)));
-            }
-            else
-            {
-                fields.Add(("thinking", ObjectBytes(("type", off ? "disabled" : "enabled"))));
-            }
-
-            return fields;
-        }
-
-        if (slug == "minimax-m4" &&
-            host is "api.minimax.io" or "api.minimax.cn" or "api.minimaxi.com")
-        {
-            if (rated)
-            {
-                fields.Add(("reasoning_effort", StringBytes(effort)));
-            }
-
-            return fields;
-        }
-
-        if (host.EndsWith("minimax.io", StringComparison.Ordinal) ||
-            host.EndsWith("minimax.cn", StringComparison.Ordinal) ||
-            host.EndsWith("minimaxi.com", StringComparison.Ordinal) ||
-            slug.StartsWith("minimax-m2", StringComparison.Ordinal) ||
-            slug.StartsWith("minimax-m3", StringComparison.Ordinal))
-        {
-            if (slug.StartsWith("minimax-m3.1", StringComparison.Ordinal))
-            {
-                if (!off)
-                {
-                    fields.Add(("reasoning_effort", StringBytes(effort)));
-                }
-            }
-            else if (slug.StartsWith("minimax-m3", StringComparison.Ordinal))
-            {
-                fields.Add(("thinking", ObjectBytes(("type", off ? "disabled" : "adaptive"))));
-            }
-
-            return fields;
-        }
-
-        if (host.EndsWith("aliyuncs.com", StringComparison.Ordinal) ||
-            host.EndsWith("qwencloud.com", StringComparison.Ordinal))
-        {
-            fields.Add(("enable_thinking", off ? "false"u8.ToArray() : "true"u8.ToArray()));
-            if (!off && (slug.StartsWith("qwen3.8", StringComparison.Ordinal) ||
-                         slug.StartsWith("qwen4", StringComparison.Ordinal)))
-            {
-                fields.Add(("reasoning_effort", StringBytes(effort)));
-            }
-
-            return fields;
-        }
-
-        if (host.EndsWith("mistral.ai", StringComparison.Ordinal) ||
-            slug.StartsWith("mistral-large-4", StringComparison.Ordinal) ||
-            slug.StartsWith("mistral-medium-26", StringComparison.Ordinal) ||
-            slug.StartsWith("mistral-medium-3", StringComparison.Ordinal))
-        {
-            if (slug.StartsWith("mistral-large-4", StringComparison.Ordinal))
-            {
-                if (!off)
-                {
-                    fields.Add(("reasoning_effort", StringBytes(effort)));
-                }
-            }
-            else if (slug.StartsWith("mistral-medium-26", StringComparison.Ordinal) ||
-                     slug.StartsWith("mistral-medium-3", StringComparison.Ordinal))
-            {
-                fields.Add(("reasoning_effort", StringBytes(off ? "none" : effort)));
-            }
-
-            return fields;
-        }
-
-        if (host.EndsWith("groq.com", StringComparison.Ordinal) &&
-            (slug.StartsWith("gpt-oss", StringComparison.Ordinal) ||
-             slug.StartsWith("qwen3", StringComparison.Ordinal)))
-        {
-            if (off)
-            {
-                if (slug.StartsWith("qwen3", StringComparison.Ordinal))
-                {
-                    fields.Add(("reasoning_effort", StringBytes("none")));
-                }
-            }
-            else
-            {
-                fields.Add(("reasoning_effort", StringBytes(effort)));
-            }
-
-            return fields;
-        }
-
-        if (host.Contains("generativelanguage.googleapis.com", StringComparison.Ordinal) ||
-            slug.StartsWith("gemini-2.5", StringComparison.Ordinal) ||
-            slug.StartsWith("gemini-3", StringComparison.Ordinal) ||
-            slug.StartsWith("gemini-4", StringComparison.Ordinal) ||
-            slug.StartsWith("o1", StringComparison.Ordinal) ||
-            slug.StartsWith("o3", StringComparison.Ordinal) ||
-            slug.StartsWith("o4", StringComparison.Ordinal) ||
-            slug.StartsWith("gpt-5", StringComparison.Ordinal) ||
-            slug.StartsWith("gpt-6", StringComparison.Ordinal) ||
-            slug.StartsWith("grok-3-mini", StringComparison.Ordinal) ||
-            slug.StartsWith("grok-4", StringComparison.Ordinal) ||
-            slug.StartsWith("qwen3", StringComparison.Ordinal) ||
-            slug.StartsWith("qwen4", StringComparison.Ordinal))
-        {
-            if (off && host.Contains("generativelanguage.googleapis.com", StringComparison.Ordinal))
-            {
-                return fields;
-            }
-
-            fields.Add(("reasoning_effort", StringBytes(off ? "none" : effort)));
-            return fields;
+            fields.Add(("reasoning_effort", StringBytes(effort)));
         }
 
         return fields;
     }
 
+    private static FieldList? Kimi(string effort, bool off, string host, string slug)
+    {
+        if (!(host.EndsWith("moonshot.ai", Ordinal) || host.EndsWith("moonshot.cn", Ordinal)
+              || host.EndsWith("kimi.ai", Ordinal) || host.EndsWith("kimi.com", Ordinal)
+              || slug.StartsWith("kimi-k2", Ordinal) || slug.StartsWith("kimi-k3", Ordinal)))
+        {
+            return null;
+        }
+
+        if (slug.StartsWith("kimi-k3", Ordinal))
+        {
+            return off ? [] : [("reasoning_effort", StringBytes(effort))];
+        }
+
+        if (slug.StartsWith("kimi-k2.7", Ordinal))
+        {
+            return Enabled();
+        }
+
+        if (slug.StartsWith("kimi-k2.5", Ordinal) || slug.StartsWith("kimi-k2.6", Ordinal))
+        {
+            return [("thinking", ObjectBytes(("type", off ? "disabled" : "enabled")))];
+        }
+
+        return [];
+    }
+
+    private static FieldList? Glm(string effort, bool off, string host, string slug)
+    {
+        if (!(host.EndsWith("bigmodel.cn", Ordinal) || host.EndsWith("z.ai", Ordinal)
+              || slug.StartsWith("glm-4.5", Ordinal) || slug.StartsWith("glm-4.6", Ordinal)
+              || slug.StartsWith("glm-4.7", Ordinal) || slug.StartsWith("glm-5", Ordinal)))
+        {
+            return null;
+        }
+
+        if (IsGlm53OrLater(slug))
+        {
+            return off ? Enabled() : [.. Enabled(), ("reasoning_effort", StringBytes(effort))];
+        }
+
+        if (slug.StartsWith("glm-5.2", Ordinal) && !off)
+        {
+            return [.. Enabled(), ("reasoning_effort", StringBytes(effort))];
+        }
+
+        return [("thinking", ObjectBytes(("type", off ? "disabled" : "enabled")))];
+    }
+
+    // MiniMax M4 只在官方主机上接受力度；M3.1 接受力度，M3 使用自适应思考。
+    private static FieldList? MiniMax(string effort, bool off, bool rated, string host, string slug)
+    {
+        if (slug == "minimax-m4" && host is "api.minimax.io" or "api.minimax.cn" or "api.minimaxi.com")
+        {
+            return rated ? [("reasoning_effort", StringBytes(effort))] : [];
+        }
+
+        if (!(host.EndsWith("minimax.io", Ordinal) || host.EndsWith("minimax.cn", Ordinal)
+              || host.EndsWith("minimaxi.com", Ordinal)
+              || slug.StartsWith("minimax-m2", Ordinal) || slug.StartsWith("minimax-m3", Ordinal)))
+        {
+            return null;
+        }
+
+        if (slug.StartsWith("minimax-m3.1", Ordinal))
+        {
+            return off ? [] : [("reasoning_effort", StringBytes(effort))];
+        }
+
+        if (slug.StartsWith("minimax-m3", Ordinal))
+        {
+            return [("thinking", ObjectBytes(("type", off ? "disabled" : "adaptive")))];
+        }
+
+        return [];
+    }
+
+    private static FieldList? Qwen(string effort, bool off, string host, string slug)
+    {
+        if (!(host.EndsWith("aliyuncs.com", Ordinal) || host.EndsWith("qwencloud.com", Ordinal)))
+        {
+            return null;
+        }
+
+        var fields = new FieldList { ("enable_thinking", off ? "false"u8.ToArray() : "true"u8.ToArray()) };
+        if (!off && (slug.StartsWith("qwen3.8", Ordinal) || slug.StartsWith("qwen4", Ordinal)))
+        {
+            fields.Add(("reasoning_effort", StringBytes(effort)));
+        }
+
+        return fields;
+    }
+
+    private static FieldList? Mistral(string effort, bool off, string host, string slug)
+    {
+        if (!(host.EndsWith("mistral.ai", Ordinal) || slug.StartsWith("mistral-large-4", Ordinal)
+              || slug.StartsWith("mistral-medium-26", Ordinal) || slug.StartsWith("mistral-medium-3", Ordinal)))
+        {
+            return null;
+        }
+
+        if (slug.StartsWith("mistral-large-4", Ordinal))
+        {
+            return off ? [] : [("reasoning_effort", StringBytes(effort))];
+        }
+
+        if (slug.StartsWith("mistral-medium-26", Ordinal) || slug.StartsWith("mistral-medium-3", Ordinal))
+        {
+            return [("reasoning_effort", StringBytes(off ? "none" : effort))];
+        }
+
+        return [];
+    }
+
+    // Groq 上的 gpt-oss 关闭时不带字段，qwen3 关闭时发送 none。
+    private static FieldList? Groq(string effort, bool off, string host, string slug)
+    {
+        if (!(host.EndsWith("groq.com", Ordinal)
+              && (slug.StartsWith("gpt-oss", Ordinal) || slug.StartsWith("qwen3", Ordinal))))
+        {
+            return null;
+        }
+
+        if (!off)
+        {
+            return [("reasoning_effort", StringBytes(effort))];
+        }
+
+        return slug.StartsWith("qwen3", Ordinal) ? [("reasoning_effort", StringBytes("none"))] : [];
+    }
+
+    // 使用 OpenAI 风格 reasoning_effort 的模型：Gemini、o 系、gpt-5/6、Grok、Qwen3/4。Gemini 直连关闭时不带字段。
+    private static FieldList? ReasoningEffort(string effort, bool off, string host, string slug)
+    {
+        var google = host.Contains("generativelanguage.googleapis.com", Ordinal);
+        var known = slug.StartsWith("gemini-2.5", Ordinal) || slug.StartsWith("gemini-3", Ordinal) || slug.StartsWith("gemini-4", Ordinal)
+                    || slug.StartsWith("o1", Ordinal) || slug.StartsWith("o3", Ordinal) || slug.StartsWith("o4", Ordinal)
+                    || slug.StartsWith("gpt-5", Ordinal) || slug.StartsWith("gpt-6", Ordinal)
+                    || slug.StartsWith("grok-3-mini", Ordinal) || slug.StartsWith("grok-4", Ordinal)
+                    || slug.StartsWith("qwen3", Ordinal) || slug.StartsWith("qwen4", Ordinal);
+        if (!(google || known))
+        {
+            return null;
+        }
+
+        return off && google ? [] : [("reasoning_effort", StringBytes(off ? "none" : effort))];
+    }
+
     /// <summary>通过 OpenRouter 的 Anthropic 模型：OpenRouter 接受缓存点 <c>cache_control</c>。</summary>
     public static bool IsAnthropicOnOpenRouter(string host, string rawModelLower, string slug) =>
-        host.Contains("openrouter.ai", StringComparison.Ordinal) &&
-        (rawModelLower.Contains("anthropic/", StringComparison.Ordinal) ||
-         slug.StartsWith("claude-", StringComparison.Ordinal));
+        host.Contains("openrouter.ai", Ordinal) &&
+        (rawModelLower.Contains("anthropic/", Ordinal) || slug.StartsWith("claude-", Ordinal));
 
     /// <summary>将普通的 <see cref="JsonObject"/> 键转换为 JSON 字节。</summary>
     public static byte[] ObjectBytes(params (string Key, object? Value)[] properties)
@@ -324,86 +326,65 @@ internal static class ChatVendor
 
     private static bool IsInterleavedSlug(string slug)
     {
-        if (slug.StartsWith("deepseek-", StringComparison.Ordinal))
+        if (DeepSeekTail(slug) is { } tail)
         {
-            var tail = slug[9..];
-            if (tail.StartsWith("reasoner", StringComparison.Ordinal) || tail.StartsWith("flash", StringComparison.Ordinal) ||
-                tail.StartsWith("v3.2", StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (tail.Length > 1 && tail[0] == 'r' && char.IsAsciiDigit(tail[1]))
-            {
-                return true;
-            }
-
-            if (tail.Length > 1 && tail[0] == 'v' && tail[1] is >= '4' and <= '9')
+            if (tail.StartsWith("reasoner", Ordinal) || tail.StartsWith("flash", Ordinal) || tail.StartsWith("v3.2", Ordinal)
+                || IsVersionedReasoning(tail))
             {
                 return true;
             }
         }
 
-        if (slug.StartsWith("kimi-k", StringComparison.Ordinal) && slug.Length > 6 && slug[6] is >= '2' and <= '9')
+        if (slug.StartsWith("kimi-k", Ordinal) && At(slug, 6) is >= '2' and <= '9')
         {
             return true;
         }
 
-        if (slug.StartsWith("glm-", StringComparison.Ordinal))
+        if (slug.StartsWith("glm-", Ordinal))
         {
-            var tail = slug[4..];
-            if (tail.Length > 0 && tail[0] is >= '5' and <= '9')
-            {
-                return true;
-            }
-
-            if (tail.Length >= 3 && tail[0] == '4' && tail[1] == '.' && tail[2] is >= '5' and <= '9')
+            var glm = slug[4..];
+            if (At(glm, 0) is >= '5' and <= '9' || glm.Length >= 3 && glm[0] == '4' && glm[1] == '.' && glm[2] is >= '5' and <= '9')
             {
                 return true;
             }
         }
 
-        if (slug.StartsWith("minimax-m", StringComparison.Ordinal) && slug.Length > 9 && slug[9] is >= '2' and <= '9')
+        if (slug.StartsWith("minimax-m", Ordinal) && At(slug, 9) is >= '2' and <= '9')
         {
             return true;
         }
 
-        if (slug.StartsWith("qwen", StringComparison.Ordinal) && slug.Length > 4 && slug[4] is >= '3' and <= '9')
+        if (slug.StartsWith("qwen", Ordinal) && At(slug, 4) is >= '3' and <= '9')
         {
             return true;
         }
 
-        return slug.StartsWith("qwq", StringComparison.Ordinal);
+        return slug.StartsWith("qwq", Ordinal);
     }
 
     private static bool IsFillEmptySlug(string slug)
     {
-        if (slug.StartsWith("deepseek-", StringComparison.Ordinal))
+        if (DeepSeekTail(slug) is { } tail)
         {
-            var tail = slug[9..];
-            if (tail.StartsWith("reasoner", StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (tail.Length > 1 && tail[0] == 'r' && char.IsAsciiDigit(tail[1]))
-            {
-                return true;
-            }
-
-            if (tail.Length > 1 && tail[0] == 'v' && tail[1] is >= '4' and <= '9')
-            {
-                return true;
-            }
+            return tail.StartsWith("reasoner", Ordinal) || IsVersionedReasoning(tail);
         }
 
-        if (slug.StartsWith("kimi-k", StringComparison.Ordinal) && slug.Length > 6 && slug[6] is >= '2' and <= '9')
+        if (slug.StartsWith("kimi-k", Ordinal) && At(slug, 6) is >= '2' and <= '9')
         {
             return true;
         }
 
-        return slug.StartsWith("glm-", StringComparison.Ordinal);
+        return slug.StartsWith("glm-", Ordinal);
     }
+
+    private static string? DeepSeekTail(string slug) => slug.StartsWith("deepseek-", Ordinal) ? slug[9..] : null;
+
+    // r<数字>（R1 系）或 v4–v9：DeepSeek 的推理型号。
+    private static bool IsVersionedReasoning(string tail) =>
+        tail.Length > 1 && ((tail[0] == 'r' && char.IsAsciiDigit(tail[1])) || (tail[0] == 'v' && tail[1] is >= '4' and <= '9'));
+
+    // 越界时为 '\0'，使“某位是数字范围”的判断不需要先检查长度。
+    private static char At(string text, int index) => text.Length > index ? text[index] : '\0';
 
     private static bool IsGlm53OrLater(string slug)
     {

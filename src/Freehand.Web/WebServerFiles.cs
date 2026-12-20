@@ -234,7 +234,9 @@ public sealed partial class WebServer
 
             if (ext is ".csv" or ".tsv")
             {
-                var (rows, cut) = ParseDelimited(text, ext == ".tsv" ? '\t' : ',');
+                var table = DelimitedText.Parse(text, ext == ".tsv" ? '\t' : ',');
+                var rows = table.Rows;
+                var cut = table.Cut;
                 return WithInfo(("kind", "csv"), ("size", data.Length), ("rows", rows), ("cut", cut));
             }
 
@@ -244,89 +246,6 @@ public sealed partial class WebServer
         {
             throw new WebException(404, "This file could not be found or read.");
         }
-    }
-
-    /// <summary>解析 CSV/TSV：最多 1001 行，每行 100 列（类似 file_preview）。</summary>
-    public static (List<string[]> Rows, bool Cut) ParseDelimited(string text, char delimiter)
-    {
-        var rows = new List<string[]>();
-        var current = new List<string>();
-        var field = new StringBuilder();
-        var quoted = false;
-        var cut = false;
-        for (var i = 0; i < text.Length; i++)
-        {
-            var ch = text[i];
-            if (quoted)
-            {
-                if (ch == '"')
-                {
-                    if (i + 1 < text.Length && text[i + 1] == '"')
-                    {
-                        field.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        quoted = false;
-                    }
-                }
-                else
-                {
-                    field.Append(ch);
-                }
-
-                continue;
-            }
-
-            if (ch == '"')
-            {
-                quoted = true;
-            }
-            else if (ch == delimiter)
-            {
-                current.Add(field.ToString());
-                field.Clear();
-            }
-            else if (ch == '\n' || ch == '\r')
-            {
-                if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n')
-                {
-                    i++;
-                }
-
-                current.Add(field.ToString());
-                field.Clear();
-                rows.Add(current.Take(100).ToArray());
-                current = [];
-                if (rows.Count > 1000)
-                {
-                    cut = true;
-                    break;
-                }
-            }
-            else
-            {
-                field.Append(ch);
-            }
-        }
-
-        if (!cut && (field.Length > 0 || current.Count > 0))
-        {
-            current.Add(field.ToString());
-            rows.Add(current.Take(100).ToArray());
-            if (rows.Count > 1000)
-            {
-                cut = true;
-            }
-        }
-
-        if (rows.Count > 1000)
-        {
-            rows = rows.Take(1000).ToList();
-        }
-
-        return (rows, cut);
     }
 
     /// <summary>用系统程序打开、显示或运行文件（类似 linked_file_action）。</summary>

@@ -802,27 +802,14 @@ public sealed partial class SessionController
         }
 
         var records = SessionStore.ReadMessages(this.Dir);
-        var offset = shown.Count - records.Count;
-        var record = n - offset >= 0 && n - offset < records.Count ? records[n - offset] as JsonObject : null;
+        var record = RecordBehind(shown, records, n);
         var firsts = shown.Select(e => FirstLine(WebJson.GetString(e, "text"))).ToList();
         var text = WebJson.GetString(shown[n], "text");
         var cut = this.CutPoint(record, text, firsts.Take(n).Count(f => f == firsts[n]));
         var code = what is "code" or "both";
         var talk = what is "conversation" or "both";
-        List<Freehand.Workbench.SnapshotChange> changes = [];
         var commit = WebJson.GetString(record, "commit");
-        if (record is not null && commit.Length > 0 && this.snapshots.Disabled is null)
-        {
-            try
-            {
-                changes = this.snapshots.ChangesSince(commit);
-            }
-            catch (SnapshotError)
-            {
-                changes = [];
-            }
-        }
-
+        var changes = this.ChangesSince(record, commit);
         if (talk && cut is null)
         {
             throw new ControlException("A context edit took this message out of the transcript; only the files can go back.");
@@ -836,21 +823,13 @@ public sealed partial class SessionController
         var overwritten = new List<string>();
         if (code && record is not null && changes.Count > 0)
         {
-            try
-            {
-                changes = this.snapshots.RestoreTo(commit, requireEnd: true, force: force);
-                overwritten = this.snapshots.Overwritten?.Paths?.ToList() ?? [];
-            }
-            catch (SnapshotError ex)
-            {
-                throw new ControlException($"The files could not be restored: {ex.Message}");
-            }
+            (changes, overwritten) = this.RestoreFiles(commit, force);
         }
 
         if (talk && cut is not null)
         {
             this.TruncateConversation(cut.Value, n);
-            var remain = Math.Max(n - offset, 0);
+            var remain = Math.Max(n - (shown.Count - records.Count), 0);
             SessionStore.SaveMessages(this.Dir, new JsonArray(records.Take(remain).Select(r => r?.DeepClone()).ToArray()));
             if (cut.Value == 0)
             {
@@ -865,19 +844,54 @@ public sealed partial class SessionController
         }
         else if (code && changes.Count > 0)
         {
-            var first = firsts[n];
-            if (first.Length > 80)
-            {
-                first = first[..80];
-            }
-
-            this.AddNote($"[harness] the user put the files back as they were before their message “{first}”: {FileListing(changes)}.");
+            this.AddNote($"[harness] the user put the files back as they were before their message “{Clip(firsts[n], 80)}”: {FileListing(changes)}.");
         }
 
         return WebJson.Obj(
             ("text", talk ? text : ""), ("files", code ? changes.Count : 0), ("conversation", talk),
             ("overwritten", overwritten));
     }
+
+    /// <summary>显示的第 n 条提问在消息记录里对应的条目；记录之前被压缩或编辑掉时为 <see langword="null"/>。</summary>
+    private static JsonObject? RecordBehind(List<JsonObject> shown, JsonArray records, int n)
+    {
+        var index = n - (shown.Count - records.Count);
+        return index >= 0 && index < records.Count ? records[index] as JsonObject : null;
+    }
+
+    /// <summary>该条消息之后工作区的文件改动；快照不可用、没有提交或读取失败时为空列表。</summary>
+    private List<Freehand.Workbench.SnapshotChange> ChangesSince(JsonObject? record, string commit)
+    {
+        if (record is null || commit.Length == 0 || this.snapshots.Disabled is not null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return this.snapshots.ChangesSince(commit);
+        }
+        catch (SnapshotError)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>把文件恢复到该提交时的状态；返回改动列表和被覆盖的外部修改路径，失败时报告原因。</summary>
+    private (List<Freehand.Workbench.SnapshotChange> Changes, List<string> Overwritten) RestoreFiles(string commit, bool force)
+    {
+        try
+        {
+            var changes = this.snapshots.RestoreTo(commit, requireEnd: true, force: force);
+            return (changes, this.snapshots.Overwritten?.Paths?.ToList() ?? []);
+        }
+        catch (SnapshotError ex)
+        {
+            throw new ControlException($"The files could not be restored: {ex.Message}");
+        }
+    }
+
+    private static string Clip(string text, int max) => text.Length > max ? text[..max] : text;
 
     private void TruncateConversation(int cut, int users)
     {

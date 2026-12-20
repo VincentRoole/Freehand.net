@@ -22,24 +22,34 @@ internal sealed class AuthCallState
     public TimeSpan? RetryAfter { get; private set; }
 
     /// <summary>在 SDK 关闭响应之前记住响应头。</summary>
-    public void Capture(HttpResponseMessage response)
+    public void Capture(HttpResponseMessage response) => this.RetryAfter = RetryAfterOf(response, DateTimeOffset.UtcNow);
+
+    /// <summary>
+    /// 服务器要求的多久之后重试：<c>Retry-After</c> 的秒数或日期（相对 <paramref name="now"/>），
+    /// 或 <c>retry-after-ms</c> 头；都没有时为 <see langword="null"/>，负值视为 0。
+    /// </summary>
+    internal static TimeSpan? RetryAfterOf(HttpResponseMessage response, DateTimeOffset now)
     {
         var retry = response.Headers.RetryAfter;
         if (retry?.Delta is { } delta)
         {
-            this.RetryAfter = delta < TimeSpan.Zero ? TimeSpan.Zero : delta;
+            return delta < TimeSpan.Zero ? TimeSpan.Zero : delta;
         }
-        else if (retry?.Date is { } date)
+
+        if (retry?.Date is { } date)
         {
-            var wait = date - DateTimeOffset.UtcNow;
-            this.RetryAfter = wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
+            var wait = date - now;
+            return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
         }
-        else if (response.Headers.TryGetValues("retry-after-ms", out var values)
+
+        if (response.Headers.TryGetValues("retry-after-ms", out var values)
             && double.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)
             && ms >= 0)
         {
-            this.RetryAfter = TimeSpan.FromMilliseconds(ms);
+            return TimeSpan.FromMilliseconds(ms);
         }
+
+        return null;
     }
 }
 
@@ -227,15 +237,15 @@ internal sealed class ChatGptChatClient : IChatClient
         var items = ChatGptResponsesInput.Build(messages, out var instructions);
         var callOptions = options?.Clone() ?? new ChatOptions();
         var additional = callOptions.AdditionalProperties;
-        var deployed = ChatGptOptions.Deployment(
-            this.settings.Model, ChatGptOptions.GetStringMap(additional, "accounts"));
-        var effort = ChatGptOptions.ResolveReasoningEffort(callOptions) ?? "high";
-        var summary = ChatGptOptions.GetString(additional, "reasoning_summary");
-        var serviceTier = ChatGptOptions.GetString(additional, "service_tier");
-        var cacheKey = ChatGptOptions.GetBool(additional, "prompt_cache_key") ?? true;
-        var givenSession = ChatGptOptions.GetString(additional, "session_id");
+        var deployed = ProviderOptions.Deployment(
+            this.settings.Model, ProviderOptions.GetStringMap(additional, "accounts"));
+        var effort = ProviderOptions.ResolveReasoningEffort(callOptions) ?? "high";
+        var summary = ProviderOptions.GetString(additional, "reasoning_summary");
+        var serviceTier = ProviderOptions.GetString(additional, "service_tier");
+        var cacheKey = ProviderOptions.GetBool(additional, "prompt_cache_key") ?? true;
+        var givenSession = ProviderOptions.GetString(additional, "session_id");
         var session = !string.IsNullOrWhiteSpace(givenSession) ? givenSession.Trim() : this.sessionId;
-        var extras = ChatGptOptions.GetObjectFields(additional, "request_extra");
+        var extras = ProviderOptions.GetObjectFields(additional, "request_extra");
         callOptions.Reasoning = null;
         callOptions.RawRepresentationFactory = _ =>
         {
@@ -288,7 +298,7 @@ internal sealed class ChatGptChatClient : IChatClient
 
             return raw;
         };
-        return (callOptions, cacheKey ? "session_id" : null, cacheKey ? ChatGptOptions.HeaderId(session) : null);
+        return (callOptions, cacheKey ? "session_id" : null, cacheKey ? ProviderOptions.HeaderId(session) : null);
     }
 
     private ModelRequestException Translate(ClientResultException exception, AuthCallState state)

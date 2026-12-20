@@ -331,7 +331,33 @@ public static class Connections
         return value.TrimEnd('/');
     }
 
-    /// <summary>校验扩展配置字段（workbench.validate_advanced）。</summary>
+    // 扩展配置字段的校验规则（workbench.validate_advanced）。值已经过 JSON 解析，这里只判断形状和范围；
+    // 不在表里的字段必须是不超过 1000 个字符的字符串。
+    private static readonly Dictionary<string, Action<string, JsonNode>> AdvancedRules = new(StringComparer.Ordinal)
+    {
+        ["compaction"] = (_, value) => RequireObject(value, "compaction must be a JSON object."),
+        ["request_extra"] = RequireObjectField,
+        ["shell_environment_policy"] = ValidateShellPolicy,
+        ["api_base"] = (_, value) => ValidateEndpoint(Endpoint(value)),
+        ["gateway"] = (_, value) => ValidateGateway(value),
+        ["provider"] = ValidateProvider,
+        ["auth"] = ValidateAuth,
+        ["api_key_env"] = ValidateKeyEnv,
+        ["service_tier"] = ValidateServiceTier,
+        ["context_window"] = ValidateTokenLimit,
+        ["max_output_tokens"] = ValidateTokenLimit,
+        ["image_max_bytes"] = ValidateImageBytes,
+        ["model_options"] = ValidateModelOptions,
+        ["bash_timeout_s"] = ValidateSeconds,
+        ["retry_budget_s"] = ValidateSeconds,
+        ["request_max_retries"] = ValidateRetries,
+        ["stream_max_retries"] = ValidateRetries,
+        ["stream_idle_timeout_ms"] = ValidateIdleTimeout,
+        ["unbounded_connection_retries"] = ValidateFlag,
+        ["sandbox"] = ValidateFlag,
+    };
+
+    /// <summary>校验扩展配置字段（workbench.validate_advanced）；null 表示“未设置”，跳过。</summary>
     public static void ValidateAdvanced(JsonObject values)
     {
         foreach (var (key, value) in values)
@@ -341,217 +367,220 @@ public static class Connections
                 continue;
             }
 
-            switch (key)
+            if (AdvancedRules.TryGetValue(key, out var rule))
             {
-                case "compaction":
-                    RequireObject(value, "compaction must be a JSON object.");
-                    break;
-                case "api_base":
-                    if (value is not JsonValue apiValue || !apiValue.TryGetValue<string>(out var apiText))
-                    {
-                        throw new WorkbenchException("An endpoint must be a URL.");
-                    }
-
-                    ValidateEndpoint(apiText);
-                    break;
-                case "gateway":
-                    if (value is not JsonObject gw
-                        || gw.Any(kv => kv.Key is not ("api_base" or "api_key_env" or "accounts" or "anthropic_api_base")))
-                    {
-                        throw new WorkbenchException("Gateway uses api_base, api_key_env, accounts and optional anthropic_api_base.");
-                    }
-
-                    if (gw["api_base"] is not JsonValue gwBase || !gwBase.TryGetValue<string>(out var gwBaseText))
-                    {
-                        throw new WorkbenchException("An endpoint must be a URL.");
-                    }
-
-                    ValidateEndpoint(gwBaseText);
-                    if (gw.ContainsKey("anthropic_api_base"))
-                    {
-                        if (gw["anthropic_api_base"] is not JsonValue gwAnthropic
-                            || !gwAnthropic.TryGetValue<string>(out var gwAnthropicText))
-                        {
-                            throw new WorkbenchException("An endpoint must be a URL.");
-                        }
-
-                        ValidateEndpoint(gwAnthropicText);
-                    }
-
-                    if (gw["accounts"] is JsonNode accountsNode
-                        && (accountsNode is not JsonObject accounts || accounts.Count > 100
-                            || !accounts.All(kv => kv.Value is JsonValue av && av.TryGetValue<string>(out _))))
-                    {
-                        throw new WorkbenchException("Gateway accounts must map model prefixes to account names.");
-                    }
-
-                    var keyEnvNode = gw["api_key_env"] ?? "OPENAI_API_KEY";
-                    if (keyEnvNode is not JsonValue keyEnvValue || !keyEnvValue.TryGetValue<string>(out var keyEnv)
-                        || !EnvName.IsMatch(keyEnv))
-                    {
-                        throw new WorkbenchException("Choose the environment variable containing the gateway key.");
-                    }
-
-                    break;
-                case "provider":
-                    var provider = ScalarString(value);
-                    if (provider is null || !Providers.Contains(NormalizeProvider(provider)))
-                    {
-                        throw new WorkbenchException("Unknown provider.");
-                    }
-
-                    break;
-                case "auth":
-                    var auth = ScalarString(value);
-                    if (auth is not ("auto" or "chatgpt" or "api_key" or "google" or "none"))
-                    {
-                        throw new WorkbenchException("Unknown authentication method.");
-                    }
-
-                    break;
-                case "api_key_env":
-                    var env = ScalarString(value);
-                    if (env is null || !EnvName.IsMatch(env))
-                    {
-                        throw new WorkbenchException("Choose the environment variable containing the API key.");
-                    }
-
-                    break;
-                case "service_tier":
-                    var tier = ScalarString(value);
-                    if (tier is null || tier.Length is < 1 or > 100 || tier.Any(char.IsWhiteSpace))
-                    {
-                        throw new WorkbenchException("Service tier must be a nonempty name, or null to leave it unspecified.");
-                    }
-
-                    break;
-                case "context_window":
-                case "max_output_tokens":
-                    if (!TryInteger(value, out var limit) || limit is < 1 or > 100_000_000)
-                    {
-                        throw new WorkbenchException($"Invalid {key} token limit.");
-                    }
-
-                    break;
-                case "image_max_bytes":
-                    if (!TryInteger(value, out var bytes) || bytes is < 1024 or > 4_000_000)
-                    {
-                        throw new WorkbenchException("Invalid image byte limit.");
-                    }
-
-                    break;
-                case "model_options":
-                    if (value is not JsonObject options || options.Count > 200)
-                    {
-                        throw new WorkbenchException("Model options must be an object of model IDs.");
-                    }
-
-                    foreach (var (model, modelValue) in options)
-                    {
-                        if (model.Length is < 1 or > 1000 || modelValue is not JsonObject modelConfig
-                            || modelConfig.Any(kv => kv.Key is not ("context_window" or "max_output_tokens"
-                                or "image_max_bytes" or "reasoning_effort" or "request_extra" or "service_tier")))
-                        {
-                            throw new WorkbenchException("Invalid model options.");
-                        }
-
-                        ValidateAdvanced(modelConfig);
-                    }
-
-                    break;
-                case "request_extra":
-                    RequireObject(value, $"{key} must be a JSON object.");
-                    break;
-                case "shell_environment_policy":
-                    RequireObject(value, $"{key} must be a JSON object.");
-                    try
-                    {
-                        _ = Freehand.Core.ShellEnvironmentPolicy.Parse(value);
-                    }
-                    catch (InvalidOperationException ex)
-                    {
-                        // 与内核同一份校验：非法的策略在这里报错，而不是在会话启动时才失败。
-                        throw new WorkbenchException(ex.Message);
-                    }
-
-                    break;
-                case "bash_timeout_s":
-                case "retry_budget_s":
-                    if (!TryNumber(value, out var seconds) || seconds is < 1 or > 86400)
-                    {
-                        throw new WorkbenchException($"{key} must be 1–86400 seconds.");
-                    }
-
-                    break;
-                case "request_max_retries":
-                case "stream_max_retries":
-                    if (!TryInteger(value, out var retries) || retries is < 0 or > 100)
-                    {
-                        throw new WorkbenchException($"{key} must be 0–100 retries.");
-                    }
-
-                    break;
-                case "stream_idle_timeout_ms":
-                    if (!TryInteger(value, out var idle) || idle is < 1 or > 86_400_000)
-                    {
-                        throw new WorkbenchException($"{key} must be 1–86400000 milliseconds.");
-                    }
-
-                    break;
-                case "unbounded_connection_retries":
-                case "sandbox":
-                    if (value is not JsonValue flagValue
-                        || flagValue.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
-                    {
-                        throw new WorkbenchException($"{key} must be true or false.");
-                    }
-
-                    break;
-                default:
-                    var text = ScalarString(value);
-                    if (text is null || text.Length > 1000)
-                    {
-                        throw new WorkbenchException($"Invalid {key}.");
-                    }
-
-                    break;
+                rule(key, value);
+            }
+            else
+            {
+                ValidateText(key, value);
             }
         }
+    }
 
-        static string? ScalarString(JsonNode value) =>
-            value is JsonValue scalar && scalar.GetValueKind() == JsonValueKind.String
-            && scalar.TryGetValue<string>(out var text) ? text : null;
+    private static string? ScalarString(JsonNode value) =>
+        value is JsonValue scalar && scalar.GetValueKind() == JsonValueKind.String
+        && scalar.TryGetValue<string>(out var text) ? text : null;
 
-        static bool TryInteger(JsonNode value, out int number)
+    private static bool TryInteger(JsonNode value, out int number)
+    {
+        number = 0;
+        if (!TryNumber(value, out var real) || real != Math.Floor(real)
+            || real < int.MinValue || real > int.MaxValue)
         {
-            number = 0;
-            if (!TryNumber(value, out var real) || real != Math.Floor(real)
-                || real < int.MinValue || real > int.MaxValue)
-            {
-                return false;
-            }
-
-            number = (int)real;
-            return true;
+            return false;
         }
 
-        static bool TryNumber(JsonNode value, out double number)
-        {
-            number = 0;
-            if (value is not JsonValue scalar || scalar.GetValueKind() != JsonValueKind.Number)
-            {
-                return false;
-            }
+        number = (int)real;
+        return true;
+    }
 
-            return scalar.TryGetValue<double>(out number);
+    private static bool TryNumber(JsonNode value, out double number)
+    {
+        number = 0;
+        if (value is not JsonValue scalar || scalar.GetValueKind() != JsonValueKind.Number)
+        {
+            return false;
         }
 
-        static void RequireObject(JsonNode value, string message)
+        return scalar.TryGetValue<double>(out number);
+    }
+
+    private static void RequireObject(JsonNode value, string message)
+    {
+        if (value is not JsonObject)
         {
-            if (value is not JsonObject)
+            throw new WorkbenchException(message);
+        }
+    }
+
+    private static void RequireObjectField(string key, JsonNode value) => RequireObject(value, $"{key} must be a JSON object.");
+
+    // 地址字段：字符串，再按 ValidateEndpoint 的规则校验。
+    private static string Endpoint(JsonNode value) =>
+        value is JsonValue scalar && scalar.TryGetValue<string>(out var text)
+            ? text
+            : throw new WorkbenchException("An endpoint must be a URL.");
+
+    // gateway 只用 api_base、api_key_env（默认 OPENAI_API_KEY）、accounts 和可选的 anthropic_api_base。
+    private static void ValidateGateway(JsonNode value)
+    {
+        if (value is not JsonObject gateway
+            || gateway.Any(kv => kv.Key is not ("api_base" or "api_key_env" or "accounts" or "anthropic_api_base")))
+        {
+            throw new WorkbenchException("Gateway uses api_base, api_key_env, accounts and optional anthropic_api_base.");
+        }
+
+        ValidateEndpoint(Endpoint(gateway["api_base"]!));
+        if (gateway.ContainsKey("anthropic_api_base"))
+        {
+            ValidateEndpoint(Endpoint(gateway["anthropic_api_base"]!));
+        }
+
+        ValidateAccounts(gateway["accounts"]);
+        ValidateKeyEnv(gateway["api_key_env"] ?? "OPENAI_API_KEY", "Choose the environment variable containing the gateway key.");
+    }
+
+    // accounts：模型前缀 → 账户名，最多 100 条；缺失时视为空。
+    private static void ValidateAccounts(JsonNode? accounts)
+    {
+        if (accounts is JsonNode node
+            && (node is not JsonObject map || map.Count > 100
+                || !map.All(kv => kv.Value is JsonValue name && name.TryGetValue<string>(out _))))
+        {
+            throw new WorkbenchException("Gateway accounts must map model prefixes to account names.");
+        }
+    }
+
+    private static void ValidateKeyEnv(string key, JsonNode value) =>
+        ValidateKeyEnv(value, "Choose the environment variable containing the API key.");
+
+    private static void ValidateKeyEnv(JsonNode value, string message)
+    {
+        var name = ScalarString(value);
+        if (name is null || !EnvName.IsMatch(name))
+        {
+            throw new WorkbenchException(message);
+        }
+    }
+
+    private static void ValidateProvider(string key, JsonNode value)
+    {
+        var provider = ScalarString(value);
+        if (provider is null || !Providers.Contains(NormalizeProvider(provider)))
+        {
+            throw new WorkbenchException("Unknown provider.");
+        }
+    }
+
+    private static void ValidateAuth(string key, JsonNode value)
+    {
+        var auth = ScalarString(value);
+        if (auth is not ("auto" or "chatgpt" or "api_key" or "google" or "none"))
+        {
+            throw new WorkbenchException("Unknown authentication method.");
+        }
+    }
+
+    private static void ValidateServiceTier(string key, JsonNode value)
+    {
+        var tier = ScalarString(value);
+        if (tier is null || tier.Length is < 1 or > 100 || tier.Any(char.IsWhiteSpace))
+        {
+            throw new WorkbenchException("Service tier must be a nonempty name, or null to leave it unspecified.");
+        }
+    }
+
+    private static void ValidateTokenLimit(string key, JsonNode value)
+    {
+        if (!TryInteger(value, out var limit) || limit is < 1 or > 100_000_000)
+        {
+            throw new WorkbenchException($"Invalid {key} token limit.");
+        }
+    }
+
+    private static void ValidateImageBytes(string key, JsonNode value)
+    {
+        if (!TryInteger(value, out var bytes) || bytes is < 1024 or > 4_000_000)
+        {
+            throw new WorkbenchException("Invalid image byte limit.");
+        }
+    }
+
+    // model_options：模型 ID → 允许的字段，字段本身再按同一套规则校验。
+    private static void ValidateModelOptions(string key, JsonNode value)
+    {
+        if (value is not JsonObject options || options.Count > 200)
+        {
+            throw new WorkbenchException("Model options must be an object of model IDs.");
+        }
+
+        foreach (var (model, modelValue) in options)
+        {
+            if (model.Length is < 1 or > 1000 || modelValue is not JsonObject modelConfig
+                || modelConfig.Any(kv => kv.Key is not ("context_window" or "max_output_tokens"
+                    or "image_max_bytes" or "reasoning_effort" or "request_extra" or "service_tier")))
             {
-                throw new WorkbenchException(message);
+                throw new WorkbenchException("Invalid model options.");
             }
+
+            ValidateAdvanced(modelConfig);
+        }
+    }
+
+    // 与内核同一份校验：非法的策略在这里报错，而不是在会话启动时才失败。
+    private static void ValidateShellPolicy(string key, JsonNode value)
+    {
+        RequireObjectField(key, value);
+        try
+        {
+            _ = Freehand.Core.ShellEnvironmentPolicy.Parse(value);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new WorkbenchException(ex.Message);
+        }
+    }
+
+    private static void ValidateSeconds(string key, JsonNode value)
+    {
+        if (!TryNumber(value, out var seconds) || seconds is < 1 or > 86400)
+        {
+            throw new WorkbenchException($"{key} must be 1–86400 seconds.");
+        }
+    }
+
+    private static void ValidateRetries(string key, JsonNode value)
+    {
+        if (!TryInteger(value, out var retries) || retries is < 0 or > 100)
+        {
+            throw new WorkbenchException($"{key} must be 0–100 retries.");
+        }
+    }
+
+    private static void ValidateIdleTimeout(string key, JsonNode value)
+    {
+        if (!TryInteger(value, out var idle) || idle is < 1 or > 86_400_000)
+        {
+            throw new WorkbenchException($"{key} must be 1–86400000 milliseconds.");
+        }
+    }
+
+    private static void ValidateFlag(string key, JsonNode value)
+    {
+        if (value is not JsonValue flagValue || flagValue.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new WorkbenchException($"{key} must be true or false.");
+        }
+    }
+
+    // 其他字段（自由文本）：不超过 1000 个字符的字符串。
+    private static void ValidateText(string key, JsonNode value)
+    {
+        var text = ScalarString(value);
+        if (text is null || text.Length > 1000)
+        {
+            throw new WorkbenchException($"Invalid {key}.");
         }
     }
 
@@ -867,222 +896,43 @@ public static class Connections
         return WebJson.Obj(("source", source), ("variable", env), ("ready", source.Length > 0), ("saved", saved));
     }
 
-    /// <summary>连接模型的保存、激活、删除和列表（connections.mutate）。</summary>
+    /// <summary>
+    /// 解析后的连接变更请求（connections.mutate）。形状不对的请求在 <see cref="ReadChange"/> 里就被拒绝，
+    /// 之后的文件操作只信任这里的值：<see cref="Config"/> 已通过 <see cref="ValidateConfig"/>。
+    /// </summary>
+    internal sealed record ConnectionChange(
+        string Operation, string? Id, JsonObject? Config, string? Name, string? Key, List<string>? Models,
+        bool MakeDefault, bool RemoveKey, bool Confirm);
+
+    /// <summary>连接的保存、激活、删除和模型列表（connections.mutate）。</summary>
     public static JsonObject Mutate(JsonObject data, string home)
     {
-        var operation = WebJson.GetString(data, "operation", "save");
-        if (operation is not ("save" or "activate" or "delete" or "models"))
-        {
-            throw new WorkbenchException("Unknown connection operation.");
-        }
-
-        foreach (var flag in new[] { "default", "remove_key", "confirm" })
-        {
-            if (data.TryGetPropertyValue(flag, out var node) && node is not null
-                && (node is not JsonValue v
-                    || v.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False)))
-            {
-                throw new WorkbenchException($"{flag} must be true or false.");
-            }
-        }
-
-        var cid = data["id"] is null
-            ? null
-            : data["id"] is JsonValue idValue && idValue.GetValueKind() == JsonValueKind.String
-              && idValue.TryGetValue<string>(out var idText) ? idText : string.Empty;
-        if (cid is not null && !(cid.Length is >= 1 and <= 80 && cid.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-')))
-        {
-            throw new WorkbenchException("Invalid connection ID.");
-        }
-
-        JsonObject? config = null;
-        if (operation == "save")
-        {
-            if (data["config"] is not JsonObject rawConfig)
-            {
-                throw new WorkbenchException("Unknown connection setting.");
-            }
-
-            config = ValidateConfig(rawConfig);
-        }
-
-        string? key = null;
-        string? name = null;
-        var removeKey = WebJson.IsTrue(data, "remove_key");
-        if (operation == "save")
-        {
-            if (data["name"] is not JsonValue nameValue || nameValue.GetValueKind() != JsonValueKind.String
-                || !nameValue.TryGetValue<string>(out var rawName) || rawName.Trim().Length is < 1 or > 80)
-            {
-                throw new WorkbenchException("Name the connection (1–80 characters).");
-            }
-
-            name = rawName.Trim();
-            if (data["key"] is not null)
-            {
-                if (data["key"] is not JsonValue keyValue || keyValue.GetValueKind() != JsonValueKind.String
-                    || !keyValue.TryGetValue<string>(out var rawKey) || rawKey.Trim().Length is < 1 or > 20000)
-                {
-                    throw new WorkbenchException("Invalid API key.");
-                }
-
-                key = rawKey.Trim();
-            }
-
-            if ((key is not null || removeKey) && WebJson.GetString(config, "provider") == "copilot")
-            {
-                throw new WorkbenchException("Use GitHub Copilot sign-in instead of saving an API key.");
-            }
-
-            if (key is not null && removeKey)
-            {
-                throw new WorkbenchException("Choose either replacing or removing the key.");
-            }
-        }
-
-        config ??= new JsonObject();
-        var models = operation == "models" ? CleanModels(data["models"]) : null;
-        if (operation == "models" && cid is null)
-        {
-            throw new WorkbenchException("Choose a connection.");
-        }
-
+        var change = ReadChange(data);
         lock (SessionStore.SettingsGateFor(home))
         {
             var materialized = Materialize(SessionStore.ReadSettings(home));
             var profiles = (JsonObject)materialized["connections"]!;
-            if (!string.IsNullOrEmpty(cid) && profiles[cid] is not JsonObject)
+            if (!string.IsNullOrEmpty(change.Id) && profiles[change.Id] is not JsonObject)
             {
                 throw new WorkbenchException("Connection not found.", 404);
             }
 
+            var id = change.Id;
             var checkRequired = false;
-            if (operation == "save")
+            switch (change.Operation)
             {
-                var activeId = WebJson.GetString(materialized, "active_connection");
-                if (cid == activeId || WebJson.IsTrue(data, "default"))
-                {
-                    var model = WebJson.GetString(config, "model");
-                    if (model.Length == 0 && string.IsNullOrEmpty(DefaultModel(WebJson.GetString(config, "provider"))))
-                    {
-                        throw new WorkbenchException("Choose a default model before using this connection for new conversations.");
-                    }
-                }
-
-                if (cid is null && profiles.Count >= 100)
-                {
-                    throw new WorkbenchException("At most 100 connections may be saved.");
-                }
-
-                cid ??= Guid.NewGuid().ToString("N")[..12];
-                if (WebJson.GetString(config, "api_key_env").Length == 0 && config["gateway"] is not JsonObject
-                    && cid != "current" && WebJson.GetString(config, "provider") != "copilot"
-                    && WebJson.GetString(config, "auth") != "google")
-                {
-                    config["api_key_env"] = $"FREEHAND_CONNECTION_{cid.ToUpperInvariant()}_API_KEY";
-                }
-
-                var previous = profiles[cid] as JsonObject;
-                checkRequired = previous is null
-                                || previous["config"] is not JsonObject previousConfig
-                                || Identity(previousConfig) != Identity(config)
-                                || key is not null || removeKey;
-                if (key is not null || removeKey)
-                {
-                    var env = WebJson.GetString(config["gateway"] as JsonObject, "api_key_env");
-                    if (env.Length == 0)
-                    {
-                        env = KeyEnv(config);
-                    }
-
-                    if (env.Length == 0)
-                    {
-                        throw new WorkbenchException("Name the environment variable that holds the key for this address.");
-                    }
-
-                    SessionStore.SetApiKey(home, env, key);
-                }
-
-                if (cid == WebJson.GetString(materialized, "active_connection"))
-                {
-                    foreach (var setting in ConnectionKeys)
-                    {
-                        materialized.Remove(setting);
-                    }
-
-                    foreach (var (setting, value) in config)
-                    {
-                        materialized[setting] = value?.DeepClone();
-                    }
-                }
-
-                var profile = new JsonObject { ["name"] = name, ["config"] = config.DeepClone() };
-                if (previous?["models"] is JsonArray previousModels && previousModels.Count > 0)
-                {
-                    profile["models"] = previousModels.DeepClone();
-                }
-
-                profiles[cid] = profile;
-                if (WebJson.IsTrue(data, "default"))
-                {
-                    Activate(materialized, cid);
-                }
-            }
-            else if (operation == "activate")
-            {
-                if (string.IsNullOrEmpty(cid))
-                {
-                    throw new WorkbenchException("Choose a connection.");
-                }
-
-                var profile = (JsonObject)profiles[cid]!;
-                var stored = profile["config"] as JsonObject ?? new JsonObject();
-                if (data["model"] is not null)
-                {
-                    if (data["model"] is not JsonValue modelValue || modelValue.GetValueKind() != JsonValueKind.String
-                        || !modelValue.TryGetValue<string>(out var modelText) || modelText.Trim().Length is < 1 or > 200)
-                    {
-                        throw new WorkbenchException("Choose a model (1–200 characters).");
-                    }
-
-                    stored = (JsonObject)stored.DeepClone();
-                    stored["model"] = modelText.Trim();
-                    profile["config"] = stored;
-                }
-
-                var chosen = WebJson.GetString(stored, "model");
-                if (chosen.Length == 0 && string.IsNullOrEmpty(DefaultModel(WebJson.GetString(stored, "provider"))))
-                {
-                    throw new WorkbenchException("Choose a default model before using this connection for new conversations.");
-                }
-
-                Activate(materialized, cid);
-            }
-            else if (operation == "models")
-            {
-                var profile = (JsonObject)profiles[cid!]!;
-                if (models!.Count > 0)
-                {
-                    profile["models"] = WebJson.Array(models.Cast<object?>());
-                }
-                else
-                {
-                    profile.Remove("models");
-                }
-            }
-            else
-            {
-                if (string.IsNullOrEmpty(cid) || cid == WebJson.GetString(materialized, "active_connection"))
-                {
-                    throw new WorkbenchException("Choose another default connection before deleting this one.", 409);
-                }
-
-                if (!WebJson.IsTrue(data, "confirm"))
-                {
-                    throw new WorkbenchException("Confirm connection removal.");
-                }
-
-                profiles.Remove(cid);
+                case "save":
+                    (id, checkRequired) = SaveConnection(materialized, profiles, change, home);
+                    break;
+                case "activate":
+                    ActivateConnection(materialized, profiles, change.Id, data["model"]);
+                    break;
+                case "models":
+                    SaveModels(profiles, change.Id!, change.Models!);
+                    break;
+                default:
+                    DeleteConnection(materialized, change);
+                    break;
             }
 
             try
@@ -1096,8 +946,244 @@ public static class Connections
                     500);
             }
 
-            return WebJson.Obj(("id", cid), ("ok", true), ("check_required", checkRequired));
+            return WebJson.Obj(("id", id), ("ok", true), ("check_required", checkRequired));
         }
+    }
+
+    // 按原顺序校验：操作名、布尔标志、ID，然后是 save 的配置/名称/密钥，最后是 models 的列表。
+    internal static ConnectionChange ReadChange(JsonObject data)
+    {
+        var operation = WebJson.GetString(data, "operation", "save");
+        if (operation is not ("save" or "activate" or "delete" or "models"))
+        {
+            throw new WorkbenchException("Unknown connection operation.");
+        }
+
+        RequireFlags(data);
+        var cid = ConnectionId(data["id"]);
+        var removeKey = WebJson.IsTrue(data, "remove_key");
+        JsonObject? config = null;
+        string? name = null;
+        string? key = null;
+        if (operation == "save")
+        {
+            config = ValidateConfig(data["config"] as JsonObject ?? throw new WorkbenchException("Unknown connection setting."));
+            (name, key) = (ReadName(data["name"]), ReadKey(data["key"]));
+            if ((key is not null || removeKey) && WebJson.GetString(config, "provider") == "copilot")
+            {
+                throw new WorkbenchException("Use GitHub Copilot sign-in instead of saving an API key.");
+            }
+
+            if (key is not null && removeKey)
+            {
+                throw new WorkbenchException("Choose either replacing or removing the key.");
+            }
+        }
+
+        var models = operation == "models" ? CleanModels(data["models"]) : null;
+        if (operation == "models" && cid is null)
+        {
+            throw new WorkbenchException("Choose a connection.");
+        }
+
+        return new ConnectionChange(operation, cid, config, name, key, models,
+            WebJson.IsTrue(data, "default"), removeKey, WebJson.IsTrue(data, "confirm"));
+    }
+
+    // default/remove_key/confirm 只接受布尔值（缺失或 null 表示未设置）。
+    private static void RequireFlags(JsonObject data)
+    {
+        foreach (var flag in new[] { "default", "remove_key", "confirm" })
+        {
+            if (data.TryGetPropertyValue(flag, out var node) && node is not null
+                && (node is not JsonValue v || v.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False)))
+            {
+                throw new WorkbenchException($"{flag} must be true or false.");
+            }
+        }
+    }
+
+    // 没有 id 时为 null；否则必须是 1–80 个 ASCII 字母、数字、下划线或连字符。
+    private static string? ConnectionId(JsonNode? node)
+    {
+        if (node is null)
+        {
+            return null;
+        }
+
+        var id = node is JsonValue value && value.GetValueKind() == JsonValueKind.String
+                 && value.TryGetValue<string>(out var text) ? text : string.Empty;
+        if (id.Length is < 1 or > 80 || !id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-'))
+        {
+            throw new WorkbenchException("Invalid connection ID.");
+        }
+
+        return id;
+    }
+
+    private static string ReadName(JsonNode? node)
+    {
+        if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.String
+            || !value.TryGetValue<string>(out var raw) || raw.Trim().Length is < 1 or > 80)
+        {
+            throw new WorkbenchException("Name the connection (1–80 characters).");
+        }
+
+        return raw.Trim();
+    }
+
+    // 没有提供密钥时为 null。
+    private static string? ReadKey(JsonNode? node)
+    {
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.String
+            || !value.TryGetValue<string>(out var raw) || raw.Trim().Length is < 1 or > 20000)
+        {
+            throw new WorkbenchException("Invalid API key.");
+        }
+
+        return raw.Trim();
+    }
+
+    // 新建或更新连接；返回它的 ID 和凭据是否需要重新检查。
+    private static (string Id, bool CheckRequired) SaveConnection(
+        JsonObject materialized, JsonObject profiles, ConnectionChange change, string home)
+    {
+        var config = change.Config!;
+        if (change.Id == WebJson.GetString(materialized, "active_connection") || change.MakeDefault)
+        {
+            RequireDefaultModel(config);
+        }
+
+        if (change.Id is null && profiles.Count >= 100)
+        {
+            throw new WorkbenchException("At most 100 connections may be saved.");
+        }
+
+        var cid = change.Id ?? Guid.NewGuid().ToString("N")[..12];
+        if (WebJson.GetString(config, "api_key_env").Length == 0 && config["gateway"] is not JsonObject
+            && cid != "current" && WebJson.GetString(config, "provider") != "copilot" && WebJson.GetString(config, "auth") != "google")
+        {
+            config["api_key_env"] = $"FREEHAND_CONNECTION_{cid.ToUpperInvariant()}_API_KEY";
+        }
+
+        var previous = profiles[cid] as JsonObject;
+        var checkRequired = previous is null
+                            || previous["config"] is not JsonObject previousConfig
+                            || Identity(previousConfig) != Identity(config)
+                            || change.Key is not null || change.RemoveKey;
+        if (change.Key is not null || change.RemoveKey)
+        {
+            var env = WebJson.GetString(config["gateway"] as JsonObject, "api_key_env");
+            if (env.Length == 0)
+            {
+                env = KeyEnv(config);
+            }
+
+            if (env.Length == 0)
+            {
+                throw new WorkbenchException("Name the environment variable that holds the key for this address.");
+            }
+
+            SessionStore.SetApiKey(home, env, change.Key);
+        }
+
+        if (cid == WebJson.GetString(materialized, "active_connection"))
+        {
+            foreach (var setting in ConnectionKeys)
+            {
+                materialized.Remove(setting);
+            }
+
+            foreach (var (setting, value) in config)
+            {
+                materialized[setting] = value?.DeepClone();
+            }
+        }
+
+        var profile = new JsonObject { ["name"] = change.Name, ["config"] = config.DeepClone() };
+        if (previous?["models"] is JsonArray previousModels && previousModels.Count > 0)
+        {
+            profile["models"] = previousModels.DeepClone();
+        }
+
+        profiles[cid] = profile;
+        if (change.MakeDefault)
+        {
+            Activate(materialized, cid);
+        }
+
+        return (cid, checkRequired);
+    }
+
+    // 激活连接，可同时指定模型；作为新对话的默认连接时必须已有模型。
+    private static void ActivateConnection(JsonObject materialized, JsonObject profiles, string? cid, JsonNode? model)
+    {
+        if (string.IsNullOrEmpty(cid))
+        {
+            throw new WorkbenchException("Choose a connection.");
+        }
+
+        var profile = (JsonObject)profiles[cid]!;
+        var stored = profile["config"] as JsonObject ?? new JsonObject();
+        if (model is not null)
+        {
+            if (model is not JsonValue modelValue || modelValue.GetValueKind() != JsonValueKind.String
+                || !modelValue.TryGetValue<string>(out var modelText) || modelText.Trim().Length is < 1 or > 200)
+            {
+                throw new WorkbenchException("Choose a model (1–200 characters).");
+            }
+
+            stored = (JsonObject)stored.DeepClone();
+            stored["model"] = modelText.Trim();
+            profile["config"] = stored;
+        }
+
+        RequireDefaultModel(stored);
+        Activate(materialized, cid);
+    }
+
+    private static void RequireDefaultModel(JsonObject config)
+    {
+        if (WebJson.GetString(config, "model").Length == 0
+            && string.IsNullOrEmpty(DefaultModel(WebJson.GetString(config, "provider"))))
+        {
+            throw new WorkbenchException("Choose a default model before using this connection for new conversations.");
+        }
+    }
+
+    // 保存连接的模型列表；空列表表示清除。
+    private static void SaveModels(JsonObject profiles, string cid, List<string> models)
+    {
+        var profile = (JsonObject)profiles[cid]!;
+        if (models.Count > 0)
+        {
+            profile["models"] = WebJson.Array(models.Cast<object?>());
+        }
+        else
+        {
+            profile.Remove("models");
+        }
+    }
+
+    // 删除连接；默认连接必须先换掉，且需要确认。
+    private static void DeleteConnection(JsonObject materialized, ConnectionChange change)
+    {
+        if (string.IsNullOrEmpty(change.Id) || change.Id == WebJson.GetString(materialized, "active_connection"))
+        {
+            throw new WorkbenchException("Choose another default connection before deleting this one.", 409);
+        }
+
+        if (!change.Confirm)
+        {
+            throw new WorkbenchException("Confirm connection removal.");
+        }
+
+        ((JsonObject)materialized["connections"]!).Remove(change.Id);
     }
 
     /// <summary>已保存连接和预设的概览（connections.overview）。</summary>

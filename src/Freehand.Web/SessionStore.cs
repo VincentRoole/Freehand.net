@@ -49,45 +49,43 @@ public static partial class SessionStore
     /// <summary>具体某个会话的目录。</summary>
     public static string SessionPath(string home, string id) => Path.Combine(SessionsDir(home), id);
 
+    /// <summary>受支持图片的文件头特征：列出的（偏移, 魔数）全部匹配才认定。</summary>
+    private static readonly (string Mime, string Extension, (int Offset, byte[] Magic)[] Magic)[] ImageFormats =
+    [
+        ("image/png", ".png", [(0, [0x89, 0x50, 0x4E, 0x47])]),
+        ("image/jpeg", ".jpg", [(0, [0xFF, 0xD8, 0xFF])]),
+        ("image/gif", ".gif", [(0, [0x47, 0x49, 0x46, 0x38])]),
+        ("image/webp", ".webp", [(0, [0x52, 0x49, 0x46, 0x46]), (8, [0x57, 0x45, 0x42, 0x50])]),
+    ];
+
     /// <summary>根据图片前几个字节判断 MIME 类型；<see langword="null"/> 表示不是受支持的图片。</summary>
     public static string? ImageMime(byte[] data)
     {
-        if (data.Length >= 8 && data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47)
+        foreach (var (mime, _, magic) in ImageFormats)
         {
-            return "image/png";
-        }
-
-        if (data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
-        {
-            return "image/jpeg";
-        }
-
-        if (data.Length >= 6 && data[0] == 0x47 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x38)
-        {
-            return "image/gif";
-        }
-
-        if (data.Length >= 12 && data[0] == 0x52 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x46
-            && data[8] == 0x57 && data[9] == 0x45 && data[10] == 0x42 && data[11] == 0x50)
-        {
-            return "image/webp";
+            if (magic.All(part => data.Length >= part.Offset + part.Magic.Length
+                                  && data.AsSpan(part.Offset, part.Magic.Length).SequenceEqual(part.Magic)))
+            {
+                return mime;
+            }
         }
 
         return null;
     }
 
+    /// <summary>保存图片时使用的扩展名；未知类型为 <c>.bin</c>。</summary>
+    public static string ImageExtension(string? mime) =>
+        ImageFormats.FirstOrDefault(f => f.Mime == mime).Extension ?? ".bin";
+
+    /// <summary>按扩展名给出图片的 MIME 类型；不认识的扩展名按 WebP。</summary>
+    public static string ImageKind(string extension) =>
+        ImageFormats.FirstOrDefault(f => f.Extension == extension.ToLowerInvariant()).Mime ?? "image/webp";
+
     /// <summary>按下一个编号将图片保存到 <c>images/</c>；返回文件名。</summary>
     public static string StoreImage(string folder, byte[] data)
     {
         Directory.CreateDirectory(folder);
-        var ext = ImageMime(data) switch
-        {
-            "image/png" => ".png",
-            "image/jpeg" => ".jpg",
-            "image/gif" => ".gif",
-            "image/webp" => ".webp",
-            _ => ".bin",
-        };
+        var ext = ImageExtension(ImageMime(data));
         var number = 1;
         foreach (var path in Directory.EnumerateFiles(folder))
         {

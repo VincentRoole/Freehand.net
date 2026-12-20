@@ -12,223 +12,217 @@ public sealed partial class WebServer
     private async Task<JsonNode?> HandlePostAsync(List<string> parts, JsonObject data)
     {
         var hub = this.hub;
-        if (parts is ["api", "model-icons"])
+        switch (parts)
         {
-            var names = new List<string>();
-            if (data["models"] is JsonArray asked)
-            {
-                foreach (var node in asked.Take(1000))
+            case ["api", "model-icons"]:
+                return ModelIcons(data);
+            case ["api", "workbench", var workbench]:
+                try
                 {
-                    var name = node is JsonValue v && v.TryGetValue<string>(out var s) ? s : node?.ToString() ?? string.Empty;
-                    if (name.Length > 0)
-                    {
-                        names.Add(name.Length > 200 ? name[..200] : name);
-                    }
+                    return hub.Workbench.Post(workbench, data);
                 }
-            }
-
-            return WebJson.Obj(("icons", Freehand.Catalog.ModelIcons.IconsFor(names)));
-        }
-
-        if (parts.Count == 3 && parts[0] == "api" && parts[1] == "workbench")
-        {
-            try
-            {
-                return hub.Workbench.Post(parts[2], data);
-            }
-            catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidOperationException or JsonException)
-            {
-                throw new WorkbenchException(ex.Message);
-            }
-        }
-
-        if (parts is ["api", "shutdown"])
-        {
-            if (this.options.OnShutdown is null)
-            {
-                throw new WebException(404, "Not found.");
-            }
-
-            if (hub.Controllers.Any(c => c.Busy))
-            {
-                throw new WebException(409, "Something is running here.");
-            }
-
-            this.options.OnShutdown();
-            return WebJson.Obj(("ok", true));
-        }
-
-        if (parts is ["api", "trust"])
-        {
-            SessionStore.SetTrust(hub.Home, hub.Folder(WebJson.GetString(data, "cwd")), WebJson.IsTrue(data, "trusted"));
-            return WebJson.Obj(("ok", true));
-        }
-
-        if (parts is ["api", "sessions"])
-        {
-            var worktree = data["worktree"] as JsonObject;
-            var controller = hub.Create(hub.Location(data), worktree);
-            return WebJson.Obj(("id", controller.Id));
-        }
-
-        if (parts is ["api", "projects"])
-        {
-            var rawPath = data["path"] is JsonValue pv && pv.TryGetValue<string>(out var p) ? p : null;
-            return WebJson.Obj(("path", hub.ListProject(rawPath, !WebJson.IsTrue(data, "remove"))));
-        }
-
-        if (parts is ["api", "settings"])
-        {
-            var key = WebJson.GetString(data, "key");
-            var value = data["value"];
-            if (!WebHub.SettingsChoices.TryGetValue(key, out var choices))
-            {
-                throw new WebException(400, $"{key} cannot be set to that here.");
-            }
-
-            if (value is null)
-            {
-                SessionStore.RemoveSetting(hub.Home, key);
-            }
-            else if (key is "progress_updates" or "next_question")
-            {
-                if (value is not JsonValue bv || !bv.TryGetValue<bool>(out var flag))
+                catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidOperationException or JsonException)
                 {
-                    throw new WebException(400, $"{key} cannot be set to that here.");
+                    throw new WorkbenchException(ex.Message);
                 }
 
-                SessionStore.SaveSetting(hub.Home, key, flag);
-            }
-            else if (value is JsonValue sv && sv.TryGetValue<string>(out var text) && choices.Contains(text))
-            {
-                SessionStore.SaveSetting(hub.Home, key, text);
-            }
-            else
-            {
-                throw new WebException(400, $"{key} cannot be set to that here.");
-            }
+            case ["api", "shutdown"]:
+                if (this.options.OnShutdown is null)
+                {
+                    throw new WebException(404, "Not found.");
+                }
 
-            return hub.Settings(hub.Location(data));
-        }
+                if (hub.Controllers.Any(c => c.Busy))
+                {
+                    throw new WebException(409, "Something is running here.");
+                }
 
-        if (parts is ["api", "login"])
-        {
-            var service = WebJson.GetString(data, "service");
-            if (service == "chatgpt")
-            {
-                return WebJson.Obj(("signin", hub.SignIn()));
-            }
-
-            if (service == "copilot")
-            {
-                return WebJson.Obj(("signin", hub.SignInCopilot(WebJson.IsTrue(data, "allow_plaintext"))));
-            }
-
-            if (service is "google" or "vertex" or "vertex-claude")
-            {
-                return WebJson.Obj(("signin", hub.SignInGoogle()));
-            }
-
-            hub.SaveKey(service, WebJson.GetString(data, "key"), WebJson.IsTrue(data, "default"));
-            return hub.Settings(hub.Location(data));
-        }
-
-        if (parts is ["api", "provider"])
-        {
-            hub.UseService(WebJson.GetString(data, "service"));
-            return hub.Settings(hub.Location(data));
-        }
-
-        if (parts is ["api", "logout"])
-        {
-            hub.SignOut(WebJson.GetString(data, "service"));
-            return hub.Settings(hub.Location(data));
-        }
-
-        if (parts is ["api", "mcp"])
-        {
-            var name = WebJson.GetString(data, "name");
-            var settings = SessionStore.LoadSettings(hub.Home);
-            var raw = settings["mcp_servers"] as JsonObject ?? new JsonObject();
-            if (WebJson.IsTrue(data, "remove"))
-            {
-                raw.Remove(name);
-                SessionStore.SaveSetting(hub.Home, "mcp_servers", raw);
+                this.options.OnShutdown();
+                return WebJson.Obj(("ok", true));
+            case ["api", "trust"]:
+                SessionStore.SetTrust(hub.Home, hub.Folder(WebJson.GetString(data, "cwd")), WebJson.IsTrue(data, "trusted"));
+                return WebJson.Obj(("ok", true));
+            case ["api", "sessions"]:
+                return WebJson.Obj(("id", hub.Create(hub.Location(data), data["worktree"] as JsonObject).Id));
+            case ["api", "projects"]:
+                var rawPath = data["path"] is JsonValue pv && pv.TryGetValue<string>(out var p) ? p : null;
+                return WebJson.Obj(("path", hub.ListProject(rawPath, !WebJson.IsTrue(data, "remove"))));
+            case ["api", "settings"]:
+                SaveSetting(hub, data);
                 return hub.Settings(hub.Location(data));
-            }
-
-            if (!McpName.IsMatch(name))
-            {
-                throw new WebException(400, "A server's name is letters, digits, `_`, `.` and `-`.");
-            }
-
-            if (data.ContainsKey("command_line") || data.ContainsKey("pairs_line"))
-            {
-                var (argv, pairs) = ParseMcp(WebJson.GetString(data, "command_line"), WebJson.GetString(data, "pairs_line"));
-                data["argv"] = WebJson.Array(argv.Cast<object?>());
-                var pairObject = new JsonObject();
-                foreach (var (pairKey, pairValue) in pairs)
-                {
-                    pairObject[pairKey] = pairValue;
-                }
-
-                data["pairs"] = pairObject;
-            }
-
-            var pairMap = new JsonObject();
-            if (data["pairs"] is JsonObject pairsObject)
-            {
-                foreach (var (pairKey, pairValue) in pairsObject)
-                {
-                    if (pairValue is JsonValue pv && pv.TryGetValue<string>(out var pairText))
-                    {
-                        pairMap[pairKey] = pairText;
-                    }
-                }
-            }
-
-            var urlText = WebJson.GetString(data, "url");
-            JsonObject spec;
-            if (urlText.StartsWith("http://", StringComparison.Ordinal) || urlText.StartsWith("https://", StringComparison.Ordinal))
-            {
-                spec = WebJson.Obj(("url", urlText));
-                if (pairMap.Count > 0)
-                {
-                    spec["headers"] = pairMap.DeepClone();
-                }
-            }
-            else if (data["argv"] is JsonArray argvArray && argvArray.Count > 0
-                     && argvArray.All(a => a is JsonValue v && v.TryGetValue<string>(out _)))
-            {
-                var argv = argvArray.Select(a => a!.GetValue<string>()).ToList();
-                var arguments = new JsonArray();
-                foreach (var arg in argv.Skip(1))
-                {
-                    arguments.Add(arg);
-                }
-
-                spec = WebJson.Obj(("command", argv[0]), ("args", arguments));
-                if (pairMap.Count > 0)
-                {
-                    spec["env"] = pairMap.DeepClone();
-                }
-            }
-            else
-            {
-                throw new WebException(400, "Give the command that starts the server, or its http(s) address.");
-            }
-
-            raw[name] = spec;
-            SessionStore.SaveSetting(hub.Home, "mcp_servers", raw);
-            return hub.Settings(hub.Location(data));
+            case ["api", "login"]:
+                return SignIn(hub, data);
+            case ["api", "provider"]:
+                hub.UseService(WebJson.GetString(data, "service"));
+                return hub.Settings(hub.Location(data));
+            case ["api", "logout"]:
+                hub.SignOut(WebJson.GetString(data, "service"));
+                return hub.Settings(hub.Location(data));
+            case ["api", "mcp"]:
+                SaveMcpServer(hub, data);
+                return hub.Settings(hub.Location(data));
+            case ["api", "sessions", var sid, var action]:
+                return this.HandleSessionPostAsync(sid, action, data);
+            default:
+                throw new WebException(404, "Not found.");
         }
+    }
 
-        if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions")
+    /// <summary>面板请求的模型图标；最多 1000 个名称，每个最多 200 字符。</summary>
+    private static JsonObject ModelIcons(JsonObject data)
+    {
+        var names = new List<string>();
+        if (data["models"] is JsonArray asked)
         {
-            return this.HandleSessionPostAsync(parts[2], parts[3], data);
+            foreach (var node in asked.Take(1000))
+            {
+                var name = node is JsonValue v && v.TryGetValue<string>(out var s) ? s : node?.ToString() ?? string.Empty;
+                if (name.Length > 0)
+                {
+                    names.Add(name.Length > 200 ? name[..200] : name);
+                }
+            }
         }
 
-        throw new WebException(404, "Not found.");
+        return WebJson.Obj(("icons", Freehand.Catalog.ModelIcons.IconsFor(names)));
+    }
+
+    /// <summary>保存一个设置项：只接受 <see cref="WebHub.SettingsChoices"/> 里列出的键与取值；<c>null</c> 表示恢复默认。</summary>
+    private static void SaveSetting(WebHub hub, JsonObject data)
+    {
+        var key = WebJson.GetString(data, "key");
+        var value = data["value"];
+        if (!WebHub.SettingsChoices.TryGetValue(key, out var choices))
+        {
+            throw new WebException(400, $"{key} cannot be set to that here.");
+        }
+
+        if (value is null)
+        {
+            SessionStore.RemoveSetting(hub.Home, key);
+        }
+        else if (key is "progress_updates" or "next_question")
+        {
+            if (value is not JsonValue bv || !bv.TryGetValue<bool>(out var flag))
+            {
+                throw new WebException(400, $"{key} cannot be set to that here.");
+            }
+
+            SessionStore.SaveSetting(hub.Home, key, flag);
+        }
+        else if (value is JsonValue sv && sv.TryGetValue<string>(out var text) && choices.Contains(text))
+        {
+            SessionStore.SaveSetting(hub.Home, key, text);
+        }
+        else
+        {
+            throw new WebException(400, $"{key} cannot be set to that here.");
+        }
+    }
+
+    /// <summary>按服务登录：ChatGPT、Copilot、Google 走浏览器/设备码流程，其他服务保存 API 密钥。</summary>
+    private static JsonObject SignIn(WebHub hub, JsonObject data)
+    {
+        var service = WebJson.GetString(data, "service");
+        switch (service)
+        {
+            case "chatgpt":
+                return WebJson.Obj(("signin", hub.SignIn()));
+            case "copilot":
+                return WebJson.Obj(("signin", hub.SignInCopilot(WebJson.IsTrue(data, "allow_plaintext"))));
+            case "google" or "vertex" or "vertex-claude":
+                return WebJson.Obj(("signin", hub.SignInGoogle()));
+            default:
+                hub.SaveKey(service, WebJson.GetString(data, "key"), WebJson.IsTrue(data, "default"));
+                return hub.Settings(hub.Location(data));
+        }
+    }
+
+    /// <summary>新增、替换或删除一个 MCP 服务器条目。</summary>
+    private static void SaveMcpServer(WebHub hub, JsonObject data)
+    {
+        var name = WebJson.GetString(data, "name");
+        var settings = SessionStore.LoadSettings(hub.Home);
+        var servers = settings["mcp_servers"] as JsonObject ?? new JsonObject();
+        if (WebJson.IsTrue(data, "remove"))
+        {
+            servers.Remove(name);
+            SessionStore.SaveSetting(hub.Home, "mcp_servers", servers);
+            return;
+        }
+
+        if (!McpName.IsMatch(name))
+        {
+            throw new WebException(400, "A server's name is letters, digits, `_`, `.` and `-`.");
+        }
+
+        servers[name] = McpSpec(data);
+        SessionStore.SaveSetting(hub.Home, "mcp_servers", servers);
+    }
+
+    /// <summary>
+    /// 面板表单 → <c>mcp_servers</c> 条目：<c>url</c> 以 http(s) 开头的是 HTTP 服务器（<c>pairs</c> 作为 headers），
+    /// 否则由 <c>argv</c>（或 <c>command_line</c>）组成命令；两者都没有时报 400。
+    /// </summary>
+    internal static JsonObject McpSpec(JsonObject data)
+    {
+        if (data.ContainsKey("command_line") || data.ContainsKey("pairs_line"))
+        {
+            var (argv, pairs) = ParseMcp(WebJson.GetString(data, "command_line"), WebJson.GetString(data, "pairs_line"));
+            data["argv"] = WebJson.Array(argv.Cast<object?>());
+            var pairObject = new JsonObject();
+            foreach (var (pairKey, pairValue) in pairs)
+            {
+                pairObject[pairKey] = pairValue;
+            }
+
+            data["pairs"] = pairObject;
+        }
+
+        var stringPairs = new JsonObject();
+        if (data["pairs"] is JsonObject pairsObject)
+        {
+            foreach (var (pairKey, pairValue) in pairsObject)
+            {
+                if (pairValue is JsonValue pv && pv.TryGetValue<string>(out var pairText))
+                {
+                    stringPairs[pairKey] = pairText;
+                }
+            }
+        }
+
+        var url = WebJson.GetString(data, "url");
+        if (url.StartsWith("http://", StringComparison.Ordinal) || url.StartsWith("https://", StringComparison.Ordinal))
+        {
+            var spec = WebJson.Obj(("url", url));
+            if (stringPairs.Count > 0)
+            {
+                spec["headers"] = stringPairs.DeepClone();
+            }
+
+            return spec;
+        }
+
+        if (data["argv"] is JsonArray argvArray && argvArray.Count > 0
+            && argvArray.All(a => a is JsonValue v && v.TryGetValue<string>(out _)))
+        {
+            var argv = argvArray.Select(a => a!.GetValue<string>()).ToList();
+            var arguments = new JsonArray();
+            foreach (var arg in argv.Skip(1))
+            {
+                arguments.Add(arg);
+            }
+
+            var spec = WebJson.Obj(("command", argv[0]), ("args", arguments));
+            if (stringPairs.Count > 0)
+            {
+                spec["env"] = stringPairs.DeepClone();
+            }
+
+            return spec;
+        }
+
+        throw new WebException(400, "Give the command that starts the server, or its http(s) address.");
     }
 
     private JsonNode? HandleSessionPostAsync(string sid, string action, JsonObject data)
@@ -246,43 +240,7 @@ public sealed partial class WebServer
                 LinkedFileAction(path, fileAction, browserUrl, WebJson.GetString(data, "editor", "code"));
                 return WebJson.Obj(("ok", true));
             case "message":
-                var images = new List<(string Name, byte[] Data)>();
-                if (data["images"] is JsonArray askedImages)
-                {
-                    foreach (var node in askedImages.Take(SessionStore.ImagesMax))
-                    {
-                        var image = node as JsonObject ?? new JsonObject();
-                        var payload = WebJson.GetString(image, "data");
-                        byte[] raw;
-                        try
-                        {
-                            raw = Convert.FromBase64String(payload);
-                        }
-                        catch (FormatException)
-                        {
-                            throw new WebException(400, "An image could not be read.");
-                        }
-
-                        if (raw.Length > SessionStore.ImageOutputMax)
-                        {
-                            var name = WebJson.GetString(image, "name");
-                            throw new WebException(413, $"{(name.Length > 0 ? name : "An image")} is larger than 4 MB.");
-                        }
-
-                        images.Add((WebJson.GetString(image, "name", "image"), raw));
-                    }
-                }
-
-                images.AddRange(hub.Pictures(controller, data["pictures"] as JsonArray));
-                var mode = WebJson.GetString(data, "mode", "steer");
-                if (mode is not ("steer" or "queue"))
-                {
-                    throw new WebException(400, "Message mode must be steer or queue.");
-                }
-
-                var text = hub.Expand(controller, WebJson.GetString(data, "text"));
-                var result = controller.Send(text, images.Take(SessionStore.ImagesMax).ToList(), mode);
-                return WebJson.Obj(("result", result));
+                return PostMessage(hub, controller, data);
             case "shell":
                 return controller.RunShell(WebJson.GetString(data, "command"), !WebJson.IsFalse(data, "share"));
             case "revert-files":
@@ -304,37 +262,7 @@ public sealed partial class WebServer
                     ("label", undone["label"]!.DeepClone()), ("files", undone["files"]!.DeepClone()),
                     ("state", controller.State()));
             case "rewind":
-                controller.Idle();
-                var what = WebJson.GetString(data, "what");
-                if (what is "code" or "both")
-                {
-                    try
-                    {
-                        hub.Workbench.IdleFolder(this.WorkdirOf(controller));
-                    }
-                    catch (Exception ex) when (ex is ControlException or WorkbenchException)
-                    {
-                        throw new WebException(409, "Another conversation is working in this folder. "
-                                                   + "Uncheck ‘Revert file changes’ to undo the conversation only, "
-                                                   + "or stop that conversation first.", "folder_busy");
-                    }
-                }
-
-                var rewindN = data["n"] is JsonValue rewindValue && rewindValue.TryGetValue<int>(out var rewindNumber)
-                    ? rewindNumber
-                    : WebJson.GetInt(data, "n", -1);
-                var asked = SessionJournal.History(controller.Dir).OfType<JsonObject>()
-                    .FirstOrDefault(e => WebJson.GetString(e, "type") == "user" && WebJson.GetInt(e, "n", -1) == rewindN
-                                         && !WebJson.IsTrue(e, "queued"));
-                var done = controller.Rewind(rewindN, what, WebJson.IsTrue(data, "force"));
-                var pictures = asked is not null && WebJson.IsTrue(done, "conversation")
-                    ? (asked["pictures"]?.DeepClone() ?? new JsonArray())
-                    : new JsonArray();
-                return WebJson.Obj(
-                    ("text", done["text"]!.DeepClone()), ("files", done["files"]!.DeepClone()),
-                    ("conversation", done["conversation"]!.DeepClone()), ("overwritten", done["overwritten"]!.DeepClone()),
-                    ("pictures", pictures), ("state", controller.State()),
-                    ("history", SessionJournal.History(controller.Dir)));
+                return this.Rewind(hub, controller, data);
             case "flag":
                 var flagName = WebJson.GetString(data, "name");
                 if (flagName is not ("pinned" or "archived"))
@@ -384,6 +312,95 @@ public sealed partial class WebServer
             default:
                 throw new WebException(404, "Not found.");
         }
+    }
+
+    /// <summary>
+    /// 发送一条消息：解码请求里的图片（base64，单张不超过 4 MB，最多 <see cref="SessionStore.ImagesMax"/> 张）加上
+    /// 工作区里引用的图片，展开 <c>@文件</c>，按 steer 或 queue 模式交给会话。
+    /// </summary>
+    private static JsonNode PostMessage(WebHub hub, SessionController controller, JsonObject data)
+    {
+        var images = new List<(string Name, byte[] Data)>();
+        if (data["images"] is JsonArray askedImages)
+        {
+            foreach (var node in askedImages.Take(SessionStore.ImagesMax))
+            {
+                images.Add(DecodeImage(node as JsonObject ?? new JsonObject()));
+            }
+        }
+
+        images.AddRange(hub.Pictures(controller, data["pictures"] as JsonArray));
+        var mode = WebJson.GetString(data, "mode", "steer");
+        if (mode is not ("steer" or "queue"))
+        {
+            throw new WebException(400, "Message mode must be steer or queue.");
+        }
+
+        var text = hub.Expand(controller, WebJson.GetString(data, "text"));
+        var result = controller.Send(text, images.Take(SessionStore.ImagesMax).ToList(), mode);
+        return WebJson.Obj(("result", result));
+    }
+
+    /// <summary>请求中的一张图片：<c>data</c> 是 base64，超过 4 MB 报 413，无法解码报 400。</summary>
+    internal static (string Name, byte[] Data) DecodeImage(JsonObject image)
+    {
+        var payload = WebJson.GetString(image, "data");
+        byte[] raw;
+        try
+        {
+            raw = Convert.FromBase64String(payload);
+        }
+        catch (FormatException)
+        {
+            throw new WebException(400, "An image could not be read.");
+        }
+
+        if (raw.Length > SessionStore.ImageOutputMax)
+        {
+            var name = WebJson.GetString(image, "name");
+            throw new WebException(413, $"{(name.Length > 0 ? name : "An image")} is larger than 4 MB.");
+        }
+
+        return (WebJson.GetString(image, "name", "image"), raw);
+    }
+
+    /// <summary>
+    /// 回退会话：回退代码时先让该文件夹的其他对话空闲下来；如果回退了对话，把被回退那条用户消息
+    /// 附带的图片一起带回。
+    /// </summary>
+    private JsonNode Rewind(WebHub hub, SessionController controller, JsonObject data)
+    {
+        controller.Idle();
+        var what = WebJson.GetString(data, "what");
+        if (what is "code" or "both")
+        {
+            try
+            {
+                hub.Workbench.IdleFolder(this.WorkdirOf(controller));
+            }
+            catch (Exception ex) when (ex is ControlException or WorkbenchException)
+            {
+                throw new WebException(409, "Another conversation is working in this folder. "
+                                           + "Uncheck ‘Revert file changes’ to undo the conversation only, "
+                                           + "or stop that conversation first.", "folder_busy");
+            }
+        }
+
+        var n = data["n"] is JsonValue rewindValue && rewindValue.TryGetValue<int>(out var rewindNumber)
+            ? rewindNumber
+            : WebJson.GetInt(data, "n", -1);
+        var asked = SessionJournal.History(controller.Dir).OfType<JsonObject>()
+            .FirstOrDefault(e => WebJson.GetString(e, "type") == "user" && WebJson.GetInt(e, "n", -1) == n
+                                 && !WebJson.IsTrue(e, "queued"));
+        var done = controller.Rewind(n, what, WebJson.IsTrue(data, "force"));
+        var pictures = asked is not null && WebJson.IsTrue(done, "conversation")
+            ? (asked["pictures"]?.DeepClone() ?? new JsonArray())
+            : new JsonArray();
+        return WebJson.Obj(
+            ("text", done["text"]!.DeepClone()), ("files", done["files"]!.DeepClone()),
+            ("conversation", done["conversation"]!.DeepClone()), ("overwritten", done["overwritten"]!.DeepClone()),
+            ("pictures", pictures), ("state", controller.State()),
+            ("history", SessionJournal.History(controller.Dir)));
     }
 
     private string WorkdirOf(SessionController controller)

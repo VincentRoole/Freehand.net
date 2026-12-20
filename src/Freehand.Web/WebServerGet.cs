@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading.Channels;
 
 namespace Freehand.Web;
 
@@ -22,300 +23,329 @@ public sealed partial class WebServer
     {
         var hub = this.hub;
         var parts = SplitParts(path);
-        if (parts is ["api", "ticket"])
+        switch (parts)
         {
-            var scope = query.GetValueOrDefault("scope", string.Empty);
-            if (!(scope == BootstrapScope || SessionScope.IsMatch(scope)))
+            case ["api", "ticket"]:
+                await this.Ticket(ctx, query);
+                break;
+            case ["api", "workbench", "bootstrap.js"]:
+                await ReplyBytes(ctx, 200, Encoding.UTF8.GetBytes("window.freehandSavedState=" + SavedState(hub) + ";"),
+                    "text/javascript; charset=utf-8");
+                break;
+            case ["api", "workbench", var workbench]:
+                await ReplyJson(ctx, hub.Workbench.Get(workbench, query));
+                break;
+            case ["api", "models"]:
+                await this.Models(ctx, query);
+                break;
+            case ["api", "archived"]:
+                await ReplyJson(ctx, this.Archived(query));
+                break;
+            case ["api", "commands"]:
             {
-                throw new WebException(400, "That scope cannot receive a ticket.");
+                var sid = query.GetValueOrDefault("session", string.Empty);
+                var controller = sid.Length > 0 ? hub.Controller(sid) : null;
+                await ReplyJson(ctx, WebJson.Obj(("commands", hub.Commands(hub.Location(query), controller))));
+                break;
             }
 
-            var ticket = this.IssueTicket(scope, query.GetValueOrDefault("held", string.Empty));
-            await ReplyJson(ctx, WebJson.Obj(("ticket", ticket), ("expires_in", this.options.TicketTtlSeconds)));
-        }
-        else if (parts is ["api", "workbench", "bootstrap.js"])
-        {
-            var values = hub.Workbench.StateRead().ToJsonString(new JsonSerializerOptions
+            case ["api", "settings"]:
+                await ReplyJson(ctx, hub.Settings(hub.Location(query)));
+                break;
+            case ["api", "search"]:
+                await this.Search(ctx, query);
+                break;
+            case ["api", "files"]:
             {
-                Encoder = JavaScriptEncoder.Default,
-            }).Replace("<", "\\u003c", StringComparison.Ordinal);
-            await ReplyBytes(ctx, 200, Encoding.UTF8.GetBytes("window.freehandSavedState=" + values + ";"),
-                "text/javascript; charset=utf-8");
-        }
-        else if (parts.Count == 3 && parts[0] == "api" && parts[1] == "workbench")
-        {
-            await ReplyJson(ctx, hub.Workbench.Get(parts[2], query));
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "pdf")
-        {
-            var controller = hub.Controller(parts[2]);
-            var file = this.LinkedFile(controller, query.GetValueOrDefault("path", string.Empty));
-            var info = FilePreview(file);
-            if (WebJson.GetString(info, "kind") != "pdf")
-            {
-                throw new WebException(415, "Not a PDF.");
+                var cwd = hub.Location(query);
+                await ReplyJson(ctx, WebJson.Obj(
+                    ("files", cwd is not null ? hub.Files(cwd, query.GetValueOrDefault("q", string.Empty)) : new List<string>())));
+                break;
             }
 
-            var length = new FileInfo(file).Length;
-            if (length > 30_000_000)
+            case ["api", "mcp", var server, "tools"]:
+                await this.ServerTools(ctx, server);
+                break;
+            case ["api", "ping"]:
+                await ReplyJson(ctx, WebJson.Obj(
+                    ("build", hub.Build), ("version", hub.Version),
+                    ("busy", hub.Controllers.Any(c => c.Busy) || hub.Workbench.TerminalsRunning()), ("pid", Environment.ProcessId)));
+                break;
+            case ["api", "state"]:
+                await ReplyJson(ctx, this.Overview(query));
+                break;
+            case ["api", "sessions", var session]:
+                await this.SessionPage(ctx, session, query);
+                break;
+            case ["api", "sessions", var session, "pdf"]:
+                await this.Pdf(ctx, session, query);
+                break;
+            case ["api", "sessions", var session, "events"]:
+                await this.EventsAsync(ctx, hub.Controller(session),
+                    EventStream.ResumeAfter(ctx.Request.Headers["Last-Event-ID"].ToString(), query.GetValueOrDefault("after", string.Empty)));
+                break;
+            case ["api", "sessions", var session, var folder, var picture] when folder is "images" or "queued-images":
+                await this.Image(ctx, session, folder == "queued-images", picture);
+                break;
+            case ["api", "sessions", var session, "file"]:
             {
-                throw new WebException(413, "PDF is too large.");
+                var (data, kind) = hub.Controller(session).ImageFile(query.GetValueOrDefault("path", string.Empty));
+                await ReplyBytes(ctx, 200, data, kind);
+                break;
             }
 
-            await ReplyBytes(ctx, 200, await File.ReadAllBytesAsync(file, ctx.RequestAborted), "application/pdf",
-                new Dictionary<string, string>
-                {
-                    ["Content-Disposition"] = "inline",
-                    ["Content-Security-Policy"] = "sandbox; frame-ancestors 'self'",
-                });
-        }
-        else if (parts is ["api", "ping"])
-        {
-            await ReplyJson(ctx, WebJson.Obj(
-                ("build", hub.Build), ("version", hub.Version),
-                ("busy", hub.Controllers.Any(c => c.Busy) || hub.Workbench.TerminalsRunning()), ("pid", Environment.ProcessId)));
-        }
-        else if (parts is ["api", "state"])
-        {
-            var limit = query.TryGetValue("projects", out var projectsText) && int.TryParse(projectsText, out var requested)
-                ? requested
-                : WebHub.MaxListed;
-            var every = (query.GetValueOrDefault("all", string.Empty)).Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .ToHashSet(StringComparer.Ordinal);
-            await ReplyJson(ctx, hub.Overview(hub.Location(query), limit, every, query.GetValueOrDefault("all_no_project") == "1"));
-        }
-        else if (parts is ["api", "models"])
-        {
-            var location = hub.Location(query);
-            var cid = query.GetValueOrDefault("connection", string.Empty);
-            var cfg = cid.Length > 0
-                ? Connections.PickerConfig(hub.Home, location ?? hub.Cwd, cid)
-                : SessionStore.NewConfig(hub.Home, location ?? hub.Cwd, project: true);
-            await ReplyJson(ctx, await hub.ModelsReplyAsync(cfg, ctx.RequestAborted));
-        }
-        else if (parts is ["api", "archived"])
-        {
-            var noProject = query.GetValueOrDefault("no_project") == "1";
-            var project = query.GetValueOrDefault("path", string.Empty);
-            var hits = new JsonArray();
-            foreach (var s in SessionStore.AllSessions(hub.Home))
+            case ["api", "sessions", var session, var action] when action is "file-info" or "file-preview" or "download":
+                await this.HandleFileGetAsync(ctx, session, action, query);
+                break;
+            case ["api", "sessions", var session, "changes"]:
+                await ReplyJson(ctx, this.Changes(session, query));
+                break;
+            case ["api", "sessions", var session, "rewind-preview"]:
+                await this.RewindPreview(ctx, session, query);
+                break;
+            case ["api", "sessions", var session, "context"]:
+                await ReplyJson(ctx, hub.Controller(session).Context());
+                break;
+            case ["api", "sessions", var session, "export"]:
+                await this.Export(ctx, session, query);
+                break;
+            case ["api", "sessions", var session, "models"]:
             {
-                if (!WebJson.IsTrue(s, "archived") || !WebHub.IsInteractive(s))
-                {
-                    continue;
-                }
+                var cfg = (JsonObject)hub.Controller(session).Config.DeepClone();
+                await ReplyJson(ctx, await hub.ModelsReplyAsync(cfg, ctx.RequestAborted));
+                break;
+            }
 
+            default:
+                throw new WebException(404, "Not found.");
+        }
+    }
+
+    private async Task Ticket(HttpContext ctx, Dictionary<string, string> query)
+    {
+        var scope = query.GetValueOrDefault("scope", string.Empty);
+        if (!(scope == TicketBook.BootstrapScope || SessionScope.IsMatch(scope)))
+        {
+            throw new WebException(400, "That scope cannot receive a ticket.");
+        }
+
+        var ticket = this.IssueTicket(scope, query.GetValueOrDefault("held", string.Empty));
+        await ReplyJson(ctx, WebJson.Obj(("ticket", ticket), ("expires_in", this.options.TicketTtlSeconds)));
+    }
+
+    // 保存的工作台状态作为脚本：转义 < 以免结束 script 元素。
+    private static string SavedState(WebHub hub) =>
+        hub.Workbench.StateRead().ToJsonString(new JsonSerializerOptions { Encoder = JavaScriptEncoder.Default })
+            .Replace("<", "\\u003c", StringComparison.Ordinal);
+
+    private async Task Models(HttpContext ctx, Dictionary<string, string> query)
+    {
+        var hub = this.hub;
+        var location = hub.Location(query);
+        var cid = query.GetValueOrDefault("connection", string.Empty);
+        var cfg = cid.Length > 0
+            ? Connections.PickerConfig(hub.Home, location ?? hub.Cwd, cid)
+            : SessionStore.NewConfig(hub.Home, location ?? hub.Cwd, project: true);
+        await ReplyJson(ctx, await hub.ModelsReplyAsync(cfg, ctx.RequestAborted));
+    }
+
+    // 归档的交互式会话，按项目（no_project=1 时按“没有项目”）筛选。
+    private JsonArray Archived(Dictionary<string, string> query)
+    {
+        var hub = this.hub;
+        var noProject = query.GetValueOrDefault("no_project") == "1";
+        var project = query.GetValueOrDefault("path", string.Empty);
+        var hits = new JsonArray();
+        foreach (var s in SessionStore.AllSessions(hub.Home))
+        {
+            if (WebJson.IsTrue(s, "archived") && WebHub.IsInteractive(s))
+            {
                 var folder = WebJson.GetString(s, "project");
                 if (noProject ? folder.Length == 0 : folder == project)
                 {
                     hits.Add(hub.Row(s));
                 }
             }
+        }
 
-            await ReplyJson(ctx, WebJson.Obj(("hits", hits)));
-        }
-        else if (parts is ["api", "commands"])
+        return hits;
+    }
+
+    private async Task Search(HttpContext ctx, Dictionary<string, string> query)
+    {
+        var hub = this.hub;
+        var q = query.GetValueOrDefault("q", string.Empty);
+        if (q.Length > 200)
         {
-            var sid = query.GetValueOrDefault("session", string.Empty);
-            var controller = sid.Length > 0 ? hub.Controller(sid) : null;
-            await ReplyJson(ctx, WebJson.Obj(("commands", hub.Commands(hub.Location(query), controller))));
+            q = q[..200];
         }
-        else if (parts is ["api", "settings"])
+
+        await ReplyJson(ctx, WebJson.Obj(("hits", hub.Search(q)), ("projects", hub.FoundProjects(q, hub.Location(query)))));
+    }
+
+    private async Task ServerTools(HttpContext ctx, string server)
+    {
+        var hub = this.hub;
+        var servers = SessionStore.LoadSettings(hub.Home)["mcp_servers"] as JsonObject;
+        if (servers is null || servers[server] is not JsonObject spec
+            || (WebJson.GetString(spec, "command").Length == 0 && WebJson.GetString(spec, "url").Length == 0))
         {
-            await ReplyJson(ctx, hub.Settings(hub.Location(query)));
+            throw new WebException(404, "No such MCP server.");
         }
-        else if (parts is ["api", "search"])
+
+        await ReplyJson(ctx, await McpTools.ListAsync(hub, server, spec, ctx.RequestAborted));
+    }
+
+    private JsonNode Overview(Dictionary<string, string> query)
+    {
+        var limit = query.TryGetValue("projects", out var projectsText) && int.TryParse(projectsText, out var requested)
+            ? requested
+            : WebHub.MaxListed;
+        var every = (query.GetValueOrDefault("all", string.Empty)).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .ToHashSet(StringComparer.Ordinal);
+        return this.hub.Overview(this.hub.Location(query), limit, every, query.GetValueOrDefault("all_no_project") == "1");
+    }
+
+    // 打开会话的首页：状态、历史（完整或 history=recent/sent 的一页）和访问静态资源的票据。
+    private async Task SessionPage(HttpContext ctx, string sid, Dictionary<string, string> query)
+    {
+        var controller = this.hub.Controller(sid);
+        JsonObject page;
+        var mode = query.GetValueOrDefault("history", string.Empty);
+        if (mode is "recent" or "sent")
         {
-            var q = query.GetValueOrDefault("q", string.Empty);
-            if (q.Length > 200)
+            // history=recent：最近的一页，更早的按 before 游标一页页往前取；history=sent：输入框 ↑ 回忆更早的输入
+            var before = query.GetValueOrDefault("before", string.Empty);
+            var sentOnly = mode == "sent";
+            if ((before.Length > 0 || sentOnly) && !HistoryCursor.IsMatch(before))
             {
-                q = q[..200];
+                throw new WebException(400, "Invalid history cursor.");
             }
 
-            await ReplyJson(ctx, WebJson.Obj(
-                ("hits", hub.Search(q)), ("projects", hub.FoundProjects(q, hub.Location(query)))));
-        }
-        else if (parts is ["api", "files"])
-        {
-            var cwd = hub.Location(query);
-            await ReplyJson(ctx, WebJson.Obj(
-                ("files", cwd is not null ? hub.Files(cwd, query.GetValueOrDefault("q", string.Empty)) : new List<string>())));
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "mcp" && parts[3] == "tools")
-        {
-            var servers = SessionStore.LoadSettings(hub.Home)["mcp_servers"] as JsonObject;
-            if (servers is null || servers[parts[2]] is not JsonObject spec
-                || (WebJson.GetString(spec, "command").Length == 0 && WebJson.GetString(spec, "url").Length == 0))
+            page = controller.HistoryIndex.Page(controller.Dir, before, sentOnly)
+                ?? throw new WebException(409, "Conversation changed. Reopen it to see earlier messages.", "history_changed");
+            if (before.Length > 0)
             {
-                throw new WebException(404, "No such MCP server.");
+                await ReplyJson(ctx, page);            // 更早的一页：状态和票据由打开会话时的首页给出
+                return;
             }
-
-            await ReplyJson(ctx, await McpTools.ListAsync(hub, parts[2], spec, ctx.RequestAborted));
-        }
-        else if (parts.Count == 3 && parts[0] == "api" && parts[1] == "sessions")
-        {
-            var controller = hub.Controller(parts[2]);
-            JsonObject page;
-            var mode = query.GetValueOrDefault("history", string.Empty);
-            if (mode is "recent" or "sent")
-            {
-                // history=recent：最近的一页，更早的按 before 游标一页页往前取；history=sent：输入框 ↑ 回忆更早的输入
-                var before = query.GetValueOrDefault("before", string.Empty);
-                var sentOnly = mode == "sent";
-                if ((before.Length > 0 || sentOnly) && !HistoryCursor.IsMatch(before))
-                {
-                    throw new WebException(400, "Invalid history cursor.");
-                }
-
-                page = controller.HistoryIndex.Page(controller.Dir, before, sentOnly)
-                    ?? throw new WebException(409, "Conversation changed. Reopen it to see earlier messages.",
-                        "history_changed");
-                if (before.Length > 0)
-                {
-                    await ReplyJson(ctx, page);            // 更早的一页：状态和票据由打开会话时的首页给出
-                    return;
-                }
-            }
-            else
-            {
-                page = WebJson.Obj(("history", SessionJournal.History(controller.Dir)));
-            }
-
-            // {"state": ..., **page, "asset_ticket": ..., "asset_ticket_expires_in": ...}：页里的节点挪进回复（一个节点只能有一个父节点）
-            var reply = WebJson.Obj(("state", controller.State()));
-            foreach (var key in page.Select(item => item.Key).ToList())
-            {
-                var value = page[key];
-                page.Remove(key);
-                reply[key] = value;
-            }
-
-            reply["asset_ticket"] = this.IssueTicket($"/api/sessions/{parts[2]}/", string.Empty);
-            reply["asset_ticket_expires_in"] = this.options.TicketTtlSeconds;
-            await ReplyJson(ctx, reply);
-        }
-        else if (parts.Count == 5 && parts[0] == "api" && parts[1] == "sessions"
-                 && parts[3] is "images" or "queued-images")
-        {
-            var controller = hub.Controller(parts[2]);
-            if (!PictureName.IsMatch(parts[4]))
-            {
-                throw new WebException(404, "No such image.");
-            }
-
-            var folder = parts[3] == "queued-images" ? Path.Combine(controller.Dir, ".state", "queue") : controller.Dir;
-            var file = Path.Combine(folder, "images", parts[4]);
-            if (!File.Exists(file))
-            {
-                throw new WebException(404, "No such image.");
-            }
-
-            var kind = Path.GetExtension(file).ToLowerInvariant() switch
-            {
-                ".png" => "image/png", ".jpg" => "image/jpeg", ".gif" => "image/gif", _ => "image/webp",
-            };
-            await ReplyBytes(ctx, 200, await File.ReadAllBytesAsync(file, ctx.RequestAborted), kind, null, "private, max-age=86400");
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "file")
-        {
-            var controller = hub.Controller(parts[2]);
-            var (data, kind) = controller.ImageFile(query.GetValueOrDefault("path", string.Empty));
-            await ReplyBytes(ctx, 200, data, kind);
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions"
-                 && parts[3] is "file-info" or "file-preview" or "download")
-        {
-            await this.HandleFileGetAsync(ctx, parts[2], parts[3], query);
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "changes")
-        {
-            var controller = hub.Controller(parts[2]);
-            foreach (var name in new[] { "commit", "to" })
-            {
-                var value = query.GetValueOrDefault(name, string.Empty);
-                if (value.Length > 0 && !Checkpoint.IsMatch(value))
-                {
-                    throw new WebException(400, "That is not a checkpoint.");
-                }
-            }
-
-            await ReplyJson(ctx, controller.Changes(query.GetValueOrDefault("commit"), query.GetValueOrDefault("to")));
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "rewind-preview")
-        {
-            var controller = hub.Controller(parts[2]);
-            var n = int.TryParse(query.GetValueOrDefault("n", "-1"), out var parsed) ? parsed : -1;
-            var preview = controller.RewindPreview(n);
-            try
-            {
-                var workdir = WebJson.GetString(controller.Config, "workdir");
-                hub.Workbench.IdleFolder(workdir.Length > 0 ? workdir : controller.Cwd);
-            }
-            catch (Exception ex) when (ex is ControlException or WorkbenchException)
-            {
-                preview = WebJson.Obj(
-                    ("files", new JsonArray()),
-                    ("off", "Another conversation is working in this folder. Only the conversation will be undone."));
-            }
-
-            await ReplyJson(ctx, preview);
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "context")
-        {
-            await ReplyJson(ctx, hub.Controller(parts[2]).Context());
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "export")
-        {
-            var controller = hub.Controller(parts[2]);
-            var markdown = query.GetValueOrDefault("format") == "md";
-            var body = markdown
-                ? ExportBuilder.Markdown(controller.Dir, hub.Version)
-                : ExportBuilder.Html(controller.Dir, hub.Version);
-            var ext = markdown ? "md" : "html";
-            var rawTitle = WebJson.GetString(SessionStore.Info(controller.Dir), "title");
-            var cleaned = Regex.Replace(Regex.Replace(rawTitle, "[\\\\/:*?\"<>|\\x00-\\x1f]+", string.Empty), @"[\s.]+", "-")
-                .Trim('-', '_');
-            if (cleaned.Length > 80)
-            {
-                cleaned = cleaned[..80];
-            }
-
-            var plain = Regex.Replace(cleaned, "[^A-Za-z0-9_-]+", string.Empty).Trim('-', '_');
-            if (plain.Length == 0)
-            {
-                plain = controller.Id;
-            }
-
-            var wide = Uri.EscapeDataString($"freehand-{(cleaned.Length > 0 ? cleaned : controller.Id)}.{ext}");
-            await ReplyBytes(ctx, 200, Encoding.UTF8.GetBytes(body),
-                markdown ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8",
-                new Dictionary<string, string>
-                {
-                    ["Content-Disposition"] = $"attachment; filename=\"freehand-{plain}.{ext}\"; filename*=UTF-8''{wide}",
-                    ["Content-Security-Policy"] = "sandbox",
-                });
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "models")
-        {
-            var controller = hub.Controller(parts[2]);
-            var cfg = (JsonObject)controller.Config.DeepClone();
-            await ReplyJson(ctx, await hub.ModelsReplyAsync(cfg, ctx.RequestAborted));
-        }
-        else if (parts.Count == 4 && parts[0] == "api" && parts[1] == "sessions" && parts[3] == "events")
-        {
-            var rawAfter = ctx.Request.Headers["Last-Event-ID"].ToString();
-            if (rawAfter.Length == 0)
-            {
-                rawAfter = query.GetValueOrDefault("after", string.Empty);
-            }
-
-            int? after = rawAfter.Length > 0 && rawAfter.All(char.IsDigit) && int.TryParse(rawAfter, out var seq) ? seq : null;
-            await this.EventsAsync(ctx, hub.Controller(parts[2]), after);
         }
         else
         {
-            throw new WebException(404, "Not found.");
+            page = WebJson.Obj(("history", SessionJournal.History(controller.Dir)));
         }
+
+        await ReplyJson(ctx, this.FirstPage(controller.State(), page, sid));
+    }
+
+    // {"state": ..., **page, "asset_ticket": ..., "asset_ticket_expires_in": ...}：页里的节点挪进回复（一个节点只能有一个父节点）
+    private JsonObject FirstPage(JsonObject state, JsonObject page, string sid)
+    {
+        var reply = WebJson.Obj(("state", state));
+        foreach (var key in page.Select(item => item.Key).ToList())
+        {
+            var value = page[key];
+            page.Remove(key);
+            reply[key] = value;
+        }
+
+        reply["asset_ticket"] = this.IssueTicket($"/api/sessions/{sid}/", string.Empty);
+        reply["asset_ticket_expires_in"] = this.options.TicketTtlSeconds;
+        return reply;
+    }
+
+    private async Task Pdf(HttpContext ctx, string sid, Dictionary<string, string> query)
+    {
+        var file = this.LinkedFile(this.hub.Controller(sid), query.GetValueOrDefault("path", string.Empty));
+        if (WebJson.GetString(FilePreview(file), "kind") != "pdf")
+        {
+            throw new WebException(415, "Not a PDF.");
+        }
+
+        if (new FileInfo(file).Length > 30_000_000)
+        {
+            throw new WebException(413, "PDF is too large.");
+        }
+
+        await ReplyBytes(ctx, 200, await File.ReadAllBytesAsync(file, ctx.RequestAborted), "application/pdf",
+            new Dictionary<string, string>
+            {
+                ["Content-Disposition"] = "inline",
+                ["Content-Security-Policy"] = "sandbox; frame-ancestors 'self'",
+            });
+    }
+
+    private async Task Image(HttpContext ctx, string sid, bool queued, string picture)
+    {
+        var controller = this.hub.Controller(sid);
+        if (!PictureName.IsMatch(picture))
+        {
+            throw new WebException(404, "No such image.");
+        }
+
+        var folder = queued ? Path.Combine(controller.Dir, ".state", "queue") : controller.Dir;
+        var file = Path.Combine(folder, "images", picture);
+        if (!File.Exists(file))
+        {
+            throw new WebException(404, "No such image.");
+        }
+
+        await ReplyBytes(ctx, 200, await File.ReadAllBytesAsync(file, ctx.RequestAborted), SessionStore.ImageKind(Path.GetExtension(file)),
+            null, "private, max-age=86400");
+    }
+
+    private JsonNode Changes(string sid, Dictionary<string, string> query)
+    {
+        foreach (var name in new[] { "commit", "to" })
+        {
+            var value = query.GetValueOrDefault(name, string.Empty);
+            if (value.Length > 0 && !Checkpoint.IsMatch(value))
+            {
+                throw new WebException(400, "That is not a checkpoint.");
+            }
+        }
+
+        return this.hub.Controller(sid).Changes(query.GetValueOrDefault("commit"), query.GetValueOrDefault("to"));
+    }
+
+    // 回退预览；若另一会话正在该文件夹里工作，只回退会话本身。
+    private async Task RewindPreview(HttpContext ctx, string sid, Dictionary<string, string> query)
+    {
+        var hub = this.hub;
+        var controller = hub.Controller(sid);
+        var n = int.TryParse(query.GetValueOrDefault("n", "-1"), out var parsed) ? parsed : -1;
+        var preview = controller.RewindPreview(n);
+        try
+        {
+            var workdir = WebJson.GetString(controller.Config, "workdir");
+            hub.Workbench.IdleFolder(workdir.Length > 0 ? workdir : controller.Cwd);
+        }
+        catch (Exception ex) when (ex is ControlException or WorkbenchException)
+        {
+            preview = WebJson.Obj(
+                ("files", new JsonArray()),
+                ("off", "Another conversation is working in this folder. Only the conversation will be undone."));
+        }
+
+        await ReplyJson(ctx, preview);
+    }
+
+    private async Task Export(HttpContext ctx, string sid, Dictionary<string, string> query)
+    {
+        var controller = this.hub.Controller(sid);
+        var markdown = query.GetValueOrDefault("format") == "md";
+        var ext = markdown ? "md" : "html";
+        var body = markdown
+            ? ExportBuilder.Markdown(controller.Dir, this.hub.Version)
+            : ExportBuilder.Html(controller.Dir, this.hub.Version);
+        var (plain, wide) = ExportBuilder.FileName(WebJson.GetString(SessionStore.Info(controller.Dir), "title"), controller.Id, ext);
+        await ReplyBytes(ctx, 200, Encoding.UTF8.GetBytes(body),
+            markdown ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8",
+            new Dictionary<string, string>
+            {
+                ["Content-Disposition"] = $"attachment; filename=\"freehand-{plain}.{ext}\"; filename*=UTF-8''{wide}",
+                ["Content-Security-Policy"] = "sandbox",
+            });
     }
 
     private async Task HandleFileGetAsync(HttpContext ctx, string sid, string action, Dictionary<string, string> query)
@@ -379,59 +409,9 @@ public sealed partial class WebServer
             ctx.Response.Headers.CacheControl = "no-store";
             ctx.Response.Headers.Connection = "close";
             await ctx.Response.StartAsync(ctx.RequestAborted);
-            var pending = new Queue<JsonObject>();
-            pending.Enqueue(WebJson.Obj(
-                ("type", "hello"), ("state", controller.State()), ("resumed", missed is not null), ("seq", helloSeq)));
-            if (missed is not null)
+            var pending = new Queue<JsonObject>(EventStream.Opening(controller.State(), missed, helloSeq));
+            while (!ctx.RequestAborted.IsCancellationRequested && await this.NextFrameAsync(ctx, inbox.Reader, pending) is { } frame)
             {
-                foreach (var ev in missed)
-                {
-                    pending.Enqueue(ev);
-                }
-            }
-
-            using var ping = new CancellationTokenSource();
-            while (!ctx.RequestAborted.IsCancellationRequested)
-            {
-                JsonObject? ev = null;
-                if (pending.Count > 0)
-                {
-                    ev = pending.Dequeue();
-                }
-                else
-                {
-                    var waitTask = inbox.Reader.WaitToReadAsync(ctx.RequestAborted).AsTask();
-                    var delay = Task.Delay(TimeSpan.FromSeconds(this.options.PingSeconds), ctx.RequestAborted);
-                    var done = await Task.WhenAny(waitTask, delay);
-                    if (done == delay)
-                    {
-                        if (ctx.RequestAborted.IsCancellationRequested)
-                        {
-                            break;
-                        }
-
-                        await ctx.Response.WriteAsync(": ping\n\n", ctx.RequestAborted);
-                        await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
-                        continue;
-                    }
-
-                    if (!await waitTask || !inbox.Reader.TryRead(out ev))
-                    {
-                        break;
-                    }
-                }
-
-                string frame;
-                if (ev is not null)
-                {
-                    var id = ev.ContainsKey("seq") ? $"id: {WebJson.GetInt(ev, "seq")}\n" : string.Empty;
-                    frame = $"{id}data: {ev.ToJsonString(WebJson.Compact)}\n\n";
-                }
-                else
-                {
-                    frame = ": ping\n\n";
-                }
-
                 await ctx.Response.WriteAsync(frame, ctx.RequestAborted);
                 await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
             }
@@ -443,5 +423,23 @@ public sealed partial class WebServer
         {
             controller.Unsubscribe(inbox);
         }
+    }
+
+    // 下一条要写的帧：先排队的 hello 与错过的事件；否则等待新事件，等到心跳周期就发心跳；流结束时为 null。
+    private async Task<string?> NextFrameAsync(HttpContext ctx, ChannelReader<JsonObject> inbox, Queue<JsonObject> pending)
+    {
+        if (pending.Count > 0)
+        {
+            return EventStream.Frame(pending.Dequeue());
+        }
+
+        var wait = inbox.WaitToReadAsync(ctx.RequestAborted).AsTask();
+        var heartbeat = Task.Delay(TimeSpan.FromSeconds(this.options.PingSeconds), ctx.RequestAborted);
+        if (await Task.WhenAny(wait, heartbeat) == heartbeat)
+        {
+            return ctx.RequestAborted.IsCancellationRequested ? null : EventStream.Ping;
+        }
+
+        return await wait && inbox.TryRead(out var ev) ? EventStream.Frame(ev) : null;
     }
 }

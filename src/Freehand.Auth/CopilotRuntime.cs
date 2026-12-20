@@ -129,7 +129,7 @@ public static class CopilotRuntime
         var explicitPath = env("COPILOT_CLI_PATH");
         if (!string.IsNullOrEmpty(explicitPath))
         {
-            if (!File.Exists(explicitPath) || new FileInfo(explicitPath).Length == 0)
+            if (!IsNonEmptyFile(explicitPath))
             {
                 throw new CopilotException($"COPILOT_CLI_PATH must point to a non-empty CLI file: '{explicitPath}'.");
             }
@@ -139,7 +139,7 @@ public static class CopilotRuntime
 
         var platform = PlatformKey();
         var cached = CachedCliPath(env, platform);
-        if (File.Exists(cached) && new FileInfo(cached).Length > 0)
+        if (IsNonEmptyFile(cached))
         {
             return cached;
         }
@@ -157,13 +157,16 @@ public static class CopilotRuntime
         }
 
         await DownloadAsync(env, platform, cached, cancellationToken).ConfigureAwait(false);
-        if (!File.Exists(cached) || new FileInfo(cached).Length == 0)
+        if (!IsNonEmptyFile(cached))
         {
             throw new CopilotException(Copilot.InstallMessage);
         }
 
         return cached;
     }
+
+    /// <summary>存在且内容不为空的文件（被截断的下载不算已安装）。</summary>
+    private static bool IsNonEmptyFile(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
 
     private static string? FindOnPath(Func<string, string?> env)
     {
@@ -181,7 +184,7 @@ public static class CopilotRuntime
                 try
                 {
                     var candidate = Path.Combine(directory.Trim(), name);
-                    if (File.Exists(candidate) && new FileInfo(candidate).Length > 0)
+                    if (IsNonEmptyFile(candidate))
                     {
                         return candidate;
                     }
@@ -209,6 +212,23 @@ public static class CopilotRuntime
         _ => throw new CopilotException(Copilot.InstallMessage),
     };
 
+    /// <summary>从 SHA256SUMS 文本中找出资源对应的 64 位十六进制校验和；格式不符时为 <see langword="null"/>。</summary>
+    internal static string? ChecksumFor(string checksums, string asset)
+    {
+        foreach (var line in checksums.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = line.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2 && parts[1].TrimStart('*').Equals(asset, StringComparison.Ordinal)
+                && parts[0].Length == 64 && parts[0].All(Uri.IsHexDigit))
+            {
+                return parts[0].ToLowerInvariant();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>下载官方发布版到缓存目录：校验和 → 资源 → 解压出可执行文件；任何失败都变成安装说明。</summary>
     private static async Task DownloadAsync(
         Func<string, string?> env, string platform, string target, CancellationToken cancellationToken)
     {
@@ -228,18 +248,7 @@ public static class CopilotRuntime
             };
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
             var checksums = await http.GetStringAsync(checksumsUri, cancellationToken).ConfigureAwait(false);
-            string? expected = null;
-            foreach (var line in checksums.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var parts = line.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length == 2 && parts[1].TrimStart('*').Equals(asset, StringComparison.Ordinal)
-                    && parts[0].Length == 64 && parts[0].All(Uri.IsHexDigit))
-                {
-                    expected = parts[0].ToLowerInvariant();
-                    break;
-                }
-            }
-
+            var expected = ChecksumFor(checksums, asset);
             if (expected is null)
             {
                 throw new CopilotException(Copilot.InstallMessage);
@@ -248,74 +257,10 @@ public static class CopilotRuntime
             var directory = Path.GetDirectoryName(target)!;
             Directory.CreateDirectory(directory);
             temp = Path.Combine(directory, $".{asset}.{Environment.ProcessId}.{Guid.NewGuid():N}.download");
-            using (var response = await http.GetAsync(assetUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
-            {
-                response.EnsureSuccessStatusCode();
-                await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                await using var destination = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                var buffer = new byte[81920];
-                while (true)
-                {
-                    var read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
-                    hash.AppendData(buffer, 0, read);
-                    await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                }
-
-                await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
-                var actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
-                if (actual != expected)
-                {
-                    throw new CopilotException(Copilot.InstallMessage);
-                }
-            }
+            await DownloadVerifiedAsync(http, assetUri, temp, expected, cancellationToken).ConfigureAwait(false);
 
             extracting = Path.Combine(directory, $".copilot.{Environment.ProcessId}.{Guid.NewGuid():N}.extract");
-            if (asset.EndsWith(".zip", StringComparison.Ordinal))
-            {
-                using var archive = ZipFile.OpenRead(temp);
-                var entry = archive.Entries.FirstOrDefault(e => e.Name.Equals("copilot.exe", StringComparison.OrdinalIgnoreCase))
-                            ?? archive.Entries.FirstOrDefault(e => e.Name.Equals("copilot", StringComparison.OrdinalIgnoreCase));
-                if (entry is null)
-                {
-                    throw new CopilotException(Copilot.InstallMessage);
-                }
-
-                entry.ExtractToFile(extracting, overwrite: true);
-            }
-            else
-            {
-                await using var file = File.OpenRead(temp);
-                await using var gzip = new GZipStream(file, CompressionMode.Decompress);
-                using var reader = new TarReader(gzip);
-                var found = false;
-                while (await reader.GetNextEntryAsync(cancellationToken: cancellationToken).ConfigureAwait(false) is { } entry)
-                {
-                    if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.ContiguousFile
-                        && (entry.Name.Equals("copilot", StringComparison.Ordinal) || entry.Name.EndsWith("/copilot", StringComparison.Ordinal)))
-                    {
-                        await using var output = new FileStream(extracting, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                        if (entry.DataStream is not null)
-                        {
-                            await entry.DataStream.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-                        }
-
-                        found = true;
-                        break;
-                    }
-                }
-
-                if (!found)
-                {
-                    throw new CopilotException(Copilot.InstallMessage);
-                }
-            }
-
+            await ExtractCliAsync(asset, temp, extracting, cancellationToken).ConfigureAwait(false);
             if (!OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(extracting,
@@ -356,5 +301,73 @@ public static class CopilotRuntime
                 }
             }
         }
+    }
+
+    /// <summary>流式下载到 <paramref name="temp"/>，边下载边计算 SHA-256；与期望不符时删除产物并报告安装说明。</summary>
+    private static async Task DownloadVerifiedAsync(
+        HttpClient http, Uri assetUri, string temp, string expected, CancellationToken cancellationToken)
+    {
+        using var response = await http.GetAsync(assetUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using var destination = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        while (true)
+        {
+            var read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            hash.AppendData(buffer, 0, read);
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+        var actual = Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+        if (actual != expected)
+        {
+            throw new CopilotException(Copilot.InstallMessage);
+        }
+    }
+
+    /// <summary>从 zip 或 tar.gz 发布包中取出 <c>copilot[.exe]</c> 到 <paramref name="extracting"/>；找不到可执行文件时报告安装说明。</summary>
+    private static async Task ExtractCliAsync(string asset, string temp, string extracting, CancellationToken cancellationToken)
+    {
+        if (asset.EndsWith(".zip", StringComparison.Ordinal))
+        {
+            using var archive = ZipFile.OpenRead(temp);
+            var entry = archive.Entries.FirstOrDefault(e => e.Name.Equals("copilot.exe", StringComparison.OrdinalIgnoreCase))
+                        ?? archive.Entries.FirstOrDefault(e => e.Name.Equals("copilot", StringComparison.OrdinalIgnoreCase));
+            if (entry is null)
+            {
+                throw new CopilotException(Copilot.InstallMessage);
+            }
+
+            entry.ExtractToFile(extracting, overwrite: true);
+            return;
+        }
+
+        await using var file = File.OpenRead(temp);
+        await using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        using var reader = new TarReader(gzip);
+        while (await reader.GetNextEntryAsync(cancellationToken: cancellationToken).ConfigureAwait(false) is { } entry)
+        {
+            if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile or TarEntryType.ContiguousFile
+                && (entry.Name.Equals("copilot", StringComparison.Ordinal) || entry.Name.EndsWith("/copilot", StringComparison.Ordinal)))
+            {
+                await using var output = new FileStream(extracting, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                if (entry.DataStream is not null)
+                {
+                    await entry.DataStream.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                }
+
+                return;
+            }
+        }
+
+        throw new CopilotException(Copilot.InstallMessage);
     }
 }
