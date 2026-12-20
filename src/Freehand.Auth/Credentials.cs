@@ -51,4 +51,16 @@ public static class Credentials
 
         return store.ApiKeys().TryGetValue(envName, out var saved) ? saved : null;
     }
+
+    /// <summary>读取将要发送的密钥，并在交给 HTTP 头之前拒绝不可编码的值。</summary>
+    public static string? RequestApiKey(AuthStore store, string? envName, Func<string, string?>? getEnvironment = null)
+    {
+        var key = ApiKey(store, envName, getEnvironment)?.Trim();
+        if (key is not null && (key.Length == 0 || key.Any(ch => ch > 0x7F || char.IsControl(ch))))
+        {
+            throw new InvalidOperationException($"API 密钥（{envName}）包含无效字符，请检查配置。");
+        }
+
+        return key;
+    }
 }

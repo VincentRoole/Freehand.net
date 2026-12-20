@@ -687,6 +687,10 @@ public sealed class FreehandSettings
         var apiKey = !string.IsNullOrWhiteSpace(overriddenBaseUrl) ? this.ApiKey
             : !string.IsNullOrWhiteSpace(connection.BaseUrl) || string.IsNullOrWhiteSpace(this.ApiKey) ? connection.ApiKey
             : this.ApiKey;
+        if (apiKey is not null && apiKey.Any(ch => ch > 0x7F || char.IsControl(ch)))
+        {
+            throw new ArgumentException("API 密钥包含无效字符，请检查配置。");
+        }
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             // 本地服务器、ChatGPT/Copilot 入口和 Google Cloud 不需要连接密钥，但没有密钥 SDK 又无法工作——因此发送占位符。

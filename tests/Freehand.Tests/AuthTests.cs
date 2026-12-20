@@ -338,6 +338,8 @@ public sealed class AuthTests : IDisposable
 
         Assert.Equal("env-key", Credentials.ApiKey(store, "OPENAI_API_KEY", _ => "env-key"));
         Assert.Equal("sk-saved", Credentials.ApiKey(store, "OPENAI_API_KEY", _ => null));
+        Assert.Equal("sk-saved", Credentials.RequestApiKey(store, "OPENAI_API_KEY", _ => "  sk-saved  "));
+        Assert.Throws<InvalidOperationException>(() => Credentials.RequestApiKey(store, "OPENAI_API_KEY", _ => "bad\nkey"));
         Assert.Null(Credentials.ApiKey(store, null));
         var status = Credentials.Read(store);
         Assert.False(status.ChatGptSignedIn);
