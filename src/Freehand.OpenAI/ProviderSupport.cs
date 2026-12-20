@@ -305,7 +305,7 @@ internal static class ProviderTransport
     /// <summary>对本地地址禁用代理的处理器（与原始实现一致）。</summary>
     public static HttpMessageHandler CreateInnerHandler(Uri? baseUrl)
     {
-        var handler = new HttpClientHandler();
+        var handler = new HttpClientHandler { AllowAutoRedirect = false };
         if (baseUrl is { IsLoopback: true })
         {
             handler.UseProxy = false;

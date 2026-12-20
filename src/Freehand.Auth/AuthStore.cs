@@ -78,7 +78,7 @@ public sealed class AuthStore
     /// <summary>登录与模型服务用的默认传输：本地地址不走系统代理（测试和本地网关）。</summary>
     internal static HttpMessageHandler CreateTransport(Uri? address)
     {
-        var handler = new HttpClientHandler();
+        var handler = new HttpClientHandler { AllowAutoRedirect = false };
         if (address is { IsLoopback: true })
         {
             handler.UseProxy = false;
