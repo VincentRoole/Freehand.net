@@ -66,6 +66,7 @@ public sealed partial class Agent
         var startTurn = this.turn;
         var emptyReplies = 0;
         var overflowCompacted = false;
+        this.compactionRollback = null;
         var progress = this.progressEnabled ? new ProgressReminder(this.time) : null;
         var pending = new List<FunctionCallContent>();
         try
@@ -83,9 +84,15 @@ public sealed partial class Agent
                 this.DeliverQueuedMessages();
                 this.turn++;
                 this.log.Turn = this.turn;
-                if (!overflowCompacted)
+                if (!overflowCompacted && this.compactionRollback is null)
                 {
-                    await this.CompactContextAsync(force: false, cancellationToken);
+                    var beforeCompaction = this.messages.ToList();
+                    var beforeEdited = this.editedPending;
+                    if (await this.CompactContextAsync(force: false, cancellationToken))
+                    {
+                        this.compactionRollback = beforeCompaction;
+                        this.compactionRollbackEdited = beforeEdited;
+                    }
                 }
 
                 // 压缩本身也消耗预算。
@@ -113,6 +120,7 @@ public sealed partial class Agent
                 }
 
                 this.AcceptResponse(response);
+                this.compactionRollback = null;
                 overflowCompacted = false;
                 if (response.FinishReason == ChatFinishReason.ContentFilter)
                 {
@@ -174,12 +182,38 @@ public sealed partial class Agent
         this.SaveMeta();
         if (ContextCompaction.IsOverflow(exception.Status, exception.Code, exception.Body))
         {
-            if (!overflowCompacted && await this.CompactContextAsync(force: true, cancellationToken))
+            if (!overflowCompacted && this.compactionRollback is null)
             {
-                return (null, true);
+                var beforeCompaction = this.messages.ToList();
+                var beforeEdited = this.editedPending;
+                if (await this.CompactContextAsync(force: true, cancellationToken))
+                {
+                    this.compactionRollback = beforeCompaction;
+                    this.compactionRollbackEdited = beforeEdited;
+                    return (null, true);
+                }
             }
 
             return (new AgentRunResult("context_full", this.ContextFullMessage()), overflowCompacted);
+        }
+
+        if (this.compactionRollback is not null && ModelErrors.RejectsTranscriptEdit(exception))
+        {
+            this.messages = this.compactionRollback;
+            this.editedPending = this.compactionRollbackEdited;
+            this.compactionRollback = null;
+            this.compactionBaselineValid = false;
+            this.log.Journal("transcript_revert", new JsonObject
+            {
+                ["reason"] = "compaction",
+                ["error"] = exception.Body.Length > 1500 ? exception.Body[..1500] : exception.Body,
+            });
+            this.Save();
+            this.SaveMeta();
+            return (new AgentRunResult(
+                "error",
+                "服务拒绝了压缩后的会话，已恢复原始历史并停止，以避免重复摘要收费。"
+                + ModelErrors.FailureText(exception, this.options)), false);
         }
 
         if (this.TryRecoverTranscript(exception))
@@ -323,11 +357,25 @@ public sealed partial class Agent
         return this.CostLimitReached();
     }
 
-    /// <summary>会话费用达到 <c>max_cost_usd</c> 时返回结束回合的结果，否则为 <see langword="null"/>。</summary>
-    private AgentRunResult? CostLimitReached() =>
-        this.options.MaxCostUsd is { } maxCost && this.cost >= maxCost
-            ? new AgentRunResult("stopped_max_cost", $"max_cost_usd={maxCost.ToString(CultureInfo.InvariantCulture)} reached")
+    private AgentRunResult? CostLimitReached()
+    {
+        if (this.options.MaxCostUsd is not { } maxCost)
+        {
+            return null;
+        }
+
+        var limit = maxCost.ToString(CultureInfo.InvariantCulture);
+        if (!this.costKnown)
+        {
+            return new AgentRunResult("stopped_max_cost",
+                $"历史费用未知，无法执行预算上限 max_cost_usd={limit}。现在补填价格也无法还原历史费用。"
+                + "请确认价格（pricing_per_token），用剩余预算新建会话。");
+        }
+
+        return this.cost >= maxCost
+            ? new AgentRunResult("stopped_max_cost", $"已达到预算上限 max_cost_usd={limit}")
             : null;
+    }
 
     /// <summary>把排队中的消息按投递顺序加入对话并保存。</summary>
     private void DeliverQueuedMessages()
@@ -683,7 +731,7 @@ public sealed partial class Agent
             ["summary"] = result.Summary.Length > 2000 ? result.Summary[..2000] : result.Summary,
         });
         this.SaveMeta();
-        var cost = this.pricing is null ? "cost unknown" : $"${this.cost.ToString("0.00", CultureInfo.InvariantCulture)}";
+        var cost = this.pricing is null || !this.costKnown ? "cost unknown" : $"${this.cost.ToString("0.00", CultureInfo.InvariantCulture)}";
         this.log.Log($"finished: {result.Status} after {this.turn} turns, {cost}");
         return result;
     }

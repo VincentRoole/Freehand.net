@@ -25,7 +25,7 @@ public sealed partial class Agent
                + $" | total in {this.inputTokens.ToString("N0", CultureInfo.InvariantCulture)}"
                + $" (cached {this.cachedTokens.ToString("N0", CultureInfo.InvariantCulture)})"
                + $" out {this.outputTokens.ToString("N0", CultureInfo.InvariantCulture)}"
-               + (this.pricing is null
+               + (this.pricing is null || !this.costKnown
                    ? string.Empty
                    : $" | ${this.cost.ToString("0.00", CultureInfo.InvariantCulture)}")
                + $" | {elapsed.TotalMinutes.ToString("0.0", CultureInfo.InvariantCulture)} min elapsed";
@@ -56,6 +56,11 @@ public sealed partial class Agent
     /// <summary>按价格累计一次模型调用的 token 与费用；返回本次调用的费用（无价格时为 <see langword="null"/>）。</summary>
     private decimal? AccountUsage(UsageDetails? usage)
     {
+        if (this.pricing is null || usage is null)
+        {
+            this.costKnown = false;
+        }
+
         if (usage is null)
         {
             return null;
@@ -120,6 +125,7 @@ public sealed partial class Agent
             ["cache_write_tokens"] = this.cacheWriteTokens,
             ["output_tokens"] = this.outputTokens,
             ["cost_usd"] = this.cost,
+            ["cost_known"] = this.costKnown,
             ["last_context_tokens"] = this.lastContextTokens,
             ["session_id"] = this.sessionId,
             ["elapsed_s"] = Math.Round((elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed).TotalSeconds, 1),
@@ -169,6 +175,8 @@ public sealed partial class Agent
         this.outputTokens = (long)Math.Max(0, Number(meta["output_tokens"]) ?? 0);
         this.lastContextTokens = (long)Math.Max(0, Number(meta["last_context_tokens"]) ?? 0);
         this.cost = Math.Max(0, ReadDecimal(meta["cost_usd"]));
+        this.costKnown = meta["cost_known"]?.GetValueKind() != JsonValueKind.False;
+        this.metaHasCost = meta.ContainsKey("cost_usd");
     }
 
     private static double? Number(JsonNode? node) =>

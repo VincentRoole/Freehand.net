@@ -110,9 +110,67 @@ public sealed class LimitsAndMetaTests : IDisposable
         var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("stopped_max_cost", result.Status);
-        Assert.Equal("max_cost_usd=0.001 reached", result.Summary);
+        Assert.Equal("已达到预算上限 max_cost_usd=0.001", result.Summary);
         Assert.Single(this.model.Requests);
         Assert.True(agent.Usage.Cost > 0.001m);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnknownCost_OnlyStopsCappedSessions_EvenAfterAddingPrices(bool capped)
+    {
+        var agent = this.NewAgent(maxCost: capped ? 1m : null);
+        this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo hi"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
+        var result = await agent.RunTurnAsync("任务", TestContext.Current.CancellationToken);
+
+        Assert.Equal(capped ? "stopped_max_cost" : "done", result.Status);
+        Assert.Equal(capped ? 1 : 2, this.model.Requests.Count);
+        var resumed = this.NewAgent(maxCost: 1m, pricing: new ModelPricing(1m, 1m));
+        Assert.Null(resumed.Usage.Cost);
+        var stopped = await resumed.RunTurnAsync("继续", TestContext.Current.CancellationToken);
+        Assert.Equal("stopped_max_cost", stopped.Status);
+        Assert.Contains("剩余预算新建会话", stopped.Summary);
+        Assert.Equal(capped ? 1 : 2, this.model.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(0.0, true)]
+    [InlineData(0.2, true)]
+    [InlineData(0.2, false)]
+    public async Task SplitSummary_ChecksBudgetBeforeEachPart_AndKeepsOriginal(double budget, bool priced)
+    {
+        Directory.CreateDirectory(this.Session);
+        File.WriteAllText(Path.Combine(this.Session, "meta.json"), """{"cost_usd":0,"cost_known":true}""");
+        var agent = new Agent(this.model, new AgentOptions
+        {
+            WorkingDirectory = this.root,
+            SessionDirectory = this.Session,
+            MaxCostUsd = (decimal)budget,
+            Pricing = priced ? new ModelPricing(1_000_000m, 1_000_000m) : null,
+            Model = "test-model",
+            Compaction = new CompactionOptions { Enabled = true, ThresholdTokens = 1, KeepRecentTokens = 5 },
+        });
+        File.WriteAllText(agent.ContextPath, """
+            [{"role":"user","contents":[{"$type":"text","text":"旧任务"}]},
+             {"role":"assistant","contents":[{"$type":"text","text":"旧回答"}]},
+             {"role":"user","contents":[{"$type":"text","text":"当前任务"}]},
+             {"role":"assistant","contents":[{"$type":"text","text":"当前回答保留这段足够长的文字以便切分任务"}]}]
+            """);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("摘要", input: 100, output: 10));
+
+        var result = await agent.RunTurnAsync("继续", TestContext.Current.CancellationToken);
+        Assert.Equal("stopped_max_cost", result.Status);
+        Assert.Equal(budget == 0 ? 0 : 1, this.model.Requests.Count);
+        if (budget > 0)
+        {
+            var request = this.model.Requests[0].Messages;
+            Assert.Equal(ContextCompaction.SystemPrompt, request[0].Text);
+            Assert.DoesNotContain("当前任务", request[1].Text);
+        }
+
+        Assert.Contains("旧任务", File.ReadAllText(agent.ContextPath));
     }
 
     [Fact]
@@ -244,7 +302,7 @@ public sealed class LimitsAndMetaTests : IDisposable
         var result = await agent.RunTurnAsync(new string('x', 30_000), TestContext.Current.CancellationToken);
 
         Assert.Equal("stopped_max_cost", result.Status);
-        Assert.Equal("max_cost_usd=0.2 reached", result.Summary);
+        Assert.Equal("已达到预算上限 max_cost_usd=0.2", result.Summary);
         Assert.Equal(2, this.model.Requests.Count);
         Assert.Single(Directory.GetFiles(Path.Combine(this.Session, "log", "outputs"), "compaction-*.json"));
     }
