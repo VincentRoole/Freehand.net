@@ -1,1 +1,1 @@
-"""Адаптер Harbor для Freehand.NET."""
+"""Freehand.NET 的 Harbor 适配器。"""

@@ -31,9 +31,12 @@ context size, tokens, cost, time) after every turn.
   Chat Completions, Responses API, Anthropic Messages, prompt caching, reasoning round-trip.
 - `src/Freehand.Auth/` — credentials and sign-in: ChatGPT plan (Codex app-server RPC and plan limits), GitHub
   Copilot (official Copilot CLI runtime bridge), Google Cloud ADC / OAuth loopback and Vertex AI clients.
-- `src/Freehand.Web/` — `freehand-web` (ASP.NET Core/Kestrel, `127.0.0.1`, token + tickets + SSE) and the original
-  browser page in `wwwroot/`: sessions, workbench API, terminal (ConPTY/pty), snapshots, suggestions, MCP tool
-  discovery, plan limits, sign-in, optional `--daemon` background mode (`web.json`, idle exit).
+- `src/Freehand.Web/` — `freehand-web` (ASP.NET Core/Kestrel, `127.0.0.1`, token + tickets + SSE) and the browser
+  page in `wwwroot/`: sessions, workbench API, terminal (ConPTY/pty), snapshots, suggestions, MCP tool
+  discovery, plan limits, sign-in, optional `--daemon` background mode (`web.json`, idle exit). The page has
+  exactly two languages, English and Chinese: English source strings, the `zh` table in `wwwroot/i18n.js` (whole
+  sentences, plus patterns for sentences with values), `tr(English, Chinese)` pairs in `workbench.js` and
+  `panels.js`; message content, code, paths, terminal output and provider diagnostics are not translated.
 - `src/Freehand.Workbench/` — per-turn file snapshots (`Snapshots`) shared by Host `/undo`/`/rewind` and Web.
 - `src/Freehand.Acp/` — `Freehand.Acp` ACP v1 stdio server, session MCP broker/bridge, `mcp` CLI; `Preview/` is the
   separate `Freehand.Preview` loopback HTML preview library (used by `Freehand.Web`, not by ACP yet).
@@ -46,7 +49,10 @@ context size, tokens, cost, time) after every turn.
 - `src/Freehand.Mcp/` — built-in MCP providers (`serper`, `mcp-search`).
 - `src/Freehand.Harbor/` + `integrations/harbor/` — Harbor benchmark runtime (`freehand-harbor`) and the Python
   shim/adapter.
-- `desktop/` — Electron shell around `freehand-web`.
+- `desktop/` — Electron shell around `freehand-web`; its own user-visible texts (menus, dialogs, update notices,
+  the notification card) are Chinese and English in `desktop/words.js`, chosen by the page language or, before the
+  page has loaded, the system language.
+- `scripts/` — `check-web.mjs`, the static check of `wwwroot` that CI runs (files, references, `node --check`).
 - `README.md` — the default Chinese README; `README.en.md` is the English one. `docs/` — English documentation
   (parity report, config, web UI, ACP, security, Copilot, Google Vertex, benchmarks); `docs/zh/` holds Chinese
   translations. Component READMEs are English with `README.zh.md` next to them.
@@ -64,6 +70,10 @@ context size, tokens, cost, time) after every turn.
 
 - .NET 11, C#, nullable enabled, warnings are errors.
 - Comments and commit messages in Simplified Chinese; identifiers in English.
+- User-visible interface and error texts are in Simplified Chinese (terminal and background included; the web
+  page shows Chinese through its `zh` table, its English source strings are the second language, not a third one).
+- The web interface keeps exactly two languages, Chinese and English: no third language, language option,
+  language detection branch or leftover text.
 - Private fields without a `_` prefix, accessed through `this.field`.
 - Do not create private helper methods without a real need: logic of a public method belongs in its body.
 - An interface with one implementation, a factory for one product, a setting for a constant value — not needed.

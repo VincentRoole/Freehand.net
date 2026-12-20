@@ -19,13 +19,25 @@ const SMOKE = process.env.FREEHAND_DESKTOP_SMOKE === "1";   // 加载页面、�
 const recovery = require("./recovery");
 const { createNotices } = require("./notice");
 const WEB_EXE = process.platform === "win32" ? "freehand-web.exe" : "freehand-web";
-const BUILD_HINT = "Соберите сервер из исходников: dotnet build Freehand.slnx (или dotnet publish src/Freehand.Web); "
-  + "путь к freehand-web можно задать переменной FREEHAND_WEB_BIN.";
+// 外壳自己的文字（菜单、对话框、更新提示）中英各一份，见 words.js。用哪种语言只在这里决定一次：
+// 页面加载后跟随页面的语言（用户在设置里选的），页面还没有时按系统语言；中文环境用中文，其余用英文。
+const { text } = require("./words");
 let win = null;
 let unseenTurns = 0;
 let serviceBin = null, restarting = null, serviceStale = false, serviceProcess = null, quitting = false;
 let address = null;                                   // 页面地址及令牌
 let allowedOrigin = null;                             // 每次服务器在新端口启动时都会更新
+let pageLanguage = null;                              // 页面的 <html lang>，页面加载后由 refreshLanguage 读取
+const language = () => (pageLanguage || app.getLocale());
+const t = (key, ...args) => text(language(), key, ...args);
+// 页面的语言可能在设置里被改掉：每次要弹对话框之前重新读一遍；页面不可用时沿用上次的值
+async function refreshLanguage() {
+  if (win && !win.isDestroyed()) {
+    try { pageLanguage = await win.webContents.executeJavaScript("document.documentElement.lang"); }
+    catch { /* 页面正在加载或已经关闭 */ }
+  }
+  return language();
+}
 
 // 可执行文件是否存在（Windows 上不检查 X_OK，有读取权限即可）。
 function existingExecutable(file) {
@@ -76,7 +88,7 @@ function readState() {
     const state = JSON.parse(fs.readFileSync(statePath(), "utf8"));
     return state && typeof state === "object" ? state : {};
   } catch {
-    return {};                                        // первый запуск
+    return {};                                        // 第一次运行
   }
 }
 
@@ -117,7 +129,7 @@ function startServer(bin) {
       try { run.kill(); } catch { /* 已经退出 */ }
       reject(error);
     };
-    timer = setTimeout(() => fail(new Error("Локальный сервис не запустился за 45 секунд.")), 45000);
+    timer = setTimeout(() => fail(new Error(t("server.timeout"))), 45000);
     run.on("error", (error) => fail(error));
     run.stdout.on("data", (chunk) => {
       out += chunk;
@@ -139,7 +151,7 @@ function startServer(bin) {
       try {
         const url = new URL(found);
         if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.searchParams.get("token"))
-          throw new Error("Сервер вернул неверный локальный адрес.");
+          throw new Error(t("server.badAddress"));
         settled = true;
         clearTimeout(timer);
         serviceProcess = run;
@@ -151,7 +163,7 @@ function startServer(bin) {
     run.stderr.on("data", (chunk) => { err = (err + chunk).slice(-4000); });
     run.on("exit", (code) => {
       if (serviceProcess === run) serviceProcess = null;
-      if (!settled) fail(new Error(err.trim() || `freehand-web завершился с кодом ${code}`));
+      if (!settled) fail(new Error(err.trim() || t("server.exited", code)));
     });
   });
 }
@@ -177,20 +189,20 @@ async function shutdownAndWait() {
   if (serviceProcess === child) serviceProcess = null;
 }
 
-// Выход из приложения: сервер freehand-web не работает в фоне сам по себе, поэтому его нужно остановить.
+// 退出应用：freehand-web 不会自己在后台运行，因此必须把它停掉。
 async function stopOnQuit() {
   const child = serviceProcess;
   if (!child) return;
   try {
     await shutdownAndWait();
   } catch {
-    try { child.kill(); } catch { /* уже завершился */ }
+    try { child.kill(); } catch { /* 已经退出 */ }
     if (serviceProcess === child) serviceProcess = null;
   }
 }
 
-// Пока окно открыто, приложение следит за сервером и поднимает его заново, если тот перестал отвечать.
-// Занятый сервер старой сборки заменяется после завершения работы (для freehand-web поле stale сейчас всегда false).
+// 窗口打开期间，应用监视服务器，服务器不再响应时就重新启动它。
+// 被占用的旧构建服务器要等当前任务结束后才替换（对 freehand-web 来说 stale 字段目前始终为 false）。
 function keepServer(bin) {
   let misses = 0, checking = false;
   setInterval(async () => {
@@ -212,7 +224,7 @@ function keepServer(bin) {
         try {
           await restartService(false, bin);
         } catch {
-          // повторим через минуту
+          // 一分钟后再试
         }
       }
     } finally { checking = false; }
@@ -221,14 +233,11 @@ function keepServer(bin) {
 
 function showServiceUpdate() {
   if (!win || !serviceStale) return;
-  win.webContents.executeJavaScript("notice(document.documentElement.lang === 'zh-CN' ? " +
-    "'应用已更新，本地服务将在当前任务结束后自动切换到新版。' : " +
-    "'The app was updated. The local service will switch to the new version when running tasks finish.');")
-    .catch(() => {});
+  win.webContents.executeJavaScript(`notice(${JSON.stringify(t("service.updated"))})`).catch(() => {});
 }
 
-// Просит страницу сделать то, что у неё есть и на клавишах: "new", "settings", "find" (сессии), "findtext",
-// "findnext", "findprev" (разговор), "sidebar" или "folder" с путём.
+// 让页面执行它自己也有快捷键的操作："new"、"settings"、"find"（会话）、"findtext"、"findnext"、
+// "findprev"（对话内查找）、"sidebar"，或带路径的 "folder"。
 const tell = (name, value) => { if (win) win.webContents.send("command", name, value); };
 
 async function pickFolder() {
@@ -242,41 +251,43 @@ function buildMenu() {
   const mac = process.platform === "darwin";
   const shortcuts = readState().shortcuts || {};
   const accelerator = (name, fallback) => (shortcuts[name] || fallback).replace("Mod", "CmdOrCtrl");
-  const settings = { label: "Settings…", accelerator: accelerator("settings", "Mod+,"), click: () => tell("settings") };
+  const settings = { label: t("menu.settings"), accelerator: accelerator("settings", "Mod+,"),
+    click: () => tell("settings") };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: "appMenu", submenu: [{ role: "about" }, { type: "separator" }, settings,
                                              { type: "separator" }, { role: "hide" }, { role: "hideOthers" },
                                              { role: "unhide" }, { type: "separator" }, { role: "quit" }] }] : []),
-    { label: "File", submenu: [
-      { label: "New Session", accelerator: accelerator("new", "Mod+N"), click: () => tell("new") },
-      { label: "Open Folder…", accelerator: "CmdOrCtrl+O",
+    { label: t("menu.file"), submenu: [
+      { label: t("menu.newSession"), accelerator: accelerator("new", "Mod+N"), click: () => tell("new") },
+      { label: t("menu.openFolder"), accelerator: "CmdOrCtrl+O",
         click: async () => { const folder = await pickFolder(); if (folder) tell("folder", folder); } },
-      { label: "Go Anywhere…", accelerator: accelerator("switcher", "Mod+K"), click: () => tell("find") },
+      { label: t("menu.goAnywhere"), accelerator: accelerator("switcher", "Mod+K"), click: () => tell("find") },
       ...(mac ? [] : [{ type: "separator" }, settings, { type: "separator" }, { role: "quit" }]),
     ] },
-    { label: "Edit", submenu: [
+    { label: t("menu.edit"), submenu: [
       { role: "undo" }, { role: "redo" }, { type: "separator" }, { role: "cut" }, { role: "copy" },
       { role: "paste" }, { role: "selectAll" }, { type: "separator" },
-      // своего поиска у Electron нет: поиск страницы смотрит по разговору, включая свёрнутую работу
-      { label: "Find…", accelerator: "CmdOrCtrl+F", click: () => tell("findtext") },
-      { label: "Find Next", accelerator: "CmdOrCtrl+G", click: () => tell("findnext") },
-      { label: "Find Previous", accelerator: "CmdOrCtrl+Shift+G", click: () => tell("findprev") },
+      // Electron 没有自己的查找：页面的查找会搜整个对话，包括折叠起来的工作
+      { label: t("menu.find"), accelerator: "CmdOrCtrl+F", click: () => tell("findtext") },
+      { label: t("menu.findNext"), accelerator: "CmdOrCtrl+G", click: () => tell("findnext") },
+      { label: t("menu.findPrevious"), accelerator: "CmdOrCtrl+Shift+G", click: () => tell("findprev") },
     ] },
-    { label: "View", submenu: [
-      ...[["files", "Files", "Alt+1"], ["git", "Git", "Alt+2"], ["terminal", "Terminal", "Alt+3"],
-        ["tasks", "Inbox", "Alt+4"], ["health", "Service Health", "Alt+5"]].map(([key, label, fallback]) => ({
-          label, accelerator: accelerator(key, fallback), click: () => tell("workbench", key),
+    { label: t("menu.view"), submenu: [
+      ...[["files", "menu.files", "Alt+1"], ["git", "menu.git", "Alt+2"], ["terminal", "menu.terminal", "Alt+3"],
+        ["tasks", "menu.inbox", "Alt+4"], ["health", "menu.serviceHealth", "Alt+5"]].map(([key, label, fallback]) => ({
+          label: t(label), accelerator: accelerator(key, fallback), click: () => tell("workbench", key),
         })),
-      { type: "separator" }, { label: "Toggle Sidebar", accelerator: accelerator("sidebar", "Mod+B"),
+      { type: "separator" }, { label: t("menu.toggleSidebar"), accelerator: accelerator("sidebar", "Mod+B"),
         click: () => tell("sidebar") },
                                { type: "separator" }, { role: "reload" }, { role: "toggleDevTools" },
                                { type: "separator" },
                                { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" },
                                { type: "separator" }, { role: "togglefullscreen" }] },
     { role: "windowMenu" },
-    { label: "Help", submenu: [
-      { label: "Service Health & Recovery", click: () => tell("workbench", "health") },
-      { label: "Check for Updates…", click: async () => {
+    { label: t("menu.help"), submenu: [
+      { label: t("menu.serviceRecovery"), click: () => tell("workbench", "health") },
+      { label: t("menu.checkUpdates"), click: async () => {
+        await refreshLanguage();
         const result = await checkUpdates();
         dialog.showMessageBox(win, { type: "info", message: result.message });
       } },
@@ -289,11 +300,10 @@ function createWindow(url) {
   const bounds = readState().bounds || {};
   win = new BrowserWindow({
     width: bounds.width || 1280, height: bounds.height || 860, x: bounds.x, y: bounds.y, minWidth: 420,
-    // показывается после первой отрисовки страницы, а не пустым окном; до этого и при изменении размера окно
-    // окрашено в цвет системной темы
+    // 等页面第一次绘制完才显示，而不是先出现一个空窗口；在此之前以及调整大小时，窗口底色取系统主题
     minHeight: 480, show: false, title: "Freehand", icon: ICON,
     backgroundColor: nativeTheme?.shouldUseDarkColors ? "#0f0f11" : "#ffffff",
-    // на macOS страница рисует свой верхний край, а кнопки окна стоят в боковой панели
+    // 在 macOS 上页面自己绘制顶栏，窗口按钮放在侧栏里
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" } : {}),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false,
                       sandbox: true },
@@ -309,7 +319,7 @@ function createWindow(url) {
     if (app.dock) app.dock.setBadge("");
     win.flashFrame(false);
   });
-  // Окно показывает только собственную страницу Freehand: ссылки модели открываются в браузере.
+  // 窗口只显示 Freehand 自己的页面：模型给出的链接在浏览器中打开。
   win.webContents.setWindowOpenHandler(({ url: target }) => {
     if (/^https?:\/\//.test(target)) shell.openExternal(target);
     return { action: "deny" };
@@ -354,7 +364,13 @@ function createWindow(url) {
     win.webContents.once("did-finish-load", reveal);
     win.webContents.once("did-fail-load", reveal);
   }
-  win.webContents.on("did-finish-load", showServiceUpdate);
+  win.webContents.on("did-finish-load", async () => {
+    // 页面带来了用户在设置里选的语言：菜单与之后的通知跟随它；之前的菜单是按系统语言建的
+    const before = language();
+    await refreshLanguage();
+    if (before !== language()) buildMenu();
+    showServiceUpdate();
+  });
   win.loadURL(url);
   win.webContents.on("did-navigate-in-page", (_event, target, isMainFrame) => {
     if (isMainFrame) {
@@ -429,7 +445,7 @@ function trusted(event) {
   try { return event.sender === win?.webContents && new URL(source).origin === allowedOrigin; } catch { return false; }
 }
 function assertTrusted(event) {
-  if (!trusted(event)) throw new Error("Untrusted window");
+  if (!trusted(event)) throw new Error(t("error.untrustedWindow"));
 }
 async function callService(route, body, url = address, timeoutMs = 10000) {
   const base = new URL(url);
@@ -437,7 +453,7 @@ async function callService(route, body, url = address, timeoutMs = 10000) {
     headers: { Authorization: `Bearer ${base.searchParams.get("token")}`, "Content-Type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(timeoutMs) });
   const data = await result.json();
-  if (!result.ok) throw new Error(data.error || "The local service refused this operation.");
+  if (!result.ok) throw new Error(data.error || t("service.refused"));
   return data;
 }
 async function replayRecovery() {
@@ -451,9 +467,9 @@ async function restartService(stop = true, bin = serviceBin) {
   if (restarting) return restarting;
   restarting = (async () => {
     const hash = win ? new URL(win.webContents.getURL()).hash : readState().session || "";
-    if (win) await win.webContents.executeJavaScript(
-      "keepDraft(); saveDrafts(); document.body.inert = true; notice('Reconnecting to the local service…'); " +
-      "window.freehandStorage?.flush()");
+    if (win) await refreshLanguage();                       // 提示用页面当前的语言
+    if (win) await win.webContents.executeJavaScript("keepDraft(); saveDrafts(); document.body.inert = true; notice("
+      + JSON.stringify(t("service.reconnecting")) + "); window.freehandStorage?.flush()");
     if (stop && address) {
       await shutdownAndWait();
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -462,7 +478,7 @@ async function restartService(stop = true, bin = serviceBin) {
     serviceStale = server.stale;
     if (server.stale && server.url === address) {
       showServiceUpdate();
-      return;                                         // сервер снова занят: оставить его страницу и поток на месте
+      return;                                         // 服务器仍被占用：保留它的页面和输出流
     }
     address = server.url;
     allowedOrigin = new URL(address).origin;
@@ -489,26 +505,24 @@ async function launchWithRecovery() {
         if (!DEVELOPMENT && !SMOKE) setTimeout(() => checkUpdates(), 15000);
         return;
       } catch (failure) { error = failure.message; }
-    } else error = "Исполняемый файл freehand-web не найден. " + BUILD_HINT;
-    const answer = await dialog.showMessageBox({ type: "error", title: "Freehand recovery",
-      message: "The local service could not start",
-      detail: error + "\n\nConversations and credentials were not removed.",
-      buttons: ["Retry", "Choose CLI…", "Open data folder", "Installation help", "Quit"], defaultId: 0, cancelId: 4 });
+    } else error = t("recovery.notFound") + t("recovery.buildHint");
+    const answer = await dialog.showMessageBox({ type: "error", title: t("recovery.title"),
+      message: t("recovery.message"), detail: t("recovery.detail", error),
+      buttons: [t("recovery.retry"), t("recovery.chooseCli"), t("recovery.openData"), t("recovery.installHelp"),
+        t("recovery.quit")], defaultId: 0, cancelId: 4 });
     if (answer.response === 4) { app.quit(); return; }
     if (answer.response === 1) {
-      const chosen = await dialog.showOpenDialog({ title: "Choose the freehand-web executable", properties: ["openFile"] });
+      const chosen = await dialog.showOpenDialog({ title: t("recovery.chooseTitle"), properties: ["openFile"] });
       if (!chosen.canceled && chosen.filePaths[0]) remember({ cli: chosen.filePaths[0] });
     }
     if (answer.response === 2) await shell.openPath(process.env.FREEHAND_HOME || path.join(os.homedir(), ".freehand"));
-    if (answer.response === 3) await dialog.showMessageBox({ type: "info", message: "Development installation",
-      detail: "Released builds include freehand-web. For a source checkout build it with:\n\n"
-        + "dotnet build Freehand.slnx\n\ndotnet publish src/Freehand.Web -c Release -o desktop/runtime/freehand-web\n\n"
-        + "or point FREEHAND_WEB_BIN to an existing freehand-web executable." });
+    if (answer.response === 3) await dialog.showMessageBox({ type: "info", message: t("recovery.helpTitle"),
+      detail: t("recovery.help") });
   }
 }
 ipcMain.handle("file-thumbnail", async (event, file) => {
-  if (!trusted(event)) throw new Error("Untrusted window");
-  // Спрашиваем у ОС миниатюру, никогда не запускаем файл и приложение документа. Неподдерживаемые типы остаются значками.
+  if (!trusted(event)) throw new Error(t("error.untrustedWindow"));
+  // 向系统索取缩略图，从不启动文件或其关联应用；不支持的类型保留为图标。
   if (!["darwin", "win32"].includes(process.platform) || typeof file !== "string" || file.includes("\0")
     || !path.isAbsolute(file) || /^(?:\\\\|\/\/)/.test(file)
     || !/\.(pdf|xlsx?|ods|docx?|odt|pptx?|odp|pages|numbers|key)$/i.test(file)) return "";
@@ -520,7 +534,7 @@ ipcMain.handle("file-thumbnail", async (event, file) => {
   } catch { return ""; }
 });
 ipcMain.handle("save-as", async (event, name) => {
-  if (!trusted(event)) throw new Error("Untrusted window");
+  if (!trusted(event)) throw new Error(t("error.untrustedWindow"));
   const result = await dialog.showSaveDialog(win, { defaultPath: path.basename(String(name || "artifact")) });
   return result.canceled ? null : result.filePath;
 });
@@ -539,7 +553,7 @@ ipcMain.handle("ack-ui-state", (event, changes) => {
 });
 let installedUpdates = null;
 async function checkUpdates() {
-  if (DEVELOPMENT) return { message: "Updates are available in installed releases, not development builds." };
+  if (DEVELOPMENT) return { message: t("updates.development") };
   if (!installedUpdates) {
     const metadata = require("./package.json");
     let packageType = process.env.APPIMAGE ? "AppImage" : "";
@@ -548,14 +562,14 @@ async function checkUpdates() {
       catch { /* 解包的 Linux 构建版本需要手动下载 */ }
     }
     const { createUpdates, prepareMacInstall } = require("./updates");
-    installedUpdates = createUpdates({ currentVersion: app.getVersion(),
+    installedUpdates = createUpdates({ currentVersion: app.getVersion(), t,
       channel: metadata.freehandUpdateChannel, macSigned: metadata.freehandMacSigned === true,
       platform: process.platform, arch: app.runningUnderARM64Translation ? "arm64" : process.arch, packageType,
       getUpdater: () => require("electron-updater").autoUpdater,
       showDialog: (options) => dialog.showMessageBox(win, options), openExternal: (url) => shell.openExternal(url),
       callService, prepareInstall: () => prepareMacInstall(require("electron").autoUpdater),
       recoverService: () => restartService(false), saveDrafts: async () => {
-        if (!win || win.isDestroyed()) throw new Error("No window to save");
+        if (!win || win.isDestroyed()) throw new Error(t("error.noWindow"));
         await win.webContents.executeJavaScript("keepDraft(); saveDrafts(); window.freehandStorage?.flush()");
       },
     });
@@ -568,14 +582,14 @@ ipcMain.handle("check-updates", (event) => {
 });
 
 ipcMain.handle("set-shortcuts", (event, keys) => {
-  if (!trusted(event) || !keys || typeof keys !== "object") throw new Error("Untrusted shortcut request");
+  if (!trusted(event) || !keys || typeof keys !== "object") throw new Error(t("error.untrustedShortcut"));
   const allowed = new Set(["new", "switcher", "settings", "sidebar", "files", "git", "terminal", "tasks", "health",
     "panel"]);
   const values = Object.values(keys);
   if (new Set(values).size !== values.length || Object.entries(keys).some(([key, value]) => !allowed.has(key)
     || typeof value !== "string" || !/^(?:Mod\+)?(?:Alt\+)?(?:Shift\+)?[A-Z0-9,./;`=-]$/.test(value)
     || !value.includes("+") || ["Mod+Q", "Mod+W", "Mod+R", "Mod+L", "Mod+T", "Mod+C", "Mod+V", "Mod+X",
-      "Mod+Z", "Mod+A"].includes(value))) throw new Error("Invalid or conflicting shortcut");
+      "Mod+Z", "Mod+A"].includes(value))) throw new Error(t("error.invalidShortcut"));
   remember({ shortcuts: keys });
   buildMenu();
 });

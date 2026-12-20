@@ -31,11 +31,12 @@ desktop app (Electron)  ──starts──▶  freehand-web --port 0 --cwd <fold
   (GitHub API base, e.g. `https://api.github.com/repos/<owner>/<repo>/releases`) and `freehandUpdateReleases`
   (release page base, e.g. `https://github.com/<owner>/<repo>/releases`) are empty by default. They can also be
   set with `FREEHAND_UPDATE_API` and `FREEHAND_UPDATE_RELEASES`. While empty, **Help → Check for Updates…** answers
-  "Updates are not configured for this build" without downloading or installing anything. If a feed is configured
-  but `electron-updater` is unavailable or the download fails, the user is offered a manual installer download or
-  the release page. The channel (`freehandUpdateChannel`) and the macOS signing flag (`freehandMacSigned`) match
-  the original. Publishing releases (`scripts/release-updates.js`) requires `freehandReleaseRepository` or
-  `FREEHAND_RELEASE_REPO`; it is not configured in this repository.
+  that updates are not configured for this build ("Updates are not configured for this build. Install the new
+  version manually.", in Chinese “此构建没有配置更新，请手动安装新版本。”) without downloading or installing
+  anything. If a feed is configured but `electron-updater` is unavailable or the download fails, the user is
+  offered a manual installer download or the release page. The channel (`freehandUpdateChannel`) and the macOS
+  signing flag (`freehandMacSigned`) match the original. Publishing releases (`scripts/release-updates.js`)
+  requires `freehandReleaseRepository` or `FREEHAND_RELEASE_REPO`; it is not configured in this repository.
 - **Windows and notifications** are ported unchanged: window size and position are stored in Electron's
   `state.json`, links open in the system browser, navigation outside the server page is blocked; the shell's own
   notification card (`notice.js`, `notice.html`, `notice-sound.js`) shows a turn that finished in the background
@@ -50,6 +51,11 @@ desktop app (Electron)  ──starts──▶  freehand-web --port 0 --cwd <fold
   Find Next/Previous), View (Files/Git/Terminal/Inbox/Service Health panels, Toggle Sidebar, zoom), Help (Service
   Health & Recovery, Check for Updates…). The page listens for menu commands through
   `window.freehandDesktop.onCommand`. Shortcuts can be changed through the `set-shortcuts` IPC (as in the original).
+- **The shell's own texts are Chinese and English** (`words.js`, one table per language, no i18n library): menu
+  labels, the recovery and update dialogs, the notices the shell asks the page to show and the notification card.
+  Once the page has loaded they follow the page's language (the one chosen in its Settings); before that, and for
+  the startup recovery dialog, the system language decides — Chinese environments get Chinese, everything else
+  English. `npm run check` verifies that both tables have the same keys.
 
 ## Running from source
 
@@ -120,6 +126,7 @@ and update `icons.json`.
 | `preload.js` | `window.freehandDesktop` bridge (folder, save, notifications, menu commands, thumbnails) |
 | `recovery.js` | write-ahead copy of drafts and UI settings while the server is unavailable |
 | `updates.js` | release lookup, update install, manual download; without a configured feed — no-op refusal |
+| `words.js` | the shell's own texts in English and Chinese (menus, dialogs, update notices, notification card); which language counts as Chinese is decided only here |
 | `notice.js`, `notice.html`, `notice-preload.js`, `notice-sound.js` | the shell's own notification card for a finished turn |
 | `development.js` | serving page files from `src/Freehand.Web/wwwroot/` in development mode |
 | `scripts/check.js` | static check without Electron |

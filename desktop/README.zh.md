@@ -14,11 +14,12 @@ desktop app (Electron)  ──启动──▶  freehand-web --port 0 --cwd <文�
 
 - **服务端是 C# `freehand-web`。** 原版桌面壳调用 `freehand web --background`，并通过 `~/.freehand/web.json` 查找后台服务；C# 服务现在也有后台模式（`freehand-web --daemon`、`web.json`、空闲退出、`freehand-agents web --background`），但桌面壳目前仍在**前台**启动 `freehand-web --port 0 --cwd <文件夹>`，读取输出行 `Freehand web is running: http://127.0.0.1:<端口>/?token=…`，并自行管理进程：应用退出时通过 `POST /api/shutdown`（失败则强制）停止服务。窗口关闭时正在运行的回合随服务一起结束；会话与草稿留在磁盘上。
 - **无 Python、无 PyInstaller。** 原版的 `scripts/bundle-cli.sh` 构建冻结的 PyInstaller CLI 并放入 `Resources/freehand/`。这里 `npm run publish:web`（`scripts/publish-web.js`）调用 `dotnet publish ../src/Freehand.Web -c Release -r <rid> --self-contained true -o runtime/freehand-web`；electron-builder 把该目录放进 `Resources/freehand-web/`。构建需要 .NET 11 SDK 与目标平台的 runtime 包；本环境未执行该构建。
-- **更新检查可配置且优雅降级。** `package.json` 中的 `freehandUpdateApi`（GitHub API 基址，如 `https://api.github.com/repos/<owner>/<repo>/releases`）与 `freehandUpdateReleases`（发布页面基址，如 `https://github.com/<owner>/<repo>/releases`）默认为空，也可用 `FREEHAND_UPDATE_API` 与 `FREEHAND_UPDATE_RELEASES` 设置。它们为空时，**Help → Check for Updates…** 回答 “Updates are not configured for this build”，不下载也不安装任何内容。配置了更新源但 `electron-updater` 不可用或下载失败时，会提供手动下载安装包或打开发布页面。渠道（`freehandUpdateChannel`）与 macOS 签名标志（`freehandMacSigned`）与原版一致。发布更新（`scripts/release-updates.js`）需要 `freehandReleaseRepository` 或 `FREEHAND_RELEASE_REPO`；本仓库未配置。
+- **更新检查可配置且优雅降级。** `package.json` 中的 `freehandUpdateApi`（GitHub API 基址，如 `https://api.github.com/repos/<owner>/<repo>/releases`）与 `freehandUpdateReleases`（发布页面基址，如 `https://github.com/<owner>/<repo>/releases`）默认为空，也可用 `FREEHAND_UPDATE_API` 与 `FREEHAND_UPDATE_RELEASES` 设置。它们为空时，**Help → Check for Updates…**（中文环境下为“帮助 → 检查更新…”）回答此构建没有配置更新（“此构建没有配置更新，请手动安装新版本。”，英文为 “Updates are not configured for this build. Install the new version manually.”），不下载也不安装任何内容。配置了更新源但 `electron-updater` 不可用或下载失败时，会提供手动下载安装包或打开发布页面。渠道（`freehandUpdateChannel`）与 macOS 签名标志（`freehandMacSigned`）与原版一致。发布更新（`scripts/release-updates.js`）需要 `freehandReleaseRepository` 或 `FREEHAND_RELEASE_REPO`；本仓库未配置。
 - **窗口与通知** 原样移植：窗口大小与位置保存在 Electron 的 `state.json`，链接在系统浏览器打开，禁止离开服务页面的导航；自有通知卡片（`notice.js`、`notice.html`、`notice-sound.js`）展示后台完成的回合并可打开对应会话；`attention` 在 Dock 上显示圆点或闪烁任务栏按钮。
 - **草稿恢复**（`recovery.js`）把未到达服务器的界面更改写入 `<userData>/draft-recovery.json`（0600，最大 96 MB），服务重启后通过 `POST /api/workbench/state` 重放。键为 `freehand.*`、`folded`、`next`、`noside`，与原版及 `Workbench.UiKeys` 一致。
 - **开发模式**（`development.js`）：未打包启动时，页面取自本仓库的 `src/Freehand.Web/wwwroot/`，而不是服务端的内置副本；API、登录与事件流仍由服务提供。
 - **菜单与快捷键** 相同：File（New Session、Open Folder…、Go Anywhere…、Settings…）、Edit（Find…、Find Next/Previous）、View（Files/Git/Terminal/Inbox/Service Health 面板、Toggle Sidebar、缩放）、Help（Service Health & Recovery、Check for Updates…）。页面通过 `window.freehandDesktop.onCommand` 接收菜单命令。快捷键可通过 IPC `set-shortcuts` 更改（同原版）。
+- **桌面壳自己的文字只有中文和英文两份**（`words.js`，每种语言一张表，不引入 i18n 库）：菜单项、恢复与更新对话框、外壳让页面显示的提示、通知卡片。页面加载后跟随页面的语言（用户在页面设置里选的那种）；页面加载之前以及启动时的恢复对话框按系统语言决定——中文环境显示中文，其余显示英文。`npm run check` 会检查两张表的键一致。
 
 ## 从源码运行
 
@@ -74,6 +75,7 @@ npm run dist       # dotnet publish freehand-web + electron-builder：macOS 的 
 | `preload.js` | `window.freehandDesktop` 桥（文件夹、保存、通知、菜单命令、缩略图） |
 | `recovery.js` | 服务不可用期间对草稿与界面设置的预写副本 |
 | `updates.js` | 发布查找、更新安装、手动下载；未配置更新源时不做任何操作 |
+| `words.js` | 外壳自己的中英两份文字（菜单、对话框、更新提示、通知卡片）；哪种语言算中文只在这里判断 |
 | `notice.js`、`notice.html`、`notice-preload.js`、`notice-sound.js` | 自有通知卡片（回合完成） |
 | `development.js` | 开发模式改用 `src/Freehand.Web/wwwroot/` 的页面文件 |
 | `scripts/check.js` | 不依赖 Electron 的静态检查 |
