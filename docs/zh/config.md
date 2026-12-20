@@ -117,6 +117,9 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
 | `projects` | `{ "<key>": "trusted" \| "untrusted" }` | 文件夹信任（`ProjectContext.Trust`/`SessionStore.Trust`） |
 | `hooks` | `{ "on_session_start"\|"pre_bash"\|"post_bash"\|"post_turn": "command" \| { "command", "timeout_s" } \| [...] }` | Host 与 Web 的用户钩子（`Freehand.Core/UserHooks.cs`），超时 1..120 秒（默认 15）；`pre_bash` 非零退出会在命令执行前阻止它 |
 
+在新会话页面，模型选择器按连接逐个浏览已保存的连接。搜索可以跨连接进行，收藏也分别保存在各自连接中。
+浏览不会改变默认连接。从其他连接选择模型后，该连接会成为新会话的默认连接，并将所选模型作为本次新会话的模型。
+
 原版原生 `config.json` 键：核心识别 `provider`、`model`、`api_base`、`api_key_env`、`auth`、`reasoning_effort`、`reasoning_summary`、`workdir`、`bash_timeout_s`、`tool_output_max_chars`、`context_window`、`max_output_tokens`、`request_extra`、`service_tier`、`accounts`、`send_reasoning`、`prompt_cache_key`、`stream`、`stream_idle_timeout_ms`、`retry_budget_s`、`request_max_retries`、`stream_max_retries`、`unbounded_connection_retries`、`compaction`、`max_turns`、`max_cost_usd`、`pricing_per_token`、`status_line`、`progress_updates`、`shell_environment_policy`、`keep_reasoning_items`、`parallel_tool_calls`、`image_max_bytes`、`trace_dir`。`freehand-harbor` 与 `Freehand.Core.AgentOptions` 使用同样的键（见 [benchmarks.md](benchmarks.md)）。Web 把界面管理的子集复制进每个新会话的 `config.json`；直接编辑会话的 `config.json` 可设置其余键（例如 `stream: true`）。
 
 ## `auth.json` 与密钥

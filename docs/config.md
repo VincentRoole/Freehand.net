@@ -152,6 +152,10 @@ Top-level keys:
 | `projects` | `{ "<key>": "trusted" \| "untrusted" }` | folder trust (`ProjectContext.Trust`/`SessionStore.Trust`) |
 | `hooks` | `{ "on_session_start"\|"pre_bash"\|"post_bash"\|"post_turn": "command" \| { "command", "timeout_s" } \| [...] }` | user hooks for Host and Web (`Freehand.Core/UserHooks.cs`), timeout 1..120 s (default 15); a non-zero `pre_bash` blocks the command before it runs |
 
+On the new-session page, the model picker browses saved connections one at a time. Search can span connections,
+and favourites stay with their connection. Browsing does not change the default connection. Picking a model from
+another connection makes it the default for new conversations, and supplies that model as the new-session choice.
+
 Native `config.json` keys from the original: the core recognizes `provider`, `model`, `api_base`, `api_key_env`,
 `auth`, `reasoning_effort`, `reasoning_summary`, `workdir`, `bash_timeout_s`, `tool_output_max_chars`,
 `context_window`, `max_output_tokens`, `request_extra`, `service_tier`, `accounts`, `send_reasoning`,
