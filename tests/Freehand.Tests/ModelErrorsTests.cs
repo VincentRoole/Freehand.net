@@ -12,6 +12,12 @@ namespace Freehand.Tests;
 /// </summary>
 public sealed class ModelErrorsTests
 {
+    [Fact]
+    public void InvalidPromptStreamErrorsAreTerminal()
+    {
+        var error = new ModelRequestException(200, "{\"error\":{\"code\":\"invalid_prompt\"}}");
+        Assert.True(ModelErrors.IsNonRetryable(error));
+    }
     private static readonly AgentOptions Options = new() { SessionDirectory = Path.GetTempPath(), Model = "opt-model", ApiBase = new Uri("https://api.example.test/v1") };
 
     /// <summary>模拟提供商客户端的异常：用反射读取的 Status/Body/RetryAfter 与 GetRawResponse()。</summary>

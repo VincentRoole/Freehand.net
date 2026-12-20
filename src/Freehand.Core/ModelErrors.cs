@@ -68,7 +68,7 @@ internal static class ModelErrors
         "chatpass_v2_invalid_authorization_context", "insufficient_quota",
         "quota_exceeded", "usage_limit_reached", "billing_hard_limit_reached", "invalid_api_key",
         "authentication_error", "permission_error", "invalid_request_error", "context_length_exceeded",
-        "model_not_found", "content_policy_violation",
+        "model_not_found", "content_policy_violation", "invalid_prompt",
     };
 
     private static readonly Regex UnpairedRegex = new(
