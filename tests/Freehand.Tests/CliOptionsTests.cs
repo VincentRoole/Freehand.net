@@ -32,10 +32,10 @@ public sealed class CliOptionsTests
     [Fact]
     public void Parse_ReportsMissingValueUnknownOptionAndBadNumber()
     {
-        Assert.Equal("freehand: после --model нужно значение. Справка: freehand --help", CliOptions.Parse(["--model"], "freehand").Error);
-        Assert.Equal("freehand: неизвестный параметр --x. Справка: freehand --help", CliOptions.Parse(["--x", "1"], "freehand").Error);
-        Assert.Equal("freehand: неверное значение «abc» для --timeout. Справка: freehand --help", CliOptions.Parse(["--timeout", "abc"], "freehand").Error);
-        Assert.Equal("freehand: цены задаются парой: --price-in и --price-out. Справка: freehand --help", CliOptions.Parse(["--price-in", "1"], "freehand").Error);
+        Assert.Equal("freehand: 参数 --model 后面要跟一个值。帮助：freehand --help", CliOptions.Parse(["--model"], "freehand").Error);
+        Assert.Equal("freehand: 未知参数 --x。帮助：freehand --help", CliOptions.Parse(["--x", "1"], "freehand").Error);
+        Assert.Equal("freehand: 参数 --timeout 的值「abc」无效。帮助：freehand --help", CliOptions.Parse(["--timeout", "abc"], "freehand").Error);
+        Assert.Equal("freehand: 价格必须成对给出：--price-in 与 --price-out。帮助：freehand --help", CliOptions.Parse(["--price-in", "1"], "freehand").Error);
         Assert.Null(CliOptions.Parse(["--price-in", "1", "--price-out", "2"], "freehand").Error);
     }
 

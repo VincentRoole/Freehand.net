@@ -124,7 +124,7 @@ public static partial class CliSubcommands
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!string.Equals(target, rootFull, comparison) && !target.StartsWith(rootFull + Path.DirectorySeparatorChar, comparison))
         {
-            throw new IOException($"path is not under {rootFull}");
+            throw new IOException($"路径不在 {rootFull} 之下");
         }
 
         var relative = Path.GetRelativePath(rootFull, target);
@@ -144,7 +144,7 @@ public static partial class CliSubcommands
                     break;
                 }
 
-                throw new IOException($"path goes through a link: {current}");
+                throw new IOException($"路径经过链接：{current}");
             }
         }
 
@@ -198,7 +198,7 @@ public static partial class CliSubcommands
             var directory = options.Id is null ? null : FindSession(root, options.Id);
             if (directory is null)
             {
-                context.Error.WriteLine($"No single session matches '{options.Id}' (see `freehand sessions`).");
+                context.Error.WriteLine($"没有唯一匹配 '{options.Id}' 的会话（见 `freehand sessions`）。");
                 return 1;
             }
 
@@ -249,14 +249,14 @@ public static partial class CliSubcommands
 
         foreach (var row in rows.Take(options.Limit))
         {
-            var title = row.Title.Length > 60 ? row.Title[..60] : (row.Title.Length > 0 ? row.Title : "(untitled)");
-            context.Out.WriteLine($"{row.Id}  {row.Updated:yyyy-MM-dd HH:mm}  {row.Calls,4} calls  {(row.Input / 1e6).ToString("0.00", CultureInfo.InvariantCulture),6}M in  {title}"
+            var title = row.Title.Length > 60 ? row.Title[..60] : (row.Title.Length > 0 ? row.Title : "（未命名）");
+            context.Out.WriteLine($"{row.Id}  {row.Updated:yyyy-MM-dd HH:mm}  {row.Calls,4} 次调用  {(row.Input / 1e6).ToString("0.00", CultureInfo.InvariantCulture),6}M 输入  {title}"
                 + (options.All && row.Cwd.Length > 0 ? $"  {row.Cwd}" : string.Empty));
         }
 
         if (rows.Count == 0)
         {
-            context.Out.WriteLine(options.All ? "No sessions yet." : "No sessions here yet.");
+            context.Out.WriteLine(options.All ? "还没有会话。" : "此目录还没有会话。");
         }
 
         return 0;
@@ -274,7 +274,7 @@ public static partial class CliSubcommands
         var options = parsed.Value!;
         if (options.Verify)
         {
-            context.Error.WriteLine("freehand trace --verify requires the full trace reader in freehand-agents.");
+            context.Error.WriteLine("freehand trace --verify 需要完整的追踪读取器，请在 freehand-agents 中使用。");
             return 1;
         }
 
@@ -293,7 +293,7 @@ public static partial class CliSubcommands
 
         if (directory is null)
         {
-            context.Error.WriteLine(options.Id is not null ? $"No single session matches '{options.Id}' (see `freehand sessions`)." : "No session here yet (pass a session ID).");
+            context.Error.WriteLine(options.Id is not null ? $"没有唯一匹配 '{options.Id}' 的会话（见 `freehand sessions`）。" : "此目录还没有会话（请传入会话 ID）。");
             return 1;
         }
 
@@ -356,7 +356,7 @@ public static partial class CliSubcommands
 
         if (requests.Count == 0)
         {
-            context.Error.WriteLine($"{name} has no call trace: sessions record one from this version of Freehand on.");
+            context.Error.WriteLine($"{name} 没有调用追踪：从此版本起会话才会记录。");
             return 1;
         }
 
@@ -365,7 +365,7 @@ public static partial class CliSubcommands
             var record = requests.FirstOrDefault(r => Int(r, "n") == number);
             if (record is null)
             {
-                context.Error.WriteLine($"No request {number}; this session has 1 to {requests.Max(r => Int(r, "n"))}.");
+                context.Error.WriteLine($"没有第 {number} 号请求；此会话共有 1 到 {requests.Max(r => Int(r, "n"))} 号。");
                 return 1;
             }
 
@@ -398,7 +398,7 @@ public static partial class CliSubcommands
             if (options.Output is not null)
             {
                 File.WriteAllText(options.Output, text, new UTF8Encoding(false));
-                context.Out.WriteLine($"Request {number} written to {options.Output}");
+                context.Out.WriteLine($"第 {number} 号请求已写入 {options.Output}");
             }
             else
             {
@@ -410,37 +410,37 @@ public static partial class CliSubcommands
 
         var failed = responses.Values.SelectMany(l => l).Count(r => !(r["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var ok) && ok));
         var size = Directory.Exists(traceDir) ? Directory.EnumerateFiles(traceDir).Sum(f => new FileInfo(f).Length) / 1e6 : 0;
-        context.Out.WriteLine($"{name} · {requests.Count} requests ({failed} failed) · {edits.Count} context edits · trace {size.ToString("0.0", CultureInfo.InvariantCulture)} MB");
-        context.Out.WriteLine("   #  turn  items   new  outcome");
+        context.Out.WriteLine($"{name} · {requests.Count} 个请求（{failed} 个失败）· {edits.Count} 次上下文编辑 · 追踪 {size.ToString("0.0", CultureInfo.InvariantCulture)} MB");
+        context.Out.WriteLine("   #  回合  条目  新增  结果");
         foreach (var record in requests)
         {
             var n = Int(record, "n");
             var turn = Int(record, "turn");
             foreach (var edit in edits.Where(e => Int(e, "turn") == turn - 1 && Int(e, "turn") < turn))
             {
-                context.Out.WriteLine($"      edit ({String(edit, "when")}): {(edit["removed"] as JsonArray)?.Count ?? 0} items removed, {(edit["added"] as JsonArray)?.Count ?? 0} written, {(edit["after"] as JsonArray)?.Count ?? 0} in the transcript after it");
+                context.Out.WriteLine($"      编辑（{String(edit, "when")}）：移除 {(edit["removed"] as JsonArray)?.Count ?? 0} 条，写入 {(edit["added"] as JsonArray)?.Count ?? 0} 条，之后记录中共 {(edit["after"] as JsonArray)?.Count ?? 0} 条");
             }
 
             var outcome = responses.TryGetValue(n, out var list) && list.Count > 0 ? list[^1] : null;
             string what;
             if (outcome is null)
             {
-                what = "no outcome (cut short)";
+                what = "无结果（被中断）";
             }
             else if (outcome["ok"] is JsonValue okValue && okValue.TryGetValue<bool>(out var ok) && ok)
             {
                 var usage = outcome["usage"] as JsonObject;
-                what = $"ok · {(usage is null ? 0 : Int(usage, "input_tokens")):N0} in, {(usage is null ? 0 : Int(usage, "output_tokens")):N0} out";
+                what = $"ok · 输入 {(usage is null ? 0 : Int(usage, "input_tokens")):N0}，输出 {(usage is null ? 0 : Int(usage, "output_tokens")):N0}";
             }
             else
             {
-                what = "failed: " + (String(outcome, "status") is { Length: > 0 } status ? status : String(outcome, "error_type") is { Length: > 0 } errorType ? errorType : "no answer");
+                what = "失败：" + (String(outcome, "status") is { Length: > 0 } status ? status : String(outcome, "error_type") is { Length: > 0 } errorType ? errorType : "无回应");
             }
 
             context.Out.WriteLine($"{n,4}  {turn,4}  {Int(record, "items"),5}  {(record["add"] as JsonArray)?.Count ?? 0,4}  {what}");
         }
 
-        context.Out.WriteLine("freehand trace ID --request N prints a request exactly as sent; --verify is in freehand-agents.");
+        context.Out.WriteLine("freehand trace ID --request N 按发送时原样打印某个请求；--verify 在 freehand-agents 中。");
         return 0;
     }
 
@@ -480,7 +480,7 @@ public static partial class CliSubcommands
 
         if (!trusted)
         {
-            context.Out.WriteLine("This folder is not trusted, so its own skills are left out.");
+            context.Out.WriteLine("此目录未受信任，因此不包含它自己的技能。");
         }
 
         return 0;

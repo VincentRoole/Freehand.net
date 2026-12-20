@@ -32,7 +32,7 @@ public static partial class CliSubcommands
         Uri? endpoint = null;
         if (baseUrl.Length > 0 && (!Uri.TryCreate(baseUrl, UriKind.Absolute, out endpoint) || endpoint.Scheme is not ("http" or "https")))
         {
-            throw new ArgumentException($"неверный адрес API «{baseUrl}»");
+            throw new ArgumentException($"API 地址「{baseUrl}」无效");
         }
 
         var keyEnv = provider == "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
@@ -48,7 +48,7 @@ public static partial class CliSubcommands
             }
             else
             {
-                throw new ArgumentException($"не задан ключ API: сохраните его `freehand login {provider}` или задайте {keyEnv}");
+                throw new ArgumentException($"未设置 API 密钥：请用 `freehand login {provider}` 保存，或设置环境变量 {keyEnv}");
             }
         }
 
@@ -76,7 +76,7 @@ public static partial class CliSubcommands
 
             var path = Path.Combine(context.Home, "models.json");
             WriteJsonAtomic(path, new JsonObject { ["models"] = models, ["synced"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
-            context.Out.WriteLine($"Synced {bundled.Count} model entries into {path}.");
+            context.Out.WriteLine($"已将 {bundled.Count} 条模型条目同步到 {path}。");
             return 0;
         }
 
@@ -122,7 +122,7 @@ public static partial class CliSubcommands
 
         if (found.Count == 0)
         {
-            context.Error.WriteLine($"freehand: модель не задана: --model, FREEHAND_MODEL или config.json (провайдер {currentProvider}).");
+            context.Error.WriteLine($"freehand: 未设置模型：请通过 --model、FREEHAND_MODEL 或 config.json 指定（提供方 {currentProvider}）。");
             return 1;
         }
 
@@ -157,9 +157,9 @@ public static partial class CliSubcommands
             context.Out.WriteLine($"  {(passed ? "✓" : "✗")} {text}");
         }
 
-        context.Out.WriteLine($"Freehand check: {selection.Name} at {selection.BaseUrl?.ToString() ?? "(provider default address)"}");
-        context.Out.WriteLine($"  ✓ model list: configured model {selection.Model} (live discovery is not performed by this build)");
-        context.Out.WriteLine($"  model for the run: {selection.Model} (reasoning effort {effort})");
+        context.Out.WriteLine($"Freehand 检查：{selection.Name}，地址 {selection.BaseUrl?.ToString() ?? "（提供方默认地址）"}");
+        context.Out.WriteLine($"  ✓ 模型列表：已配置模型 {selection.Model}（本版本不做在线发现）");
+        context.Out.WriteLine($"  试运行模型：{selection.Model}（推理强度 {effort}）");
         var tempRoot = Path.Combine(Path.GetTempPath(), "freehand-check-" + Guid.NewGuid().ToString("N")[..8]);
         var sessionDirectory = Path.Combine(tempRoot, "session");
         var work = Path.Combine(tempRoot, "work");
@@ -200,18 +200,18 @@ public static partial class CliSubcommands
                 context.Cancellation);
             var usage = agent.Usage;
             var done = result.Status == "done";
-            Report(done, $"agent run: status {result.Status} after {usage.Turn} model calls" + (done ? string.Empty : $" — {result.Summary}"));
-            Report(events.Values.Sum() >= 1, $"events: {events.Values.Sum()}");
+            Report(done, $"智能体运行：状态 {result.Status}，共 {usage.Turn} 次模型调用" + (done ? string.Empty : $" — {result.Summary}"));
+            Report(events.Values.Sum() >= 1, $"事件：{events.Values.Sum()}");
             var contextText = File.Exists(Path.Combine(sessionDirectory, "context.json"))
                 ? File.ReadAllText(Path.Combine(sessionDirectory, "context.json"), Encoding.UTF8)
                 : string.Empty;
-            Report(contextText.Contains("freehand-check", StringComparison.Ordinal), "function tool call (bash) accepted and executed");
-            Report(done && usage.Turn >= 2, $"multi-turn tool + status round trip accepted ({usage.Turn} model calls)");
-            context.Out.WriteLine($"  tokens: input {usage.InputTokens:N0} (cached {usage.CachedTokens:N0}), output {usage.OutputTokens:N0}");
+            Report(contextText.Contains("freehand-check", StringComparison.Ordinal), "函数工具调用（bash）已被接受并执行");
+            Report(done && usage.Turn >= 2, $"多回合工具调用与状态往返正常（{usage.Turn} 次模型调用）");
+            context.Out.WriteLine($"  Token：输入 {usage.InputTokens:N0}（缓存 {usage.CachedTokens:N0}），输出 {usage.OutputTokens:N0}");
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !context.Cancellation.IsCancellationRequested)
         {
-            Report(false, $"agent run failed: {ex.Message}");
+            Report(false, $"智能体运行失败：{ex.Message}");
         }
         finally
         {
@@ -224,7 +224,7 @@ public static partial class CliSubcommands
             }
         }
 
-        context.Out.WriteLine(ok ? "All checks passed." : "Some checks failed.");
+        context.Out.WriteLine(ok ? "全部检查通过。" : "部分检查未通过。");
         return ok ? 0 : 1;
     }
 }

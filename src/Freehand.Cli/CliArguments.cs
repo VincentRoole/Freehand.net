@@ -25,7 +25,7 @@ public static class CliArguments
 {
     /// <summary>未知参数的统一错误。</summary>
     public static string UnknownOption(string program, string option) =>
-        $"{program}: неизвестный параметр {option}. Справка: {program} --help";
+        $"{program}: 未知参数 {option}。帮助：{program} --help";
 
     private static ParseResult<double> Days(string program, IReadOnlyList<string> args, ref int index, bool allowZero)
     {
@@ -33,15 +33,15 @@ public static class CliArguments
             || (allowZero ? days < 0 : days <= 0))
         {
             return ParseResult<double>.Fail(allowZero
-                ? $"{program}: --days должен быть неотрицательным числом"
-                : $"{program}: --days должен быть положительным числом");
+                ? $"{program}: --days 必须是非负数"
+                : $"{program}: --days 必须是正数");
         }
 
         index++;
         return ParseResult<double>.Ok(days);
     }
 
-    /// <summary><c>sessions [list|export|rm] [ID] [--all] [--limit N] [-o ФАЙЛ] [--html] [-y]</c>。</summary>
+    /// <summary><c>sessions [list|export|rm] [ID] [--all] [--limit N] [-o 文件] [--html] [-y]</c>。</summary>
     public sealed record SessionsOptions(string Action, string? Id, string? Output, bool All, int Limit, bool Html, bool Yes);
 
     /// <summary>解析 <c>sessions</c> 的参数。</summary>
@@ -92,7 +92,7 @@ public static class CliArguments
         return ParseResult<SessionsOptions>.Ok(new SessionsOptions(action, id, output, all, limit, html, yes));
     }
 
-    /// <summary><c>trace [ID] [--request N] [--verify] [-o ФАЙЛ]</c>。</summary>
+    /// <summary><c>trace [ID] [--request N] [--verify] [-o 文件]</c>。</summary>
     public sealed record TraceOptions(string? Id, int? Request, bool Verify, string? Output);
 
     /// <summary>解析 <c>trace</c> 的参数。</summary>
@@ -199,7 +199,7 @@ public static class CliArguments
     }
 
     /// <summary>
-    /// <c>mcp add ИМЯ [--url URL] [--env NAME=VALUE] [--header NAME=VALUE] [--persistent] -- COMMAND [ARGS...]</c>：
+    /// <c>mcp add 名称 [--url URL] [--env NAME=VALUE] [--header NAME=VALUE] [--persistent] -- COMMAND [ARGS...]</c>：
     /// 地址服务器或命令服务器之一。
     /// </summary>
     public sealed record McpAddOptions(string Name, string? Url, JsonObject Env, JsonObject Headers, bool Persistent, IReadOnlyList<string> Command)
@@ -244,7 +244,7 @@ public static class CliArguments
     {
         if (before.Count < 2)
         {
-            return ParseResult<McpAddOptions>.Fail($"{program}: укажите имя сервера: mcp add NAME -- COMMAND ... или --url URL");
+            return ParseResult<McpAddOptions>.Fail($"{program}: 请指定服务器名：mcp add NAME -- COMMAND ... 或 --url URL");
         }
 
         var name = before[1];
@@ -265,7 +265,7 @@ public static class CliArguments
                     var equals = pair.IndexOf('=');
                     if (equals <= 0)
                     {
-                        return ParseResult<McpAddOptions>.Fail($"'{pair}' is not NAME=VALUE.");
+                        return ParseResult<McpAddOptions>.Fail($"「{pair}」不是 NAME=VALUE 形式。");
                     }
 
                     target[pair[..equals]] = pair[(equals + 1)..];
@@ -280,18 +280,18 @@ public static class CliArguments
 
         if (!Regex.IsMatch(name, "^[A-Za-z0-9][A-Za-z0-9_.-]*$"))
         {
-            return ParseResult<McpAddOptions>.Fail("A server's name is letters, digits, `_`, `.` and `-`.");
+            return ParseResult<McpAddOptions>.Fail("服务器名只能包含字母、数字、`_`、`.` 和 `-`。");
         }
 
         if ((url is not null) == (command.Count > 0))
         {
-            return ParseResult<McpAddOptions>.Fail("Give either --url URL or, after `--`, the command that starts the server.");
+            return ParseResult<McpAddOptions>.Fail("请给出 --url URL，或在 `--` 之后给出启动服务器的命令。");
         }
 
         return ParseResult<McpAddOptions>.Ok(new McpAddOptions(name, url, env, headers, persistent, command));
     }
 
-    /// <summary><c>login [служба] [--default] [--key-env NAME]</c>；ChatGPT/Copilot/Vertex 的专用开关只被接受。</summary>
+    /// <summary><c>login [服务] [--default] [--key-env NAME]</c>；ChatGPT/Copilot/Vertex 的专用开关只被接受。</summary>
     public sealed record LoginOptions(string Service, string? KeyEnv, bool MakeDefault);
 
     /// <summary>解析 <c>login</c> 的参数。</summary>
@@ -321,7 +321,7 @@ public static class CliArguments
 
                     if (serviceSet)
                     {
-                        return ParseResult<LoginOptions>.Fail($"{program}: укажите одну службу для входа");
+                        return ParseResult<LoginOptions>.Fail($"{program}: 请只指定一个要登录的服务");
                     }
 
                     service = args[i];
@@ -333,7 +333,7 @@ public static class CliArguments
         return ParseResult<LoginOptions>.Ok(new LoginOptions(service, keyEnv, makeDefault));
     }
 
-    /// <summary><c>logout [служба] [--key-env NAME]</c>。</summary>
+    /// <summary><c>logout [服务] [--key-env NAME]</c>。</summary>
     public sealed record LogoutOptions(string Service, string? KeyEnv);
 
     /// <summary>解析 <c>logout</c> 的参数（未知选项被忽略，与原版一致）。</summary>
@@ -356,7 +356,7 @@ public static class CliArguments
         return new LogoutOptions(service, keyEnv);
     }
 
-    /// <summary><c>models [--provider ИМЯ] [--sync] [--catalog-url URL]</c>。</summary>
+    /// <summary><c>models [--provider 名称] [--sync] [--catalog-url URL]</c>。</summary>
     public sealed record ModelsOptions(string? Provider, bool Sync);
 
     /// <summary>解析 <c>models</c> 的参数。</summary>
@@ -385,7 +385,7 @@ public static class CliArguments
         return ParseResult<ModelsOptions>.Ok(new ModelsOptions(provider, sync));
     }
 
-    /// <summary><c>check [--model M] [--base-url URL] [--effort УРОВЕНЬ]</c>。</summary>
+    /// <summary><c>check [--model M] [--base-url URL] [--effort 强度]</c>。</summary>
     public sealed record CheckOptions(string? Model, string? BaseUrl, string Effort);
 
     /// <summary>解析 <c>check</c> 的参数；<c>--effort</c> 只能是 low、medium 或 high。</summary>
@@ -416,10 +416,10 @@ public static class CliArguments
 
         return effort is "low" or "medium" or "high"
             ? ParseResult<CheckOptions>.Ok(new CheckOptions(model, baseUrl, effort))
-            : ParseResult<CheckOptions>.Fail($"{program}: effort must be low, medium or high (got «{effort}»)");
+            : ParseResult<CheckOptions>.Fail($"{program}: --effort 只能是 low、medium 或 high（当前为「{effort}」）");
     }
 
-    /// <summary><c>acp [-m|--model ID] [--base-url URL] [--thinking УРОВЕНЬ]</c>。</summary>
+    /// <summary><c>acp [-m|--model ID] [--base-url URL] [--thinking 强度]</c>。</summary>
     public sealed record AcpOptions(string? Model, string? BaseUrl, string? Thinking);
 
     /// <summary>解析 <c>acp</c> 的参数：每个选项都要带值（与原版一致，没有位置参数）。</summary>
@@ -435,7 +435,7 @@ public static class CliArguments
 
             if (i + 1 >= args.Count)
             {
-                return ParseResult<AcpOptions>.Fail($"{program}: после {args[i]} нужно значение");
+                return ParseResult<AcpOptions>.Fail($"{program}: 参数 {args[i]} 后面要跟一个值");
             }
 
             var value = args[++i];
@@ -453,14 +453,14 @@ public static class CliArguments
                 case "--timeout" or "--provider" or "--api-key-env":
                     break;
                 default:
-                    return ParseResult<AcpOptions>.Fail($"{program}: неизвестный параметр {args[i - 1]}");
+                    return ParseResult<AcpOptions>.Fail($"{program}: 未知参数 {args[i - 1]}");
             }
         }
 
         return ParseResult<AcpOptions>.Ok(new AcpOptions(model, baseUrl, thinking));
     }
 
-    /// <summary><c>web [--port N] [--no-open] [--json] [-C КАТ]</c>。</summary>
+    /// <summary><c>web [--port N] [--no-open] [--json] [-C 目录]</c>。</summary>
     public sealed record WebOptions(int Port, bool NoOpen, bool Json, string Directory);
 
     /// <summary>解析 <c>web</c> 的参数；端口范围 0–65535，目录默认为当前目录。</summary>

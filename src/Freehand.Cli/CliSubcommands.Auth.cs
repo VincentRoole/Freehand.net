@@ -31,35 +31,35 @@ public static partial class CliSubcommands
         {
             var email = String(account, "email");
             var subject = String(account, "subject");
-            context.Out.WriteLine($"Signed in with ChatGPT as {(email.Length > 0 ? email : subject)}");
+            context.Out.WriteLine($"已登录 ChatGPT，账号 {(email.Length > 0 ? email : subject)}");
             var plan = account!["plan_usage"] is JsonValue planValue && planValue.TryGetValue<bool>(out var flag) && flag;
             context.Out.WriteLine(plan
-                ? "Using ChatGPT plan · Manage usage: https://chatgpt.com/settings/usage"
-                : "Plan usage is not enabled for this sign-in; run `freehand login` again and allow it.");
+                ? "使用 ChatGPT 套餐 · 管理用量：https://chatgpt.com/settings/usage"
+                : "此登录未启用套餐用量查询；请重新运行 `freehand login` 并允许。");
         }
         else
         {
-            context.Out.WriteLine("Not signed in with ChatGPT (`freehand login`).");
+            context.Out.WriteLine("未登录 ChatGPT（`freehand login`）。");
         }
 
         var saved = SavedKeys(context);
         var names = KeyServices.Values.Select(s => s.Env).Concat(saved.Select(p => p.Key)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
-        var found = names.Select(n => (Name: n, Where: !string.IsNullOrEmpty(context.Env(n)) ? "environment" : saved.ContainsKey(n) ? "saved" : string.Empty))
+        var found = names.Select(n => (Name: n, Where: !string.IsNullOrEmpty(context.Env(n)) ? "环境变量" : saved.ContainsKey(n) ? "已保存" : string.Empty))
             .Where(x => x.Where.Length > 0).ToList();
         foreach (var (name, where) in found)
         {
-            context.Out.WriteLine($"API key {name}: {where}");
+            context.Out.WriteLine($"API 密钥 {name}：{where}");
         }
 
         if (found.Count == 0)
         {
-            context.Out.WriteLine("No API keys (`freehand login openai`, `freehand login anthropic`, or the environment).");
+            context.Out.WriteLine("没有 API 密钥（`freehand login openai`、`freehand login anthropic` 或环境变量）。");
         }
 
         var settings = ReadJson(Path.Combine(context.Home, "config.json"));
         var provider = String(settings, "provider") is { Length: > 0 } configured ? configured : "openai-responses";
-        context.Out.WriteLine($"Provider of new sessions: {provider}" + (settings["gateway"] is JsonObject gw && String(gw, "api_base").Length > 0 ? " (through the gateway in config.json)" : string.Empty));
-        context.Out.WriteLine($"Credentials: {AuthPath(context)}");
+        context.Out.WriteLine($"新会话的提供方：{provider}" + (settings["gateway"] is JsonObject gw && String(gw, "api_base").Length > 0 ? "（经 config.json 中的网关）" : string.Empty));
+        context.Out.WriteLine($"凭据文件：{AuthPath(context)}");
         return signedIn || found.Count > 0 ? 0 : 1;
     }
 
@@ -81,20 +81,20 @@ public static partial class CliSubcommands
         if (service == "chatgpt")
         {
             // TODO(Freehand.Auth)：当 Freehand.Auth 项目出现时，实现 ChatGPT 的浏览器登录。
-            context.Error.WriteLine("Sign-in with ChatGPT is not available in this build: the Freehand.Auth project is not integrated yet. "
-                + "Save an API key with `freehand login openai` or `freehand login anthropic`, or set it in the environment.");
+            context.Error.WriteLine("本构建不支持 ChatGPT 登录：尚未接入 Freehand.Auth 项目。"
+                + "请用 `freehand login openai` 或 `freehand login anthropic` 保存 API 密钥，或设置环境变量。");
             return 1;
         }
 
         if (service is "copilot" or "vertex" or "vertex-claude")
         {
-            context.Error.WriteLine($"{service}: sign-in is not available in this build yet (needs Freehand.Auth).");
+            context.Error.WriteLine($"{service}：本构建尚不支持登录（需要 Freehand.Auth）。");
             return 1;
         }
 
         if (!KeyServices.TryGetValue(service, out var preset))
         {
-            context.Error.WriteLine($"freehand: неизвестная служба «{service}». Допустимы: chatgpt, {string.Join(", ", KeyServices.Keys)}");
+            context.Error.WriteLine($"freehand: 未知的服务「{service}」。可用：chatgpt、{string.Join(", ", KeyServices.Keys)}");
             return 2;
         }
 
@@ -105,10 +105,10 @@ public static partial class CliSubcommands
         CliCommandContext context, string label, string? provider, string name, bool makeDefault,
         (string Label, string Provider, string Env, string? BaseUrl, string? Model)? preset)
     {
-        var key = SecretPrompt.Read(context.In, context.Out, context.Interactive, $"{label} API key (not shown): ").Trim();
+        var key = SecretPrompt.Read(context.In, context.Out, context.Interactive, $"{label} API 密钥（不回显）：").Trim();
         if (key.Length == 0)
         {
-            context.Error.WriteLine("No key given; nothing was saved.");
+            context.Error.WriteLine("未输入密钥；没有保存任何内容。");
             return 1;
         }
 
@@ -117,10 +117,10 @@ public static partial class CliSubcommands
         keys[name] = key;
         auth["api_keys"] = keys;
         WriteJsonAtomic(AuthPath(context), auth);
-        context.Out.WriteLine($"Saved in {AuthPath(context)} (only your account can read it). It is used when {name} is not set in the environment.");
+        context.Out.WriteLine($"已保存到 {AuthPath(context)}（仅你的账户可读）。环境中未设置 {name} 时使用它。");
         if (provider is null)
         {
-            context.Out.WriteLine($"Name it in the settings that use it: \"api_key_env\": \"{name}\".");
+            context.Out.WriteLine($"在使用它的设置中引用它：\"api_key_env\": \"{name}\"。");
             return 0;
         }
 
@@ -152,12 +152,12 @@ public static partial class CliSubcommands
             }
 
             WriteJsonAtomic(configPath, data);
-            context.Out.WriteLine($"New sessions use {label}.");
+            context.Out.WriteLine($"新会话使用 {label}。");
             return 0;
         }
 
-        context.Out.WriteLine($"Use it with `freehand --provider {provider}`" + (preset?.BaseUrl is { Length: > 0 } b ? $" --base-url {b} --api-key-env {name}" : string.Empty)
-            + (preset?.Model is { Length: > 0 } m ? $" --model {m}" : string.Empty) + $", or make it the default: `freehand login ... --default`.");
+        context.Out.WriteLine($"可通过 `freehand --provider {provider}` 使用它" + (preset?.BaseUrl is { Length: > 0 } b ? $" --base-url {b} --api-key-env {name}" : string.Empty)
+            + (preset?.Model is { Length: > 0 } m ? $" --model {m}" : string.Empty) + $"，或将其设为默认：`freehand login ... --default`。");
         return 0;
     }
 
@@ -171,7 +171,7 @@ public static partial class CliSubcommands
 
         if (service == "copilot")
         {
-            context.Error.WriteLine("Copilot sign-out needs the official runtime, which is not integrated in this build yet.");
+            context.Error.WriteLine("Copilot 登出需要官方 runtime，本构建尚未接入。");
             return 1;
         }
 
@@ -182,7 +182,7 @@ public static partial class CliSubcommands
 
         if (service != "chatgpt")
         {
-            context.Error.WriteLine($"freehand: неизвестная служба «{service}»");
+            context.Error.WriteLine($"freehand: 未知的服务「{service}」");
             return 2;
         }
 
@@ -191,7 +191,7 @@ public static partial class CliSubcommands
         if (active.Length == 0 || auth["accounts"] is not JsonObject accounts || accounts[active] is not JsonObject account
             || String(account, "refresh_token").Length == 0)
         {
-            context.Out.WriteLine("Not signed in.");
+            context.Out.WriteLine("未登录。");
             return 0;
         }
 
@@ -202,7 +202,7 @@ public static partial class CliSubcommands
         }
 
         WriteJsonAtomic(AuthPath(context), auth);
-        context.Out.WriteLine("Signed out locally, but revocation could not be confirmed. To be sure, disconnect Freehand in ChatGPT Settings > Security and login > Sign in with ChatGPT.");
+        context.Out.WriteLine("已在本地登出，但无法确认授权已撤销。请务必在 ChatGPT Settings > Security and login > Sign in with ChatGPT 中断开 Freehand。");
         return 0;
     }
 
@@ -211,13 +211,13 @@ public static partial class CliSubcommands
         var auth = ReadJson(AuthPath(context));
         if (auth["api_keys"] is not JsonObject keys || !keys.ContainsKey(name))
         {
-            context.Out.WriteLine($"No {label} API key is saved.");
+            context.Out.WriteLine($"没有保存 {label} API 密钥。");
             return 0;
         }
 
         keys.Remove(name);
         WriteJsonAtomic(AuthPath(context), auth);
-        context.Out.WriteLine($"Removed the saved {label} API key.");
+        context.Out.WriteLine($"已删除保存的 {label} API 密钥。");
         return 0;
     }
 }

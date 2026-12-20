@@ -19,7 +19,7 @@ public static partial class CliSubcommands
         var parsed = CliArguments.Acp(args, "freehand");
         if (parsed.Help)
         {
-            context.Out.WriteLine("freehand acp — ACP v1 поверх stdio. Параметры: -m/--model <id>, --base-url <url>, --thinking <уровень>");
+            context.Out.WriteLine("freehand acp —— 基于 stdio 的 ACP v1。参数：-m/--model <id>、--base-url <url>、--thinking <强度>");
             return 0;
         }
 
@@ -43,7 +43,7 @@ public static partial class CliSubcommands
         Uri? endpoint = null;
         if (address.Length > 0 && (!Uri.TryCreate(address, UriKind.Absolute, out endpoint) || endpoint.Scheme is not ("http" or "https")))
         {
-            context.Error.WriteLine($"freehand: неверный адрес API «{address}»");
+            context.Error.WriteLine($"freehand: API 地址「{address}」无效");
             return 2;
         }
 
@@ -61,7 +61,7 @@ public static partial class CliSubcommands
                 "medium" => ReasoningEffort.Medium,
                 "high" => ReasoningEffort.High,
                 "xhigh" or "max" or "extrahigh" => ReasoningEffort.ExtraHigh,
-                _ => throw new ArgumentException($"неверный уровень рассуждений «{thinking}»"),
+                _ => throw new ArgumentException($"推理强度「{thinking}」无效"),
             };
         }
         var mcpNames = (settings["mcp_servers"] as JsonObject)?.Select(p => p.Key).ToList() ?? [];
@@ -105,7 +105,7 @@ public static partial class CliSubcommands
         var parsed = CliArguments.Web(args, "freehand", context.WorkingDirectory);
         if (parsed.Help)
         {
-            context.Out.WriteLine("freehand web — браузерный интерфейс на 127.0.0.1. Параметры: --port <порт>, --no-open, --json, -C <каталог>");
+            context.Out.WriteLine("freehand web —— 127.0.0.1 上的浏览器界面。参数：--port <端口>、--no-open、--json、-C <目录>");
             return 0;
         }
 
@@ -118,7 +118,7 @@ public static partial class CliSubcommands
         var (port, noOpen, json, cwd) = parsed.Value!;
         if (!Directory.Exists(cwd))
         {
-            context.Error.WriteLine($"freehand: рабочий каталог не существует: {cwd}");
+            context.Error.WriteLine($"freehand: 工作目录不存在：{cwd}");
             return 2;
         }
 
@@ -147,8 +147,8 @@ public static partial class CliSubcommands
             }
             else
             {
-                context.Out.WriteLine($"Freehand {version} is at {server.Address}");
-                context.Out.WriteLine("It answers this machine only, and only someone with this address. Ctrl-C stops it.");
+                context.Out.WriteLine($"Freehand {version} 运行在 {server.Address}");
+                context.Out.WriteLine("它只响应本机，且只有持有此地址的人才能访问。按 Ctrl-C 停止。");
                 if (!noOpen)
                 {
                     try
@@ -173,7 +173,7 @@ public static partial class CliSubcommands
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.Net.Sockets.SocketException)
         {
-            context.Error.WriteLine($"freehand: could not listen on 127.0.0.1:{port} ({ex.Message}).");
+            context.Error.WriteLine($"freehand: 无法在 127.0.0.1:{port} 上监听（{ex.Message}）。");
             return 1;
         }
         finally

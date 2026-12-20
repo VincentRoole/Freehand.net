@@ -31,13 +31,13 @@ public static partial class CliSubcommands
                 var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
                 if (!full.StartsWith(home + Path.DirectorySeparatorChar, comparison) && !string.Equals(full, home, comparison))
                 {
-                    actions.Add($"  skipped {label}: it is reached through a link or is not under {home}");
+                    actions.Add($"  已跳过 {label}：它经由链接访问，或不在 {home} 之下");
                     return;
                 }
 
                 var size = DirBytes(full);
                 freed += size;
-                actions.Add($"  {(dry ? "would remove" : "removed")} {label} ({FormatBytes(size)})");
+                actions.Add($"  {(dry ? "将删除" : "已删除")} {label}（{FormatBytes(size)}）");
                 if (!dry)
                 {
                     DeleteTree(home, full);
@@ -92,7 +92,7 @@ public static partial class CliSubcommands
             {
                 if (!knownIds.Contains(Path.GetFileName(entry)))
                 {
-                    Remove(entry, $"trace/{Path.GetFileName(entry)} (orphaned)");
+                    Remove(entry, $"trace/{Path.GetFileName(entry)}（孤儿）");
                 }
             }
         }
@@ -131,7 +131,7 @@ public static partial class CliSubcommands
                     if (target.Length > 0 && !Directory.Exists(target) && !File.Exists(target)
                         && new DateTimeOffset(Directory.GetLastWriteTimeUtc(repo), TimeSpan.Zero) < cutoff)
                     {
-                        Remove(repo, $"snapshots/{Path.GetFileName(repo)} (missing workdir)");
+                        Remove(repo, $"snapshots/{Path.GetFileName(repo)}（工作目录已不存在）");
                     }
                 }
             }
@@ -152,11 +152,11 @@ public static partial class CliSubcommands
                 context.Out.WriteLine(action);
             }
 
-            context.Out.WriteLine($"{(dry ? "Would free" : "Freed")} {FormatBytes(freed)}.");
+            context.Out.WriteLine($"{(dry ? "可释放" : "已释放")} {FormatBytes(freed)}。");
         }
         else
         {
-            context.Out.WriteLine($"Nothing to clean (threshold: {days.ToString("0.###", CultureInfo.InvariantCulture)} days).");
+            context.Out.WriteLine($"没有可清理的内容（阈值：{days.ToString("0.###", CultureInfo.InvariantCulture)} 天）。");
         }
 
         return 0;
@@ -254,7 +254,7 @@ public static partial class CliSubcommands
 
         var platform = OperatingSystem.IsWindows() ? "win32" : OperatingSystem.IsMacOS() ? "darwin" : "linux";
         var version = typeof(CliSubcommands).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
-        context.Out.WriteLine($"Freehand {version} doctor ({platform}, .NET {Environment.Version})");
+        context.Out.WriteLine($"Freehand {version} 自检（{platform}，.NET {Environment.Version}）");
         var git = FindOnPath(context, "git");
         if (git is not null)
         {
@@ -262,7 +262,7 @@ public static partial class CliSubcommands
         }
         else
         {
-            Row(null, "git", "not found (/undo snapshots disabled)");
+            Row(null, "git", "未找到（/undo 快照已禁用）");
         }
 
         string? shellPath;
@@ -275,7 +275,7 @@ public static partial class CliSubcommands
             shellPath = null;
         }
 
-        Row(shellPath is not null, "shell", shellPath ?? "neither bash nor pwsh found on PATH");
+        Row(shellPath is not null, "shell", shellPath ?? "PATH 中既没有 bash 也没有 pwsh");
         var saved = SavedKeys(context);
         var configured = KeyServices.Values.Any(s => !string.IsNullOrEmpty(context.Env(s.Env)) || saved.ContainsKey(s.Env));
         var settings = ReadJson(Path.Combine(context.Home, "config.json"));
@@ -286,7 +286,7 @@ public static partial class CliSubcommands
                          || String(settings, "api_base").Length > 0;
         }
 
-        Row(configured, "credentials", configured ? "configured" : "not configured — run `freehand login` or set an API key");
+        Row(configured, "credentials", configured ? "已配置" : "未配置——请运行 `freehand login` 或设置 API 密钥");
         if (!OperatingSystem.IsWindows())
         {
             foreach (var fileName in new[] { "auth.json", "web.json" })
@@ -296,7 +296,7 @@ public static partial class CliSubcommands
                 {
                     var mode = (int)File.GetUnixFileMode(path) & 0x1FF;
                     var safe = (mode & 0x3F) == 0;
-                    Row(safe, fileName, $"mode 0o{Convert.ToString(mode, 8).PadLeft(3, '0')}" + (safe ? string.Empty : $" (too open; run `chmod 600 {path}`)"));
+                    Row(safe, fileName, $"权限 0o{Convert.ToString(mode, 8).PadLeft(3, '0')}" + (safe ? string.Empty : $"（过于开放；请运行 `chmod 600 {path}`）"));
                 }
             }
         }
@@ -304,10 +304,10 @@ public static partial class CliSubcommands
         var proxies = new[] { "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY" }
             .Select(n => (n, context.Env(n))).Where(p => !string.IsNullOrEmpty(p.Item2))
             .Select(p => $"{p.n}={ProxyDisplay(p.Item2!)}").ToList();
-        Row(true, "proxy", proxies.Count > 0 ? string.Join(", ", proxies) : "none");
-        var editor = !string.IsNullOrEmpty(context.Env("VISUAL")) ? context.Env("VISUAL")! : !string.IsNullOrEmpty(context.Env("EDITOR")) ? context.Env("EDITOR")! : "unset";
-        var clipboard = OperatingSystem.IsMacOS() ? "osascript" : FindOnPath(context, "wl-paste") ?? FindOnPath(context, "xclip") ?? "none";
-        Row(true, "tools", $"editor={editor}, clipboard={clipboard}, node={(FindOnPath(context, "node") is not null ? "yes" : "no")}");
+        Row(true, "proxy", proxies.Count > 0 ? string.Join(", ", proxies) : "无");
+        var editor = !string.IsNullOrEmpty(context.Env("VISUAL")) ? context.Env("VISUAL")! : !string.IsNullOrEmpty(context.Env("EDITOR")) ? context.Env("EDITOR")! : "未设置";
+        var clipboard = OperatingSystem.IsMacOS() ? "osascript" : FindOnPath(context, "wl-paste") ?? FindOnPath(context, "xclip") ?? "无";
+        Row(true, "tools", $"editor={editor}，clipboard={clipboard}，node={(FindOnPath(context, "node") is not null ? "有" : "无")}");
         var sizes = new (string Name, long Bytes)[]
         {
             ("sessions", DirBytes(Path.Combine(context.Home, "sessions"))),
@@ -318,7 +318,7 @@ public static partial class CliSubcommands
         };
         var totalBytes = sizes.Sum(s => s.Bytes);
         var parts = string.Join(", ", sizes.Where(s => s.Bytes > 0).Select(s => $"{s.Name} {FormatBytes(s.Bytes)}"));
-        Row(totalBytes > 1_000_000_000 ? null : true, "disk", (totalBytes > 0 ? $"{FormatBytes(totalBytes)} ({parts})" : "0 B (empty)") + (totalBytes > 1_000_000_000 ? " — run `freehand gc`" : string.Empty));
+        Row(totalBytes > 1_000_000_000 ? null : true, "disk", (totalBytes > 0 ? $"{FormatBytes(totalBytes)} ({parts})" : "0 B（空）") + (totalBytes > 1_000_000_000 ? " —— 请运行 `freehand gc`" : string.Empty));
         return ok ? 0 : 1;
     }
 
@@ -403,9 +403,9 @@ public static partial class CliSubcommands
                 current.Output + Long(meta, "output_tokens"), current.Cost + (meta["cost_usd"] is JsonValue c && c.TryGetValue<double>(out var cost) ? cost : 0));
         }
 
-        context.Out.WriteLine($"Token use in the last {days.ToString("0.###", CultureInfo.InvariantCulture)} days (Freehand sessions)");
+        context.Out.WriteLine($"最近 {days.ToString("0.###", CultureInfo.InvariantCulture)} 天的 Token 用量（Freehand 会话）");
         var width = Math.Max(8, by.Keys.Select(k => k.Length).DefaultIfEmpty(8).Max());
-        context.Out.WriteLine(new string(' ', width) + "  sessions   calls     input  cached    output  est. cost at API prices");
+        context.Out.WriteLine(new string(' ', width) + "  会话数    调用     输入M    缓存      输出M  按 API 价格估算的费用");
         foreach (var (name, totals) in by.OrderByDescending(p => p.Value.Input))
         {
             var cached = totals.Input > 0 ? $"{100.0 * totals.Cached / totals.Input:F0}%" : "-";
@@ -418,7 +418,7 @@ public static partial class CliSubcommands
 
         if (by.Count == 0)
         {
-            context.Out.WriteLine("Nothing recorded in this period.");
+            context.Out.WriteLine("此时间段内没有记录。");
         }
 
         return 0;
@@ -427,13 +427,13 @@ public static partial class CliSubcommands
     private static int Update(CliCommandContext context)
     {
         var version = typeof(CliSubcommands).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
-        context.Out.WriteLine($"Freehand {version}: automatic update is not supported in this build. Update the sources with `git pull` and rebuild (or publish with `dotnet publish`).");
+        context.Out.WriteLine($"Freehand {version}：本构建不支持自动更新。请用 `git pull` 更新源码并重新构建（或用 `dotnet publish` 发布）。");
         return 0;
     }
 
     private static int Limits(CliCommandContext context)
     {
-        context.Error.WriteLine("Plan usage limits are unavailable: the ChatGPT plan sign-in (Freehand.Auth) is not integrated yet.");
+        context.Error.WriteLine("套餐限额暂不可用：尚未接入 ChatGPT 套餐登录（Freehand.Auth）。");
         return 1;
     }
 }

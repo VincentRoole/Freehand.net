@@ -23,23 +23,25 @@ public static partial class CliSubcommands
 
     /// <summary><c>freehand</c> 子命令的帮助。</summary>
     public const string Help = """
-    Подкоманды:
-      login [служба] [--default] [--key-env NAME]  сохранить ключ API в ~/.freehand/auth.json (ChatGPT — нужен Freehand.Auth)
-      logout [служба] [--key-env NAME]              удалить сохранённый ключ
-      status                                        какие учётные данные есть (без показа ключей)
-      models [--provider ИМЯ] [--sync]              модель из окружения/config.json; --sync — встроенный каталог
-      check [--model M] [--base-url URL] [--effort УРОВЕНЬ]  живая проверка крошечным прогоном агента
-      sessions [list|export|rm] [ID] [--all] [--limit N] [-o ФАЙЛ] [--html] [-y]
-      trace [ID] [--request N] [-o ФАЙЛ]            лог вызовов модели (--verify — в freehand-agents)
-      skills                                        навыки, о которых узнает сессия в этой папке
-      mcp [list|add|remove] ...                     MCP-серверы в config.json (tools/call — в freehand-agents)
-      gc [--days N] [--dry-run]                     очистка ~/.freehand
-      doctor                                        офлайн-самопроверка окружения и безопасности
-      stats [--days N] [--by-model]                 расход токенов сессий Freehand
-      limits                                        остаток тарифного плана (нужен Freehand.Auth)
-      update                                        подсказка обновить исходники и пересобрать
-      acp [--model M] [--base-url URL] [--thinking УРОВЕНЬ]  ACP v1 поверх stdio
-      web [--port N] [--no-open] [--json]           браузерный интерфейс на 127.0.0.1
+    子命令：
+      login [服务] [--default] [--key-env NAME]     把 API 密钥保存到 ~/.freehand/auth.json（ChatGPT 登录需要 Freehand.Auth）
+      logout [服务] [--key-env NAME]                删除已保存的密钥
+      status                                        列出已有的凭据（不显示密钥本身）
+      models [--provider 名称] [--sync]             环境变量/config.json 中的模型；--sync 为内置目录
+      check [--model M] [--base-url URL] [--effort 强度]
+                                                    通过一次微型智能体试运行做在线检查
+      sessions [list|export|rm] [ID] [--all] [--limit N] [-o 文件] [--html] [-y]
+      trace [ID] [--request N] [-o 文件]            模型调用日志（--verify 在 freehand-agents 中）
+      skills                                        此目录中的会话能发现的技能
+      mcp [list|add|remove] ...                     config.json 中的 MCP 服务器（tools/call 在 freehand-agents 中）
+      gc [--days N] [--dry-run]                     清理 ~/.freehand
+      doctor                                        离线自检环境与安全设置
+      stats [--days N] [--by-model]                 Freehand 会话的 Token 用量
+      limits                                        套餐限额余量（需要 Freehand.Auth）
+      update                                        提示更新源码并重新构建
+      acp [--model M] [--base-url URL] [--thinking 强度]
+                                                    基于 stdio 的 ACP v1
+      web [--port N] [--no-open] [--json]           127.0.0.1 上的浏览器界面
     """;
 
     private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, WriteIndented = true };

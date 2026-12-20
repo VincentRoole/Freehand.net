@@ -61,44 +61,43 @@ internal class Program
         }
 
         const string Help = """
-    freehand — агент с одним средством оболочки, собственным файлом контекста и счётчиком.
+    freehand —— 只有一个 shell 工具、自己的上下文文件和一个计数器的智能体。
 
-    Использование:
-      freehand -p "задача"      выполнить задачу без диалога: активность в stderr, итог в stdout
-      freehand                  интерактивный режим: задача — строка ввода; exit или Ctrl+Z/Ctrl+D — выход
-      freehand kv <команда>     хранилище ключей Valkey без модели: get, set, del, list (freehand kv --help)
-      freehand <подкоманда> ... login, status, models, check, sessions, trace, skills, mcp, gc, doctor, stats,
-                                update, acp, web — см. ниже
+    用法：
+      freehand -p "任务"            不进入对话，直接执行任务：过程输出到 stderr，结果输出到 stdout
+      freehand                      交互模式：每行输入一个任务；exit 或 Ctrl+Z/Ctrl+D 退出
+      freehand kv <命令>            不依赖模型的 Valkey 键值存储：get、set、del、list（freehand kv --help）
+      freehand <子命令> ...         login、status、models、check、sessions、trace、skills、mcp、gc、doctor、stats、
+                                update、acp、web——见下文
 
-    Параметры:
-      -p, --prompt <текст>      задача (headless)
-      -m, --model <id>          модель (или FREEHAND_MODEL / OPENAI_MODEL)
-          --base-url <url>      OpenAI-совместимый endpoint, например http://localhost:11434/v1
-                                (или FREEHAND_BASE_URL / OPENAI_BASE_URL; по умолчанию api.openai.com)
-      -C, --workdir <каталог>   папка проекта (по умолчанию текущая)
-          --session <каталог>   каталог сессии с context.json; существующий — продолжить
-                                (по умолчанию <FREEHAND_HOME>/sessions/<дата-время>, FREEHAND_HOME — ~/.freehand)
-          --timeout <сек>       таймаут команды по умолчанию (120)
-          --context-window <n>  окно контекста модели — для строки счётчика
-          --price-in <цена>     цена миллиона входных токенов — включает стоимость в счётчике
-          --price-out <цена>    цена миллиона выходных токенов
-          --price-cached <цена> цена миллиона кэшированных входных токенов
-          --no-memory           без памяти: глобальный <FREEHAND_HOME>/MEMORY.md и проектный
-                                <проект>/.freehand/MEMORY.md не читаются
-          --sandbox             песочница записи ОС для команд модели: писать можно только в рабочий и сеансный
-                                каталоги (Linux: bwrap, macOS: sandbox-exec); в Windows включённая песочница —
-                                ошибка до запуска команд; то же, что sandbox: true в config.json
-      -h, --help                эта справка
+    参数：
+      -p, --prompt <文本>         要执行的任务（无头模式）
+      -m, --model <id>            模型（或 FREEHAND_MODEL / OPENAI_MODEL）
+      --base-url <url>        OpenAI 兼容端点，例如 http://localhost:11434/v1
+                              （或 FREEHAND_BASE_URL / OPENAI_BASE_URL；默认为 api.openai.com）
+      -C, --workdir <目录>        项目目录（默认为当前目录）
+      --session <目录>        含 context.json 的会话目录；已存在则继续
+                              （默认为 <FREEHAND_HOME>/sessions/<日期-时间>，FREEHAND_HOME 为 ~/.freehand）
+      --timeout <秒>          默认的命令超时（120）
+      --context-window <n>    模型的上下文窗口——用于计数器行
+      --price-in <价格>       每百万输入 Token 的价格——在计数器中显示费用
+      --price-out <价格>      每百万输出 Token 的价格
+      --price-cached <价格>   每百万缓存输入 Token 的价格
+      --no-memory             不使用记忆：不读取全局 <FREEHAND_HOME>/MEMORY.md 与项目
+                              <项目>/.freehand/MEMORY.md
+      --sandbox               为模型命令启用操作系统写沙箱：只能写工作目录与会话目录
+                              （Linux 用 bwrap，macOS 用 sandbox-exec）；Windows 上启用沙箱会在
+                              执行任何命令前报错；等同于 config.json 中的 sandbox: true
+      -h, --help                  显示这份帮助
 
-    Ключ API — только из переменной окружения FREEHAND_API_KEY или OPENAI_API_KEY
-    (для локального сервера без ключа задайте любое значение).
+    API 密钥只从环境变量 FREEHAND_API_KEY 或 OPENAI_API_KEY 读取
+    （对于不需要密钥的本地服务器，随便填一个值即可）。
 
-    Valkey: FREEHAND_VALKEY=<host:port> включает хранилище — память синхронизируется с ним до сессии и после
-    каждой задачи, у модели появляется подкоманда kv; пароль — FREEHAND_VALKEY_PASSWORD. Сервер недоступен —
-    работа идёт на файлах.
+    Valkey：FREEHAND_VALKEY=<host:port> 启用存储——会话开始前与每个任务结束后同步记忆，
+    模型会得到 kv 子命令；密码为 FREEHAND_VALKEY_PASSWORD。服务器不可用时直接在文件上运行。
 
-    Внимание: по умолчанию песочницы нет — команды модели выполняются с правами текущего пользователя.
-    --sandbox ограничивает запись рабочим и сеансным каталогами (чтение не ограничивается).
+    注意：默认没有沙箱——模型命令以当前用户的权限执行。
+    --sandbox 把写入限制在工作目录与会话目录内（不限制读取）。
     """;
 
         // freehand 的 Valkey 仅从环境变量获取（没有设置文件）；freehand 没有技能（skill）.
@@ -141,21 +140,21 @@ internal class Program
         if (string.IsNullOrWhiteSpace(key))
         {
             Console.Error.WriteLine(
-                "freehand: не задан ключ API. Задайте переменную окружения FREEHAND_API_KEY или OPENAI_API_KEY "
-                + "(для локального сервера без ключа — любое значение). Справка: freehand --help");
+                "freehand: 未设置 API 密钥。请设置环境变量 FREEHAND_API_KEY 或 OPENAI_API_KEY "
+                + "（对于不需要密钥的本地服务器，随便填一个值即可）。帮助：freehand --help");
             return 2;
         }
 
         if (string.IsNullOrWhiteSpace(model))
         {
-            Console.Error.WriteLine("freehand: не задана модель: --model <id> или переменная FREEHAND_MODEL. Справка: freehand --help");
+            Console.Error.WriteLine("freehand: 未设置模型：请用 --model <id> 或环境变量 FREEHAND_MODEL 指定。帮助：freehand --help");
             return 2;
         }
 
         Uri? endpoint = null;
         if (!string.IsNullOrWhiteSpace(baseUrl) && !Uri.TryCreate(baseUrl, UriKind.Absolute, out endpoint))
         {
-            Console.Error.WriteLine($"freehand: неверный --base-url «{baseUrl}».");
+            Console.Error.WriteLine($"freehand: --base-url「{baseUrl}」无效。");
             return 2;
         }
 
@@ -182,23 +181,23 @@ internal class Program
             {
                 try
                 {
-                    Console.Error.WriteLine("Do you trust the files in this folder?");
+                    Console.Error.WriteLine("你信任此目录中的文件吗？");
                     Console.Error.WriteLine($"  {ProjectContext.ProjectKey(workingDirectory)}");
-                    Console.Error.WriteLine("  Either way, commands run with your permissions: Freehand has no sandbox. "
-                                            + "Use a container for code you do not trust.");
-                    Console.Error.Write("Trust this folder? [y/N] ");
+                    Console.Error.WriteLine("  无论选择如何，命令都以你的权限运行：Freehand 没有沙箱。"
+                                            + "对不信任的代码请使用容器。");
+                    Console.Error.Write("信任此目录？[y/N] ");
                     var answer = Console.ReadLine();
                     if (answer is null)
                     {
                         return 0;
                     }
 
-                    trusted = answer.Trim().ToLowerInvariant() is "y" or "yes" or "д" or "да";
+                    trusted = answer.Trim().ToLowerInvariant() is "y" or "yes" or "是";
                     ProjectContext.SetTrust(home, workingDirectory, trusted);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
-                    Console.Error.WriteLine($"freehand: не удалось запомнить доверие к папке: {ex.Message}");
+                    Console.Error.WriteLine($"freehand: 无法记住对此目录的信任：{ex.Message}");
                     trusted = false;
                 }
             }
@@ -210,8 +209,8 @@ internal class Program
         else if (!trusted && ProjectContext.ProjectFiles(workingDirectory).Count > 0)
         {
             Console.Error.WriteLine(
-                "This folder is not trusted, so its AGENTS.md and project skills are left out. "
-                + "To load them, run `freehand` here once and trust the folder.");
+                "此目录未受信任，因此不载入它的 AGENTS.md 与项目技能。"
+                + "要载入它们，请在此目录运行一次 `freehand` 并信任该目录。");
         }
 
         // Valkey —— 在创建代理之前：首次同步可能会从服务器获取记忆.
@@ -266,7 +265,7 @@ internal class Program
                 ModelTextEvent m => m.Text,
                 CommandStartedEvent c => $"$ {c.Command.ReplaceLineEndings(" ↵ ")}" + (c.Description is { } d ? $"   # {d}" : ""),
                 CommandFinishedEvent f => "  " + f.ModelText[(f.ModelText.LastIndexOf('\n') + 1)..],
-                ContextEditedEvent x => $"[контекст изменён: {x.MessagesBefore} -> {x.MessagesAfter} сообщений]",
+                ContextEditedEvent x => $"[上下文已修改：{x.MessagesBefore} -> {x.MessagesAfter} 条消息]",
                 MeterEvent m => m.Line,
                 _ => null,
             };
@@ -276,15 +275,15 @@ internal class Program
             }
         };
 
-        Console.Error.WriteLine($"freehand: модель {model}, оболочка {agent.Shell.Name} ({agent.Shell.ExecutablePath}), "
-                                + $"контекст {agent.ContextPath}");
-        Console.Error.WriteLine($"freehand: проект — {Path.GetFullPath(workdir ?? Environment.CurrentDirectory)}");
+        Console.Error.WriteLine($"freehand: 模型 {model}，shell {agent.Shell.Name}（{agent.Shell.ExecutablePath}），"
+                                + $"上下文 {agent.ContextPath}");
+        Console.Error.WriteLine($"freehand: 项目目录：{Path.GetFullPath(workdir ?? Environment.CurrentDirectory)}");
         // 记忆文件的路径和大小，不包含内容.
-        string MemoryInfo(string? path) => path is null ? "нет" : File.Exists(path) ? $"{path} ({new FileInfo(path).Length} байт)" : $"{path} (нет файла)";
+        string MemoryInfo(string? path) => path is null ? "无" : File.Exists(path) ? $"{path}（{new FileInfo(path).Length} 字节）" : $"{path}（文件不存在）";
         Console.Error.WriteLine(noMemory
-            ? "freehand: память выключена (--no-memory)"
-            : $"freehand: память — глобальная {MemoryInfo(FreehandPaths.GlobalMemory(FreehandPaths.Home()))}, "
-              + $"проектная {MemoryInfo(FreehandPaths.ProjectMemory(Path.GetFullPath(workdir ?? Environment.CurrentDirectory)))}");
+            ? "freehand: 记忆已关闭（--no-memory）"
+            : $"freehand: 记忆——全局 {MemoryInfo(FreehandPaths.GlobalMemory(FreehandPaths.Home()))}，"
+              + $"项目 {MemoryInfo(FreehandPaths.ProjectMemory(Path.GetFullPath(workdir ?? Environment.CurrentDirectory)))}");
 
         CancellationTokenSource? running = null;
         Console.CancelKeyPress += (_, e) =>
@@ -310,19 +309,19 @@ internal class Program
                 }
 
                 Console.Error.WriteLine(result.Status == "error"
-                    ? $"freehand: ошибка: {result.Summary}"
+                    ? $"freehand: 错误：{result.Summary}"
                     : $"freehand: {result.Summary}");
                 return 1;
             }
             catch (OperationCanceledException)
             {
-                Console.Error.WriteLine("freehand: прервано.");
+                Console.Error.WriteLine("freehand: 已中断。");
                 return 130;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // 模型请求或输入输出失败 —— 显示消息但不输出堆栈跟踪.
-                Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
+                Console.Error.WriteLine($"freehand: 错误：{(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
                 return 1;
             }
             finally
@@ -352,23 +351,23 @@ internal class Program
             running = new CancellationTokenSource();
             try
             {
-                // 回答已通过 ModelTextEvent 事件显示；此处仅显示停止或错误消息е
+                // 回答已通过 ModelTextEvent 事件显示；此处仅显示停止或错误消息。
                 var result = await agent.RunTurnAsync(line, running.Token);
                 if (result.Status is not ("done" or "replied"))
                 {
                     Console.Error.WriteLine(result.Status == "error"
-                        ? $"freehand: ошибка: {result.Summary}"
+                        ? $"freehand: 错误：{result.Summary}"
                         : $"freehand: {result.Summary}");
                 }
             }
             catch (OperationCanceledException)
             {
-                Console.Error.WriteLine("[прервано]");
+                Console.Error.WriteLine("[已中断]");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // 模型请求或输入输出失败 —— 显示消息但不输出堆栈跟踪.
-                Console.Error.WriteLine($"freehand: ошибка: {(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
+                Console.Error.WriteLine($"freehand: 错误：{(ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message)}");
             }
             finally
             {

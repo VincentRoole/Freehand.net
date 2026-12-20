@@ -27,7 +27,7 @@ public static partial class CliSubcommands
         {
             // tools/call 在 freehand-agents 中启动 ModelContextProtocol 的 MCP 客户端；CLI 将命令传递给它。
             return ForwardToHost(["mcp", .. args], context,
-                "freehand mcp tools/call требуется freehand-agents (MCP-клиент живёт там).");
+                "freehand mcp tools/call 需要 freehand-agents（MCP 客户端在那里）。");
         }
 
         var configPath = Path.Combine(context.Home, "config.json");
@@ -56,7 +56,7 @@ public static partial class CliSubcommands
 
             if (Known().Count == 0)
             {
-                context.Out.WriteLine("No MCP servers. Add one with `freehand mcp add NAME -- COMMAND [ARGS...]` or `freehand mcp add NAME --url URL`.");
+                context.Out.WriteLine("没有 MCP 服务器。可用 `freehand mcp add NAME -- COMMAND [ARGS...]` 或 `freehand mcp add NAME --url URL` 添加。");
             }
 
             return 0;
@@ -76,8 +76,8 @@ public static partial class CliSubcommands
             raw[server.Name] = spec;
             settings["mcp_servers"] = raw;
             WriteJsonAtomic(configPath, settings);
-            context.Out.WriteLine($"Added {server.Name}: {DescribeMcp(spec)}");
-            context.Out.WriteLine($"New sessions are told about it; `freehand mcp tools {server.Name}` checks that it answers.");
+            context.Out.WriteLine($"已添加 {server.Name}：{DescribeMcp(spec)}");
+            context.Out.WriteLine($"新会话会得知该服务器；`freehand mcp tools {server.Name}` 可检查它是否响应。");
             return 0;
         }
 
@@ -85,24 +85,24 @@ public static partial class CliSubcommands
         {
             if (before.Count < 2)
             {
-                context.Error.WriteLine("freehand: укажите имя сервера: mcp remove NAME");
+                context.Error.WriteLine("freehand: 请指定服务器名：mcp remove NAME");
                 return 2;
             }
 
             if (!raw.ContainsKey(before[1]))
             {
-                context.Error.WriteLine($"No MCP server is called '{before[1]}'.");
+                context.Error.WriteLine($"没有名为「{before[1]}」的 MCP 服务器。");
                 return 1;
             }
 
             raw.Remove(before[1]);
             settings["mcp_servers"] = raw;
             WriteJsonAtomic(configPath, settings);
-            context.Out.WriteLine($"Removed {before[1]}.");
+            context.Out.WriteLine($"已删除 {before[1]}。");
             return 0;
         }
 
-        context.Error.WriteLine($"freehand: неизвестная команда mcp «{action}». Доступно: list, add, remove; tools и call — в freehand-agents");
+        context.Error.WriteLine($"freehand: 未知的 mcp 子命令「{action}」。可用：list、add、remove；tools 与 call 在 freehand-agents 中");
         return 2;
     }
 }

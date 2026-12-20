@@ -31,7 +31,7 @@ public sealed record CliOptions(
         decimal? priceIn = null, priceOut = null, priceCached = null;
         var noMemory = false;
         var sandbox = false;
-        string Fail(string message) => $"{program}: {message}. Справка: {program} --help";
+        string Fail(string message) => $"{program}: {message}。帮助：{program} --help";
 
         for (var i = 0; i < args.Count; i++)
         {
@@ -50,7 +50,7 @@ public sealed record CliOptions(
 
             if (i + 1 >= args.Count)
             {
-                return ParseResult<CliOptions>.Fail(Fail($"после {name} нужно значение"));
+                return ParseResult<CliOptions>.Fail(Fail($"参数 {name} 后面要跟一个值"));
             }
 
             var value = args[++i];
@@ -69,18 +69,18 @@ public sealed record CliOptions(
                     case "--price-out": priceOut = decimal.Parse(value, CultureInfo.InvariantCulture); break;
                     case "--price-cached": priceCached = decimal.Parse(value, CultureInfo.InvariantCulture); break;
                     default:
-                        return ParseResult<CliOptions>.Fail(Fail($"неизвестный параметр {name}"));
+                        return ParseResult<CliOptions>.Fail(Fail($"未知参数 {name}"));
                 }
             }
             catch (Exception ex) when (ex is FormatException or OverflowException)
             {
-                return ParseResult<CliOptions>.Fail(Fail($"неверное значение «{value}» для {name}"));
+                return ParseResult<CliOptions>.Fail(Fail($"参数 {name} 的值「{value}」无效"));
             }
         }
 
         if (priceIn is null != priceOut is null)
         {
-            return ParseResult<CliOptions>.Fail(Fail("цены задаются парой: --price-in и --price-out"));
+            return ParseResult<CliOptions>.Fail(Fail("价格必须成对给出：--price-in 与 --price-out"));
         }
 
         return ParseResult<CliOptions>.Ok(new CliOptions(

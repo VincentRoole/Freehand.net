@@ -47,12 +47,12 @@ public sealed class CliSubcommandTests : IDisposable
         Assert.True(CliSubcommands.IsCommand("status"));
         var env = this.Context(new() { ["OPENAI_API_KEY"] = "k" });
         Assert.Equal(0, await CliSubcommands.RunAsync(["status"], env));
-        Assert.Contains("API key OPENAI_API_KEY: environment", Out(env));
-        Assert.Contains("Provider of new sessions: openai-responses", Out(env));
+        Assert.Contains("API 密钥 OPENAI_API_KEY：环境变量", Out(env));
+        Assert.Contains("新会话的提供方：openai-responses", Out(env));
 
         var none = this.Context();
         Assert.Equal(1, await CliSubcommands.RunAsync(["status"], none));
-        Assert.Contains("Not signed in with ChatGPT", Out(none));
+        Assert.Contains("未登录 ChatGPT", Out(none));
     }
 
     [Fact]
@@ -60,8 +60,8 @@ public sealed class CliSubcommandTests : IDisposable
     {
         var login = this.Context(input: "sk-cli-secret\n");
         Assert.Equal(0, await CliSubcommands.RunAsync(["login", "openai", "--default"], login));
-        Assert.Contains("Saved in", Out(login));
-        Assert.Contains("New sessions use OpenAI.", Out(login));
+        Assert.Contains("已保存到", Out(login));
+        Assert.Contains("新会话使用 OpenAI。", Out(login));
         Assert.DoesNotContain("sk-cli-secret", Out(login) + Err(login));
         var config = JsonNode.Parse(File.ReadAllText(Path.Combine(this.home, "config.json")))!.AsObject();
         Assert.Equal("openai-responses", config["provider"]!.GetValue<string>());
@@ -69,12 +69,12 @@ public sealed class CliSubcommandTests : IDisposable
 
         var status = this.Context();
         Assert.Equal(0, await CliSubcommands.RunAsync(["status"], status));
-        Assert.Contains("API key OPENAI_API_KEY: saved", Out(status));
+        Assert.Contains("API 密钥 OPENAI_API_KEY：已保存", Out(status));
         Assert.DoesNotContain("sk-cli-secret", Out(status));
 
         var logout = this.Context();
         Assert.Equal(0, await CliSubcommands.RunAsync(["logout", "openai"], logout));
-        Assert.Contains("Removed the saved OpenAI API key.", Out(logout));
+        Assert.Contains("已删除保存的 OpenAI API 密钥。", Out(logout));
         Assert.Equal(1, await CliSubcommands.RunAsync(["status"], this.Context()));
     }
 
@@ -87,12 +87,12 @@ public sealed class CliSubcommandTests : IDisposable
 
         var sync = this.Context();
         Assert.Equal(0, await CliSubcommands.RunAsync(["models", "--sync"], sync));
-        Assert.Contains("Synced", Out(sync));
+        Assert.Contains("已将", Out(sync));
         Assert.True(File.Exists(Path.Combine(this.home, "models.json")));
 
         var empty = this.Context();
         Assert.Equal(1, await CliSubcommands.RunAsync(["models"], empty));
-        Assert.Contains("модель не задана", Err(empty));
+        Assert.Contains("未设置模型", Err(empty));
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class CliSubcommandTests : IDisposable
     {
         var add = this.Context();
         Assert.Equal(0, await CliSubcommands.RunAsync(["mcp", "add", "docs", "--url", "https://example.com/mcp"], add));
-        Assert.Contains("Added docs: https://example.com/mcp", Out(add));
+        Assert.Contains("已添加 docs：https://example.com/mcp", Out(add));
         var addStdio = this.Context();
         Assert.Equal(0, await CliSubcommands.RunAsync(["mcp", "add", "files", "--", "node", "server.js"], addStdio));
         var list = this.Context();
@@ -109,7 +109,7 @@ public sealed class CliSubcommandTests : IDisposable
         Assert.Contains("files  node server.js", Out(list));
         var remove = this.Context();
         Assert.Equal(0, await CliSubcommands.RunAsync(["mcp", "remove", "docs"], remove));
-        Assert.Contains("Removed docs.", Out(remove));
+        Assert.Contains("已删除 docs。", Out(remove));
         Assert.Equal(1, await CliSubcommands.RunAsync(["mcp", "remove", "docs"], this.Context()));
 
         var tools = this.Context();
@@ -135,8 +135,8 @@ public sealed class CliSubcommandTests : IDisposable
         var list = this.Context();
         Assert.Equal(0, await CliSubcommands.RunAsync(["sessions"], list));
         Assert.Contains("20260101-010101-aaaa", Out(list));
-        Assert.Contains("2 calls", Out(list));
-        Assert.Contains("1.00M in", Out(list));
+        Assert.Contains("2 次调用", Out(list));
+        Assert.Contains("1.00M 输入", Out(list));
         Assert.Contains("My title", Out(list));
 
         var output = Path.Combine(this.root, "export.md");
@@ -162,7 +162,7 @@ public sealed class CliSubcommandTests : IDisposable
         Directory.CreateDirectory(Path.Combine(this.home, "trace", "orphan"));
         var gc = this.Context();
         Assert.Equal(0, await CliSubcommands.RunAsync(["gc", "--dry-run"], gc));
-        Assert.Contains("would remove trace/orphan (orphaned)", Out(gc));
+        Assert.Contains("将删除 trace/orphan（孤儿）", Out(gc));
         Assert.True(Directory.Exists(Path.Combine(this.home, "trace", "orphan")));
         Assert.Equal(0, await CliSubcommands.RunAsync(["gc"], this.Context()));
         Assert.False(Directory.Exists(Path.Combine(this.home, "trace", "orphan")));
