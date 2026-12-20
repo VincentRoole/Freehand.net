@@ -115,8 +115,16 @@ internal static class ContextCompaction
         }
     }
 
-    /// <summary>估算消息的令牌数（字符数 / 4；图片按 4800 字符计算）。</summary>
-    internal static int EstimateMessage(ChatMessage item)
+    /// <summary>估算单条消息的令牌数（字符数 / 4；图片按 4800 字符计算），每条消息单独取整。</summary>
+    internal static int EstimateMessage(ChatMessage item) => Tokens(Chars(item));
+
+    /// <summary>估算消息列表的令牌数（字符数 / 4）：先求总和再取整。</summary>
+    internal static int EstimateItems(IReadOnlyList<ChatMessage> items) => Tokens(items.Sum(Chars));
+
+    private static int Tokens(int chars) => (chars + 3) / 4;
+
+    /// <summary>消息的字符数：文本与推理按长度，工具调用按名称加参数 JSON，图片与 URI 按 4800。</summary>
+    private static int Chars(ChatMessage item)
     {
         var chars = 0;
         foreach (var content in item.Contents)
@@ -144,46 +152,11 @@ internal static class ContextCompaction
             }
         }
 
-        return (chars + 3) / 4;
-    }
-
-    /// <summary>估算消息列表的令牌数。</summary>
-    internal static int EstimateItems(IReadOnlyList<ChatMessage> items)
-    {
-        var total = 0;
-        foreach (var item in items)
-        {
-            foreach (var content in item.Contents)
-            {
-                switch (content)
-                {
-                    case TextContent text:
-                        total += text.Text?.Length ?? 0;
-                        break;
-                    case TextReasoningContent reasoning:
-                        total += reasoning.Text?.Length ?? 0;
-                        break;
-                    case FunctionCallContent call:
-                        total += (call.Name?.Length ?? 0) + ArgumentsJson(call).Length;
-                        break;
-                    case FunctionResultContent result:
-                        total += ResultText(result.Result).Length;
-                        break;
-                    case DataContent or UriContent:
-                        total += 4800;
-                        break;
-                    default:
-                        total += content.ToString()?.Length ?? 0;
-                        break;
-                }
-            }
-        }
-
-        return (total + 3) / 4;
+        return chars;
     }
 
     /// <summary>估算文本的令牌数。</summary>
-    internal static int EstimateText(string text) => (text.Length + 3) / 4;
+    internal static int EstimateText(string text) => Tokens(text.Length);
 
     /// <summary>基于设置和上下文窗口的压缩阈值。</summary>
     internal static int? Threshold(CompactionOptions settings, int? contextWindow)
@@ -253,40 +226,74 @@ internal static class ContextCompaction
     /// </summary>
     internal static Plan? Prepare(IReadOnlyList<ChatMessage> items, int keepTokens)
     {
-        var previous = items.Count > 0 ? Text(items[0]) : string.Empty;
-        var start = previous.StartsWith(Prefix, StringComparison.Ordinal) && previous.EndsWith(Suffix, StringComparison.Ordinal) ? 1 : 0;
-        previous = start == 1 ? previous[Prefix.Length..^Suffix.Length] : string.Empty;
-
-        var pending = new HashSet<string>(StringComparer.Ordinal);
-        var valid = new List<int>();
-        for (var i = 0; i < items.Count; i++)
-        {
-            var (calls, results) = CallsAndResults(items[i]);
-            var before = i > 0 ? items[i - 1] : null;
-            var assistant = items[i].Role == ChatRole.Assistant;
-            var continuation = before is not null && before.Role == ChatRole.Assistant;
-            if (i >= start && pending.Count == 0 && results.Count == 0
-                && (IsUserStart(items[i]) || (assistant && !continuation)))
-            {
-                valid.Add(i);
-            }
-
-            foreach (var call in calls)
-            {
-                pending.Add(call);
-            }
-
-            foreach (var result in results)
-            {
-                pending.Remove(result);
-            }
-        }
-
-        if (pending.Count > 0)
+        var (start, previous) = PreviousSummary(items);
+        var candidates = CutCandidates(items, start);
+        if (candidates is null)
         {
             return null;
         }
 
+        var target = LastKeptIndex(items, start, keepTokens);
+        var cuttable = candidates.Where(i => i > start && i <= target).ToList();
+        if (cuttable.Count == 0)
+        {
+            return null;
+        }
+
+        var cut = cuttable[^1];
+        var turnStart = TurnStart(items, start, cut);
+        // 切点落在回合中间（助手消息）时，这个回合的开头部分单独做一次“任务开头”摘要。
+        var split = !IsUserStart(items[cut]) && turnStart < cut;
+        return new Plan(
+            cut,
+            previous,
+            items.Skip(start).Take((split ? turnStart : cut) - start).ToList(),
+            split ? items.Skip(turnStart).Take(cut - turnStart).ToList() : [],
+            items.Skip(cut).ToList());
+    }
+
+    /// <summary>第一条消息若是上一次的摘要（<see cref="Prefix"/>…<see cref="Suffix"/>），从它之后开始并取出摘要文字。</summary>
+    private static (int Start, string Previous) PreviousSummary(IReadOnlyList<ChatMessage> items)
+    {
+        if (items.Count == 0)
+        {
+            return (0, string.Empty);
+        }
+
+        var text = Text(items[0]);
+        return text.StartsWith(Prefix, StringComparison.Ordinal) && text.EndsWith(Suffix, StringComparison.Ordinal)
+            ? (1, text[Prefix.Length..^Suffix.Length])
+            : (0, string.Empty);
+    }
+
+    /// <summary>
+    /// 可以作为切点的消息下标：从 <paramref name="start"/> 起的回合边界（用户开头，或前面不是助手的助手消息），
+    /// 且此刻没有未闭合的工具调用、消息本身不带工具结果。有调用从未闭合时为 <see langword="null"/>。
+    /// </summary>
+    private static List<int>? CutCandidates(IReadOnlyList<ChatMessage> items, int start)
+    {
+        var pending = new HashSet<string>(StringComparer.Ordinal);
+        var candidates = new List<int>();
+        for (var i = 0; i < items.Count; i++)
+        {
+            var (calls, results) = CallsAndResults(items[i]);
+            var continuation = i > 0 && items[i - 1].Role == ChatRole.Assistant;
+            if (i >= start && pending.Count == 0 && results.Count == 0
+                && (IsUserStart(items[i]) || (items[i].Role == ChatRole.Assistant && !continuation)))
+            {
+                candidates.Add(i);
+            }
+
+            pending.UnionWith(calls);
+            pending.ExceptWith(results);
+        }
+
+        return pending.Count > 0 ? null : candidates;
+    }
+
+    /// <summary>从末尾累计到 <paramref name="keepTokens"/> 为止的消息下标：切点不能晚于它。</summary>
+    private static int LastKeptIndex(IReadOnlyList<ChatMessage> items, int start, int keepTokens)
+    {
         var total = 0;
         var target = items.Count;
         for (var i = items.Count - 1; i >= start; i--)
@@ -299,13 +306,12 @@ internal static class ContextCompaction
             }
         }
 
-        var candidates = valid.Where(i => i > start && i <= target).ToList();
-        if (candidates.Count == 0)
-        {
-            return null;
-        }
+        return target;
+    }
 
-        var cut = candidates[^1];
+    /// <summary>包含下标 <paramref name="cut"/> 的回合的第一条消息下标。</summary>
+    private static int TurnStart(IReadOnlyList<ChatMessage> items, int start, int cut)
+    {
         var turnStart = start;
         for (var i = start; i <= cut; i++)
         {
@@ -315,13 +321,7 @@ internal static class ContextCompaction
             }
         }
 
-        var split = !IsUserStart(items[cut]) && turnStart < cut;
-        return new Plan(
-            cut,
-            previous,
-            items.Skip(start).Take((split ? turnStart : cut) - start).ToList(),
-            split ? items.Skip(turnStart).Take(cut - turnStart).ToList() : [],
-            items.Skip(cut).ToList());
+        return turnStart;
     }
 
     /// <summary>用于摘要提示词的对话：只读，不会修改保留的消息。</summary>
@@ -345,24 +345,19 @@ internal static class ContextCompaction
 
             foreach (var result in results)
             {
-                var output = ResultText(result.Result);
-                if (output.Length > 2000)
-                {
-                    output = output[..2000] + $"\n[... {output.Length - 2000} more characters truncated]";
-                }
-
-                lines.Add("[Tool result]: " + output);
+                lines.Add("[Tool result]: " + Truncated(ResultText(result.Result)));
             }
         }
 
         return string.Join("\n\n", lines);
     }
 
-    private static string Title(ChatRole role)
-    {
-        var value = role.Value;
-        return value.Length == 0 ? "User" : char.ToUpperInvariant(value[0]) + value[1..];
-    }
+    /// <summary>工具结果超过 2000 个字符时截断，并注明省略了多少。</summary>
+    private static string Truncated(string output) =>
+        output.Length > 2000 ? output[..2000] + $"\n[... {output.Length - 2000} more characters truncated]" : output;
+
+    /// <summary>角色名首字母大写（<c>user</c> → <c>User</c>）。</summary>
+    private static string Title(ChatRole role) => char.ToUpperInvariant(role.Value[0]) + role.Value[1..];
 
     /// <summary>摘要请求提示词：历史记录、上一次摘要和要求的格式。</summary>
     internal static string Prompt(IReadOnlyList<ChatMessage> items, string previous = "", bool split = false)

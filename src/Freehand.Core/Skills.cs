@@ -123,94 +123,85 @@ public sealed class SkillRegistry
     {
         var projectRoot = Path.Combine(workingDirectory, ".freehand", "skills");
         var globalRoot = string.IsNullOrWhiteSpace(freehandHome) ? null : Path.Combine(freehandHome, "skills");
-
-        var roots = new List<string>
+        var visitedRoots = new HashSet<string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var found = new List<SkillDefinition>();
+        foreach (var root in Roots(workingDirectory, globalRoot, extraDirectories))
         {
-            projectRoot,
-            Path.Combine(workingDirectory, ".claude", "skills"),
-            Path.Combine(workingDirectory, ".agents", "skills"),
-        };
+            var fullRoot = Path.GetFullPath(root);
+            if (visitedRoots.Add(fullRoot) && Directory.Exists(fullRoot))
+            {
+                FindInRoot(fullRoot, found);
+            }
+        }
 
-        if (!string.IsNullOrWhiteSpace(globalRoot))
+        return new SkillRegistry(found, projectRoot, globalRoot);
+    }
+
+    /// <summary>技能目录的查找顺序：项目的三个标准目录、全局目录、<c>~/.agents/skills</c>，然后是附加路径（相对路径基于工作目录）。</summary>
+    private static IEnumerable<string> Roots(string workingDirectory, string? globalRoot, IEnumerable<string>? extraDirectories)
+    {
+        yield return Path.Combine(workingDirectory, ".freehand", "skills");
+        yield return Path.Combine(workingDirectory, ".claude", "skills");
+        yield return Path.Combine(workingDirectory, ".agents", "skills");
+        if (globalRoot is not null)
         {
-            roots.Add(globalRoot);
+            yield return globalRoot;
         }
 
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrWhiteSpace(profile))
         {
-            roots.Add(Path.Combine(profile, ".agents", "skills"));
+            yield return Path.Combine(profile, ".agents", "skills");
         }
 
-        if (extraDirectories is not null)
+        if (extraDirectories is null)
         {
-            foreach (var dir in extraDirectories)
-            {
-                if (!string.IsNullOrWhiteSpace(dir))
-                {
-                    roots.Add(Path.IsPathRooted(dir) ? dir : Path.Combine(workingDirectory, dir));
-                }
-            }
+            yield break;
         }
 
-        var found = new List<SkillDefinition>();
-        var visitedRoots = new HashSet<string>(
-            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-
-        foreach (var root in roots)
+        foreach (var dir in extraDirectories)
         {
-            var fullRoot = Path.GetFullPath(root);
-            if (!visitedRoots.Add(fullRoot) || !Directory.Exists(fullRoot))
+            if (!string.IsNullOrWhiteSpace(dir))
             {
-                continue;
-            }
-
-            // 1. 包含标准 SKILL.md 的子目录
-            IEnumerable<string> subDirs;
-            try
-            {
-                subDirs = Directory.EnumerateDirectories(fullRoot).Order(StringComparer.OrdinalIgnoreCase);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var subDir in subDirs)
-            {
-                var skillFile = Path.Combine(subDir, "SKILL.md");
-                if (!File.Exists(skillFile))
-                {
-                    continue;
-                }
-
-                if (TryParseSkillFile(skillFile, Path.GetFileName(subDir), out var skill))
-                {
-                    found.Add(skill);
-                }
-            }
-
-            // 2. 技能目录根下的直接 *.md 文件（如果它们包含 frontmatter）
-            IEnumerable<string> topFiles;
-            try
-            {
-                topFiles = Directory.EnumerateFiles(fullRoot, "*.md").Order(StringComparer.OrdinalIgnoreCase);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var mdFile in topFiles)
-            {
-                if (TryParseSkillFile(mdFile, Path.GetFileNameWithoutExtension(mdFile), out var skill))
-                {
-                    found.Add(skill);
-                }
+                yield return Path.IsPathRooted(dir) ? dir : Path.Combine(workingDirectory, dir);
             }
         }
+    }
 
-        return new SkillRegistry(found, projectRoot, globalRoot);
+    /// <summary>先收带 <c>SKILL.md</c> 的子目录，再收根目录下带 frontmatter 的 <c>*.md</c>；目录无法枚举时跳过。</summary>
+    private static void FindInRoot(string root, List<SkillDefinition> found)
+    {
+        List<string> subDirectories;
+        List<string> topFiles;
+        try
+        {
+            subDirectories = Directory.EnumerateDirectories(root).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            topFiles = Directory.EnumerateFiles(root, "*.md").Order(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (var subDirectory in subDirectories)
+        {
+            Add(Path.Combine(subDirectory, "SKILL.md"), Path.GetFileName(subDirectory), found);
+        }
+
+        foreach (var mdFile in topFiles)
+        {
+            Add(mdFile, Path.GetFileNameWithoutExtension(mdFile), found);
+        }
+    }
+
+    /// <summary>文件能读出 frontmatter（或至少有名字）时加入列表。</summary>
+    private static void Add(string skillFile, string fallbackName, List<SkillDefinition> found)
+    {
+        if (TryParseSkillFile(skillFile, fallbackName, out var skill))
+        {
+            found.Add(skill);
+        }
     }
 
     /// <summary>按名称查找技能，不区分大小写。</summary>
@@ -225,81 +216,72 @@ public sealed class SkillRegistry
     /// <summary>在注册表索引中按关键词、类别和/或标签搜索技能。</summary>
     public IReadOnlyList<SkillDefinition> Search(string? query = null, string? category = null, string? tag = null)
     {
-        var all = this.Skills;
-        var tokens = string.IsNullOrWhiteSpace(query)
+        var tokens = Tokens(query);
+        var wantedCategory = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
+        var wantedTag = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
+        return this.Skills
+            .Where(skill => MatchesFilters(skill, wantedCategory, wantedTag))
+            .Select(skill => (Skill: skill, Score: tokens.Length == 0 ? 1 : Score(skill, tokens)))
+            .Where(item => item.Score > 0)
+            .OrderByDescending(item => item.Score)
+            .ThenBy(item => item.Skill.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(item => item.Skill)
+            .ToList();
+    }
+
+    /// <summary>类别按不区分大小写的完整匹配过滤；标签同理，没有标签的技能不匹配任何标签。</summary>
+    private static bool MatchesFilters(SkillDefinition skill, string? category, string? tag) =>
+        (category is null || string.Equals(skill.Category, category, StringComparison.OrdinalIgnoreCase))
+        && (tag is null || (skill.Tags?.Any(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase)) ?? false));
+
+    /// <summary>关键词按空格、逗号、分号、制表符和换行拆分；只有分隔符时视为没有关键词。</summary>
+    private static string[] Tokens(string? query) =>
+        string.IsNullOrWhiteSpace(query)
             ? []
             : query.Split([' ', ',', ';', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-        var scored = new List<(SkillDefinition Skill, int Score)>();
-        foreach (var skill in all)
+    /// <summary>每个关键词分别计分：名字完全匹配 10、名字包含 5、类别 4、标签 4、链条 3、描述 2、入口命令 1。</summary>
+    private static int Score(SkillDefinition skill, IEnumerable<string> tokens)
+    {
+        var score = 0;
+        foreach (var token in tokens)
         {
-            if (!string.IsNullOrWhiteSpace(category)
-                && !string.Equals(skill.Category, category.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (skill.Name.Equals(token, StringComparison.OrdinalIgnoreCase))
             {
-                continue;
+                score += 10;
+            }
+            else if (skill.Name.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                score += 5;
             }
 
-            if (!string.IsNullOrWhiteSpace(tag)
-                && (skill.Tags is null || !skill.Tags.Any(t => t.Equals(tag.Trim(), StringComparison.OrdinalIgnoreCase))))
+            if (skill.Category?.Contains(token, StringComparison.OrdinalIgnoreCase) == true)
             {
-                continue;
+                score += 4;
             }
 
-            if (tokens.Length == 0)
+            if (skill.Tags?.Any(t => t.Contains(token, StringComparison.OrdinalIgnoreCase)) == true)
             {
-                scored.Add((skill, 1));
-                continue;
+                score += 4;
             }
 
-            var score = 0;
-            foreach (var token in tokens)
+            if (skill.Chain?.Any(c => c.Contains(token, StringComparison.OrdinalIgnoreCase)) == true)
             {
-                if (skill.Name.Equals(token, StringComparison.OrdinalIgnoreCase))
-                {
-                    score += 10;
-                }
-                else if (skill.Name.Contains(token, StringComparison.OrdinalIgnoreCase))
-                {
-                    score += 5;
-                }
-
-                if (skill.Category is not null && skill.Category.Contains(token, StringComparison.OrdinalIgnoreCase))
-                {
-                    score += 4;
-                }
-
-                if (skill.Tags is not null && skill.Tags.Any(t => t.Contains(token, StringComparison.OrdinalIgnoreCase)))
-                {
-                    score += 4;
-                }
-
-                if (skill.Chain is not null && skill.Chain.Any(c => c.Contains(token, StringComparison.OrdinalIgnoreCase)))
-                {
-                    score += 3;
-                }
-
-                if (skill.Description.Contains(token, StringComparison.OrdinalIgnoreCase))
-                {
-                    score += 2;
-                }
-
-                if (skill.Entrypoint is not null && skill.Entrypoint.Contains(token, StringComparison.OrdinalIgnoreCase))
-                {
-                    score += 1;
-                }
+                score += 3;
             }
 
-            if (score > 0)
+            if (skill.Description.Contains(token, StringComparison.OrdinalIgnoreCase))
             {
-                scored.Add((skill, score));
+                score += 2;
+            }
+
+            if (skill.Entrypoint?.Contains(token, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                score += 1;
             }
         }
 
-        return scored
-            .OrderByDescending(x => x.Score)
-            .ThenBy(x => x.Skill.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(x => x.Skill)
-            .ToList();
+        return score;
     }
 
     /// <summary>
@@ -334,71 +316,116 @@ public sealed class SkillRegistry
             throw new ArgumentException("Нужны пошаговые инструкции воспроизведения навыка (instructions).", nameof(instructions));
         }
 
+        var targetRoot = this.RootFor(scope);
+        var skillDir = Path.GetFullPath(Path.Combine(targetRoot, slug));
+        Directory.CreateDirectory(skillDir);
+        var savedScript = WriteScript(skillDir, scriptFileName, scriptContent);
+
+        var fields = new Fields(
+            slug,
+            description.ReplaceLineEndings(" ").Trim(),
+            string.IsNullOrWhiteSpace(category) ? null : category.Trim(),
+            CleanList(tags, distinct: true),
+            CleanList(chain, distinct: false),
+            string.IsNullOrWhiteSpace(entrypoint) ? null : entrypoint.Trim());
+        var skillFile = Path.Combine(skillDir, "SKILL.md");
+        File.WriteAllText(skillFile, RenderSkillFile(fields, instructions.Trim(), savedScript), new UTF8Encoding(false));
+
+        var definition = new SkillDefinition(
+            slug,
+            fields.Description,
+            skillFile,
+            skillDir,
+            fields.Category,
+            fields.Tags is { Count: > 0 } ? fields.Tags : null,
+            fields.Chain is { Count: > 0 } ? fields.Chain : null,
+            fields.Entrypoint);
+
+        this.Register(definition);
+        this.WriteIndex(targetRoot);
+        return definition;
+    }
+
+    /// <summary><c>project</c> 存到项目目录（没有则退回全局目录），其余一律存到全局目录（没有则退回项目目录）。</summary>
+    private string RootFor(string scope)
+    {
         var useProject = string.Equals(scope?.Trim(), "project", StringComparison.OrdinalIgnoreCase);
         var targetRoot = useProject
             ? this.projectSkillsRoot ?? this.globalSkillsRoot
             : this.globalSkillsRoot ?? this.projectSkillsRoot;
-        if (string.IsNullOrWhiteSpace(targetRoot))
+        return targetRoot ?? throw new InvalidOperationException("Не задан каталог хранения навыков (projectSkillsRoot/globalSkillsRoot).");
+    }
+
+    /// <summary>把脚本写进技能目录的 <c>scripts/</c>；没有文件名或没有内容时不写。文件名只取最后一段。</summary>
+    private static string? WriteScript(string skillDir, string? scriptFileName, string? scriptContent)
+    {
+        if (string.IsNullOrWhiteSpace(scriptFileName) || scriptContent is null)
         {
-            throw new InvalidOperationException("Не задан каталог хранения навыков (projectSkillsRoot/globalSkillsRoot).");
+            return null;
         }
 
-        var skillDir = Path.GetFullPath(Path.Combine(targetRoot, slug));
-        Directory.CreateDirectory(skillDir);
-
-        string? savedScriptPath = null;
-        if (!string.IsNullOrWhiteSpace(scriptFileName) && scriptContent is not null)
+        var safeFileName = Path.GetFileName(scriptFileName.Trim());
+        if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName is "." or "..")
         {
-            var safeFileName = Path.GetFileName(scriptFileName.Trim());
-            if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName is "." or "..")
-            {
-                throw new ArgumentException($"Некорректное имя файла скрипта «{scriptFileName}».", nameof(scriptFileName));
-            }
-
-            var scriptsDir = Path.Combine(skillDir, "scripts");
-            Directory.CreateDirectory(scriptsDir);
-            savedScriptPath = Path.Combine(scriptsDir, safeFileName);
-            File.WriteAllText(savedScriptPath, scriptContent.ReplaceLineEndings("\n"), new UTF8Encoding(false));
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(
-                    savedScriptPath,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            }
+            throw new ArgumentException($"Некорректное имя файла скрипта «{scriptFileName}».", nameof(scriptFileName));
         }
 
-        var cleanCategory = string.IsNullOrWhiteSpace(category) ? null : category.Trim();
-        var cleanTags = tags?.Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var cleanChain = chain?.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).ToList();
-        var cleanEntrypoint = string.IsNullOrWhiteSpace(entrypoint) ? null : entrypoint.Trim();
+        var scriptsDir = Path.Combine(skillDir, "scripts");
+        Directory.CreateDirectory(scriptsDir);
+        var savedScriptPath = Path.Combine(scriptsDir, safeFileName);
+        File.WriteAllText(savedScriptPath, scriptContent.ReplaceLineEndings("\n"), new UTF8Encoding(false));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                savedScriptPath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
 
+        return savedScriptPath;
+    }
+
+    /// <summary>去掉空白项并修剪；标签按不区分大小写去重，链条保留重复项与顺序。</summary>
+    private static List<string>? CleanList(IReadOnlyList<string>? items, bool distinct)
+    {
+        if (items is null)
+        {
+            return null;
+        }
+
+        var cleaned = items.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim());
+        return distinct ? cleaned.Distinct(StringComparer.OrdinalIgnoreCase).ToList() : cleaned.ToList();
+    }
+
+    /// <summary><c>SKILL.md</c> 全文：frontmatter、空行、指令正文，以及保存了脚本时的脚本路径。</summary>
+    private static string RenderSkillFile(Fields fields, string instructions, string? savedScriptPath)
+    {
         var sb = new StringBuilder();
         sb.AppendLine("---");
-        sb.Append("name: ").AppendLine(slug);
-        sb.Append("description: ").AppendLine(QuoteYaml(description.ReplaceLineEndings(" ").Trim()));
-        if (cleanCategory is not null)
+        sb.Append("name: ").AppendLine(fields.Name);
+        sb.Append("description: ").AppendLine(QuoteYaml(fields.Description));
+        if (fields.Category is not null)
         {
-            sb.Append("category: ").AppendLine(QuoteYaml(cleanCategory));
+            sb.Append("category: ").AppendLine(QuoteYaml(fields.Category));
         }
 
-        if (cleanTags is { Count: > 0 })
+        if (fields.Tags is { Count: > 0 })
         {
-            sb.Append("tags: [").Append(string.Join(", ", cleanTags.Select(QuoteYaml))).AppendLine("]");
+            sb.Append("tags: [").Append(string.Join(", ", fields.Tags.Select(QuoteYaml))).AppendLine("]");
         }
 
-        if (cleanChain is { Count: > 0 })
+        if (fields.Chain is { Count: > 0 })
         {
-            sb.Append("chain: [").Append(string.Join(", ", cleanChain.Select(QuoteYaml))).AppendLine("]");
+            sb.Append("chain: [").Append(string.Join(", ", fields.Chain.Select(QuoteYaml))).AppendLine("]");
         }
 
-        if (cleanEntrypoint is not null)
+        if (fields.Entrypoint is not null)
         {
-            sb.Append("entrypoint: ").AppendLine(QuoteYaml(cleanEntrypoint));
+            sb.Append("entrypoint: ").AppendLine(QuoteYaml(fields.Entrypoint));
         }
 
         sb.AppendLine("---");
         sb.AppendLine();
-        sb.AppendLine(instructions.Trim());
+        sb.AppendLine(instructions);
         if (savedScriptPath is not null)
         {
             sb.AppendLine();
@@ -406,39 +433,26 @@ public sealed class SkillRegistry
             sb.Append("- `").Append(savedScriptPath).AppendLine("`");
         }
 
-        var skillFile = Path.Combine(skillDir, "SKILL.md");
-        File.WriteAllText(skillFile, sb.ToString(), new UTF8Encoding(false));
+        return sb.ToString();
+    }
 
-        var definition = new SkillDefinition(
-            slug,
-            description.ReplaceLineEndings(" ").Trim(),
-            skillFile,
-            skillDir,
-            cleanCategory,
-            cleanTags is { Count: > 0 } ? cleanTags : null,
-            cleanChain is { Count: > 0 } ? cleanChain : null,
-            cleanEntrypoint);
-
+    /// <summary>同名（不区分大小写）技能被替换并保留原位置，新技能追加到末尾。</summary>
+    private void Register(SkillDefinition definition)
+    {
         lock (this.gate)
         {
-            if (this.byName.ContainsKey(slug))
+            var index = this.ordered.FindIndex(s => s.Name.Equals(definition.Name, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
             {
-                var idx = this.ordered.FindIndex(s => s.Name.Equals(slug, StringComparison.OrdinalIgnoreCase));
-                if (idx >= 0)
-                {
-                    this.ordered[idx] = definition;
-                }
+                this.ordered[index] = definition;
             }
             else
             {
                 this.ordered.Add(definition);
             }
 
-            this.byName[slug] = definition;
+            this.byName[definition.Name] = definition;
         }
-
-        this.WriteIndex(targetRoot);
-        return definition;
     }
 
     /// <summary>重写指定技能根目录下的结构化索引文件 <c>index.json</c>。</summary>
@@ -466,10 +480,7 @@ public sealed class SkillRegistry
             .ToList();
 
         var indexPath = Path.Combine(fullRoot, "index.json");
-        var tempPath = indexPath + ".tmp";
-        var json = JsonSerializer.Serialize(entries, IndexJsonOptions);
-        File.WriteAllText(tempPath, json, new UTF8Encoding(false));
-        File.Move(tempPath, indexPath, overwrite: true);
+        AtomicFile.Write(indexPath, new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(entries, IndexJsonOptions)));
         return indexPath;
     }
 
@@ -541,112 +552,130 @@ public sealed class SkillRegistry
 
     /// <summary>创建工具 <c>load_skill</c>，用于加载技能的完整指令和脚本路径。</summary>
     public AIFunction CreateLoadTool() => AIFunctionFactory.Create(
-        ([Description("Exact name of the skill to load from the available skills index.")] string name) =>
-        {
-            var current = this.Skills;
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                return $"Missing skill name. Available skills: {string.Join(", ", current.Select(s => s.Name))}";
-            }
-
-            if (!this.TryGet(name, out var skill) || skill is null)
-            {
-                return $"Skill '{name}' not found. Available skills: {string.Join(", ", current.Select(s => s.Name))}";
-            }
-
-            try
-            {
-                var body = ReadBody(skill);
-                var sb = new StringBuilder();
-                sb.Append("# Skill: ").AppendLine(skill.Name);
-                sb.Append("Directory: ").AppendLine(skill.Directory);
-                if (!string.IsNullOrWhiteSpace(skill.Category))
-                {
-                    sb.Append("Category: ").AppendLine(skill.Category);
-                }
-
-                if (skill.Tags is { Count: > 0 })
-                {
-                    sb.Append("Tags: ").AppendLine(string.Join(", ", skill.Tags));
-                }
-
-                if (skill.Chain is { Count: > 0 })
-                {
-                    sb.Append("Chain: ").AppendLine(string.Join(" -> ", skill.Chain));
-                }
-
-                if (!string.IsNullOrWhiteSpace(skill.Entrypoint))
-                {
-                    sb.Append("Entrypoint: ").AppendLine(skill.Entrypoint);
-                }
-
-                var scriptsDir = Path.Combine(skill.Directory, "scripts");
-                if (Directory.Exists(scriptsDir))
-                {
-                    var scripts = Directory.EnumerateFiles(scriptsDir).Order(StringComparer.OrdinalIgnoreCase).ToList();
-                    if (scripts.Count > 0)
-                    {
-                        sb.Append("Scripts: ").AppendLine(string.Join(", ", scripts));
-                    }
-                }
-
-                sb.AppendLine().Append(body);
-                return sb.ToString();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return $"Failed to read skill '{skill.Name}': {ex.Message}";
-            }
-        },
+        ([Description("Exact name of the skill to load from the available skills index.")] string name) => this.LoadSkillText(name),
         name: "load_skill",
         description: "Load the full replay instructions, chain metadata, entrypoint, and saved scripts of an indexed skill by its exact name.");
+
+    /// <summary><c>load_skill</c> 的结果：技能的元数据、<c>scripts/</c> 里的文件和正文；找不到时列出可用技能。</summary>
+    private string LoadSkillText(string name)
+    {
+        var available = string.Join(", ", this.Skills.Select(s => s.Name));
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return $"Missing skill name. Available skills: {available}";
+        }
+
+        if (!this.TryGet(name, out var skill) || skill is null)
+        {
+            return $"Skill '{name}' not found. Available skills: {available}";
+        }
+
+        try
+        {
+            return RenderSkill(skill, ReadBody(skill));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"Failed to read skill '{skill.Name}': {ex.Message}";
+        }
+    }
+
+    /// <summary><c>load_skill</c> 的正文头：元数据行、排序后的脚本路径，然后空行加指令正文。</summary>
+    private static string RenderSkill(SkillDefinition skill, string body)
+    {
+        var sb = new StringBuilder();
+        sb.Append("# Skill: ").AppendLine(skill.Name);
+        sb.Append("Directory: ").AppendLine(skill.Directory);
+        if (!string.IsNullOrWhiteSpace(skill.Category))
+        {
+            sb.Append("Category: ").AppendLine(skill.Category);
+        }
+
+        if (skill.Tags is { Count: > 0 })
+        {
+            sb.Append("Tags: ").AppendLine(string.Join(", ", skill.Tags));
+        }
+
+        if (skill.Chain is { Count: > 0 })
+        {
+            sb.Append("Chain: ").AppendLine(string.Join(" -> ", skill.Chain));
+        }
+
+        if (!string.IsNullOrWhiteSpace(skill.Entrypoint))
+        {
+            sb.Append("Entrypoint: ").AppendLine(skill.Entrypoint);
+        }
+
+        var scriptsDir = Path.Combine(skill.Directory, "scripts");
+        if (Directory.Exists(scriptsDir))
+        {
+            var scripts = Directory.EnumerateFiles(scriptsDir).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            if (scripts.Count > 0)
+            {
+                sb.Append("Scripts: ").AppendLine(string.Join(", ", scripts));
+            }
+        }
+
+        sb.AppendLine().Append(body);
+        return sb.ToString();
+    }
 
     /// <summary>创建工具 <c>search_skills</c>，用于在技能索引中搜索。</summary>
     public AIFunction CreateSearchTool() => AIFunctionFactory.Create(
         (
             [Description("Optional keywords to search across skill names, descriptions, tags, categories, and chains.")] string? query = null,
             [Description("Optional exact category filter (e.g. data, media, automation, pipeline).")] string? category = null,
-            [Description("Optional exact tag filter.")] string? tag = null) =>
-        {
-            var matches = this.Search(query, category, tag);
-            if (matches.Count == 0)
-            {
-                return "No matching skills found in the index.";
-            }
-
-            var sb = new StringBuilder();
-            sb.Append("Found ").Append(matches.Count).AppendLine(" skill(s):");
-            foreach (var s in matches)
-            {
-                sb.Append("- ").Append(s.Name);
-                if (!string.IsNullOrWhiteSpace(s.Category))
-                {
-                    sb.Append(" [").Append(s.Category).Append(']');
-                }
-
-                sb.Append(": ").Append(s.Description);
-                if (s.Tags is { Count: > 0 })
-                {
-                    sb.Append(" | tags: ").Append(string.Join(", ", s.Tags));
-                }
-
-                if (s.Chain is { Count: > 0 })
-                {
-                    sb.Append(" | chain: ").Append(string.Join(" -> ", s.Chain));
-                }
-
-                if (!string.IsNullOrWhiteSpace(s.Entrypoint))
-                {
-                    sb.Append(" | entrypoint: ").Append(s.Entrypoint);
-                }
-
-                sb.AppendLine();
-            }
-
-            return sb.ToString().TrimEnd();
-        },
+            [Description("Optional exact tag filter.")] string? tag = null) => this.SearchSkillText(query, category, tag),
         name: "search_skills",
         description: "Search the indexed skills catalog by keywords, category, or tag to discover reusable programs and skill chains.");
+
+    /// <summary><c>search_skills</c> 的结果：命中数加每个技能一行。</summary>
+    private string SearchSkillText(string? query, string? category, string? tag)
+    {
+        var matches = this.Search(query, category, tag);
+        if (matches.Count == 0)
+        {
+            return "No matching skills found in the index.";
+        }
+
+        var sb = new StringBuilder();
+        sb.Append("Found ").Append(matches.Count).AppendLine(" skill(s):");
+        foreach (var s in matches)
+        {
+            sb.AppendLine(SearchLine(s));
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>搜索结果里的一行：<c>- name [category]: description | tags: … | chain: … | entrypoint: …</c>。</summary>
+    private static string SearchLine(SkillDefinition s)
+    {
+        var sb = new StringBuilder();
+        sb.Append("- ").Append(s.Name);
+        if (!string.IsNullOrWhiteSpace(s.Category))
+        {
+            sb.Append(" [").Append(s.Category).Append(']');
+        }
+
+        sb.Append(": ").Append(s.Description);
+        if (s.Tags is { Count: > 0 })
+        {
+            sb.Append(" | tags: ").Append(string.Join(", ", s.Tags));
+        }
+
+        if (s.Chain is { Count: > 0 })
+        {
+            sb.Append(" | chain: ").Append(string.Join(" -> ", s.Chain));
+        }
+
+        if (!string.IsNullOrWhiteSpace(s.Entrypoint))
+        {
+            sb.Append(" | entrypoint: ").Append(s.Entrypoint);
+        }
+
+        return sb.ToString();
+    }
 
     /// <summary>创建工具 <c>save_skill</c>，用于将成功的程序和工具链固化为已索引的技能。</summary>
     public AIFunction CreateSaveTool() => AIFunctionFactory.Create(
@@ -661,30 +690,42 @@ public sealed class SkillRegistry
             [Description("Optional filename of a reusable script/program to store inside the skill's scripts/ folder (e.g. 'convert.py').")] string? scriptFileName = null,
             [Description("Optional source code of the reusable script/program to save.")] string? scriptContent = null,
             [Description("Where to store the skill: 'global' (default, available across all projects) or 'project' (current project only).")] string? scope = null) =>
-        {
-            var tagList = SplitCsv(tags);
-            var chainList = SplitCsv(chain);
-            var saved = this.SaveSkill(
-                name,
-                description,
-                instructions,
-                category,
-                tagList,
-                chainList,
-                entrypoint,
-                scriptFileName,
-                scriptContent,
-                string.IsNullOrWhiteSpace(scope) ? "global" : scope);
-
-            return $"Saved and indexed skill '{saved.Name}' at {saved.FilePath}"
-                   + (saved.Category is not null ? $" (category: {saved.Category})" : string.Empty)
-                   + (saved.Chain is { Count: > 0 } ? $" (chain: {string.Join(" -> ", saved.Chain)})" : string.Empty)
-                   + ".";
-        },
+            this.SaveSkillText(name, description, instructions, category, tags, chain, entrypoint, scriptFileName, scriptContent, scope),
         name: "save_skill",
         description: "Save a working reusable program/script or a repeatable tool/skill chain as an indexed skill (SKILL.md + scripts/ + index.json) for future reuse.");
 
-    private static List<string>? SplitCsv(string? value)
+    /// <summary><c>save_skill</c> 的结果：保存后的路径，以及类别和链条（如果有）。</summary>
+    private string SaveSkillText(
+        string name,
+        string description,
+        string instructions,
+        string? category,
+        string? tags,
+        string? chain,
+        string? entrypoint,
+        string? scriptFileName,
+        string? scriptContent,
+        string? scope)
+    {
+        var saved = this.SaveSkill(
+            name,
+            description,
+            instructions,
+            category,
+            SplitCsv(tags),
+            SplitCsv(chain),
+            entrypoint,
+            scriptFileName,
+            scriptContent,
+            string.IsNullOrWhiteSpace(scope) ? "global" : scope);
+
+        return $"Saved and indexed skill '{saved.Name}' at {saved.FilePath}"
+               + (saved.Category is not null ? $" (category: {saved.Category})" : string.Empty)
+               + (saved.Chain is { Count: > 0 } ? $" (chain: {string.Join(" -> ", saved.Chain)})" : string.Empty)
+               + ".";
+    }
+
+    internal static List<string>? SplitCsv(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -698,7 +739,7 @@ public sealed class SkillRegistry
         return parts.Count > 0 ? parts : null;
     }
 
-    private static string NormalizeSlug(string raw)
+    internal static string NormalizeSlug(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
         {
@@ -724,13 +765,16 @@ public sealed class SkillRegistry
         return sb.ToString().Trim('-');
     }
 
-    private static string QuoteYaml(string value)
+    internal static string QuoteYaml(string value)
     {
         var escaped = value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
         return $"\"{escaped}\"";
     }
 
-    private static bool TryParseSkillFile(string filePath, string fallbackName, out SkillDefinition skill)
+    /// <summary>SKILL.md 顶部 frontmatter 里认得的字段；<see langword="null"/> 表示没有写出。</summary>
+    private sealed record Fields(string? Name, string Description, string? Category, List<string>? Tags, List<string>? Chain, string? Entrypoint);
+
+    internal static bool TryParseSkillFile(string filePath, string fallbackName, out SkillDefinition skill)
     {
         skill = null!;
         string raw;
@@ -743,98 +787,112 @@ public sealed class SkillRegistry
             return false;
         }
 
-        var normalized = raw.ReplaceLineEndings("\n");
-        string? name = null;
-        string? description = null;
-        string? category = null;
-        string? entrypoint = null;
-        List<string>? tags = null;
-        List<string>? chain = null;
-
-        if (normalized.StartsWith("---\n", StringComparison.Ordinal))
-        {
-            var end = normalized.IndexOf("\n---", 4, StringComparison.Ordinal);
-            if (end > 4)
-            {
-                var frontmatter = normalized[4..end].Split('\n');
-                for (var i = 0; i < frontmatter.Length; i++)
-                {
-                    var line = frontmatter[i];
-                    var colon = line.IndexOf(':');
-                    if (colon <= 0 || char.IsWhiteSpace(line[0]))
-                    {
-                        continue;
-                    }
-
-                    var key = line[..colon].Trim();
-                    var value = line[(colon + 1)..].Trim();
-
-                    // 多行 YAML 块（| 或 >）
-                    if (value is "|" or ">" or "|-" or ">-")
-                    {
-                        var block = new List<string>();
-                        while (i + 1 < frontmatter.Length && (frontmatter[i + 1].StartsWith(' ') || frontmatter[i + 1].StartsWith('\t') || string.IsNullOrWhiteSpace(frontmatter[i + 1])))
-                        {
-                            i++;
-                            block.Add(frontmatter[i].Trim());
-                        }
-
-                        value = string.Join(" ", block.Where(b => b.Length > 0));
-                    }
-                    else if (value.Length >= 2 && ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\'')))
-                    {
-                        value = UnquoteYaml(value);
-                    }
-
-                    if (key.Equals("name", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
-                    {
-                        name = value;
-                    }
-                    else if (key.Equals("description", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
-                    {
-                        description = value;
-                    }
-                    else if (key.Equals("category", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
-                    {
-                        category = value;
-                    }
-                    else if (key.Equals("entrypoint", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(value))
-                    {
-                        entrypoint = value;
-                    }
-                    else if (key.Equals("tags", StringComparison.OrdinalIgnoreCase))
-                    {
-                        tags = ParseYamlList(value, frontmatter, ref i);
-                    }
-                    else if (key.Equals("chain", StringComparison.OrdinalIgnoreCase)
-                             || key.Equals("depends_on", StringComparison.OrdinalIgnoreCase))
-                    {
-                        chain = ParseYamlList(value, frontmatter, ref i);
-                    }
-                }
-            }
-        }
-
-        var finalName = string.IsNullOrWhiteSpace(name) ? fallbackName : name;
-        if (string.IsNullOrWhiteSpace(finalName))
+        var fields = ParseFrontmatter(raw);
+        var name = string.IsNullOrWhiteSpace(fields.Name) ? fallbackName : fields.Name;
+        if (string.IsNullOrWhiteSpace(name))
         {
             return false;
         }
 
         var directory = Path.GetDirectoryName(filePath) ?? string.Empty;
         skill = new SkillDefinition(
-            finalName,
-            description ?? string.Empty,
+            name,
+            fields.Description,
             Path.GetFullPath(filePath),
             Path.GetFullPath(directory),
-            category,
-            tags is { Count: > 0 } ? tags : null,
-            chain is { Count: > 0 } ? chain : null,
-            entrypoint);
+            fields.Category,
+            fields.Tags is { Count: > 0 } ? fields.Tags : null,
+            fields.Chain is { Count: > 0 } ? fields.Chain : null,
+            fields.Entrypoint);
         return true;
     }
 
-    private static string UnquoteYaml(string value)
+    /// <summary>
+    /// 解析开头 <c>---</c> 到下一个 <c>---</c> 之间的平铺 YAML：只认顶层键（<c>name</c>、<c>description</c>、
+    /// <c>category</c>、<c>entrypoint</c>、<c>tags</c>、<c>chain</c>/<c>depends_on</c>），不区分大小写；没有 frontmatter 时全部为空。
+    /// </summary>
+    private static Fields ParseFrontmatter(string content)
+    {
+        var normalized = content.ReplaceLineEndings("\n");
+        if (!normalized.StartsWith("---\n", StringComparison.Ordinal))
+        {
+            return new Fields(null, string.Empty, null, null, null, null);
+        }
+
+        var end = normalized.IndexOf("\n---", 4, StringComparison.Ordinal);
+        if (end <= 4)
+        {
+            return new Fields(null, string.Empty, null, null, null, null);
+        }
+
+        string? name = null, category = null, entrypoint = null;
+        var description = string.Empty;
+        List<string>? tags = null, chain = null;
+        var lines = normalized[4..end].Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var colon = line.IndexOf(':');
+            if (colon <= 0 || char.IsWhiteSpace(line[0]))
+            {
+                continue;
+            }
+
+            var key = line[..colon].Trim();
+            var value = Scalar(lines, line[(colon + 1)..].Trim(), ref i);
+            if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
+            {
+                name = string.IsNullOrWhiteSpace(value) ? name : value;
+            }
+            else if (key.Equals("description", StringComparison.OrdinalIgnoreCase))
+            {
+                description = string.IsNullOrWhiteSpace(value) ? description : value;
+            }
+            else if (key.Equals("category", StringComparison.OrdinalIgnoreCase))
+            {
+                category = string.IsNullOrWhiteSpace(value) ? category : value;
+            }
+            else if (key.Equals("entrypoint", StringComparison.OrdinalIgnoreCase))
+            {
+                entrypoint = string.IsNullOrWhiteSpace(value) ? entrypoint : value;
+            }
+            else if (key.Equals("tags", StringComparison.OrdinalIgnoreCase))
+            {
+                tags = ParseYamlList(value, lines, ref i);
+            }
+            else if (key.Equals("chain", StringComparison.OrdinalIgnoreCase) || key.Equals("depends_on", StringComparison.OrdinalIgnoreCase))
+            {
+                chain = ParseYamlList(value, lines, ref i);
+            }
+        }
+
+        return new Fields(name, description, category, tags, chain, entrypoint);
+    }
+
+    /// <summary>
+    /// 单个键的值：块标量（<c>|</c>、<c>&gt;</c>、<c>|-</c>、<c>&gt;-</c>）把后续缩进行并用空格连成一行，
+    /// 带引号的值去掉引号并还原转义，其余原样返回。<paramref name="index"/> 在读取块时向后移动。
+    /// </summary>
+    private static string Scalar(string[] lines, string value, ref int index)
+    {
+        if (value is "|" or ">" or "|-" or ">-")
+        {
+            var block = new List<string>();
+            while (index + 1 < lines.Length && (lines[index + 1].StartsWith(' ') || lines[index + 1].StartsWith('\t') || string.IsNullOrWhiteSpace(lines[index + 1])))
+            {
+                index++;
+                block.Add(lines[index].Trim());
+            }
+
+            return string.Join(" ", block.Where(part => part.Length > 0));
+        }
+
+        return value.Length >= 2 && ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\''))
+            ? UnquoteYaml(value)
+            : value;
+    }
+
+    internal static string UnquoteYaml(string value)
     {
         if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
         {
@@ -849,7 +907,7 @@ public sealed class SkillRegistry
         return value;
     }
 
-    private static List<string>? ParseYamlList(string inlineValue, string[] lines, ref int index)
+    internal static List<string>? ParseYamlList(string inlineValue, string[] lines, ref int index)
     {
         var items = new List<string>();
         if (!string.IsNullOrWhiteSpace(inlineValue))

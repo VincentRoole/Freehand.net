@@ -117,11 +117,49 @@ public sealed partial class Shell
             Directory.CreateDirectory(sandbox.TemporaryDirectory);
         }
 
-        // 命令通过 UTF-8 编码的脚本文件传递：这样西里尔字符和引号才能无损地送达 shell，
-        // 重编码与 Windows 命令行解析。沙箱内看不到系统临时目录（bwrap 用空的 tmpfs 盖住 /tmp），
-        // 此时脚本放在会话的临时目录里。
+        var script = WriteScript(command, sandbox?.TemporaryDirectory);
+        try
+        {
+            var info = BuildStartInfo(script, workingDirectory, environmentPolicy, environmentAdditions, sandbox);
+            // 在 Windows 上，基于父 PID 的进程树不可靠：Git Bash (msys) 模拟 fork/exec，命令的子进程
+            // 会失去与 shell 的关联 — Kill(entireProcessTree) 找不到它们。因此将 shell 放入 job
+            // object，超时或取消会杀死整个 job。没有 KILL_ON_JOB_CLOSE，脱离的任务
+            // (nohup … &) 会在命令正常结束后继续存活。
+            using var job = OperatingSystem.IsWindows() ? NativeMethods.CreateJobObjectW(IntPtr.Zero, null) : null;
+            var output = new StringBuilder();
+            var watch = Stopwatch.StartNew();
+            using var running = OperatingSystem.IsWindows()
+                ? StartSuspended(info, workingDirectory, job)
+                : StartProcess(info);
+            var reading = Task.WhenAll(Pump(running.Stdout, output), Pump(running.Stderr, output));
+            var timedOut = await WaitForExitAsync(running.Process, job, timeoutSeconds, cancellationToken);
+
+            // 后台命令 (nohup … &) 可能继承输出管道并在 shell 退出后保持其打开：
+            // 对剩余输出只短暂等待，而不是等到其完成。
+            await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
+            cancellationToken.ThrowIfCancellationRequested();
+            string text;
+            lock (output)
+            {
+                text = output.ToString();
+            }
+
+            return new ShellResult(text, ExitCodeOf(running), timedOut, watch.Elapsed);
+        }
+        finally
+        {
+            File.Delete(script);
+        }
+    }
+
+    /// <summary>
+    /// 把命令写成 UTF-8 编码的脚本文件并返回路径：这样西里尔字符和引号才能无损地送达 shell，
+    /// 无需经过命令行解析。沙箱内看不到系统临时目录（bwrap 用空的 tmpfs 盖住 /tmp），此时脚本放在会话的临时目录里。
+    /// </summary>
+    private string WriteScript(string command, string? sandboxTempDirectory)
+    {
         var bash = this.Name == "bash";
-        var script = Path.Combine(sandbox?.TemporaryDirectory ?? Path.GetTempPath(), $"freehand-{Guid.NewGuid():N}{(bash ? ".sh" : ".ps1")}");
+        var script = Path.Combine(sandboxTempDirectory ?? Path.GetTempPath(), $"freehand-{Guid.NewGuid():N}{(bash ? ".sh" : ".ps1")}");
         var body = bash
             ? command.ReplaceLineEndings("\n")
             : "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n$OutputEncoding = [System.Text.Encoding]::UTF8\n$PSStyle.OutputRendering = 'PlainText'\n"
@@ -132,11 +170,19 @@ public sealed partial class Shell
             create.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;   // 命令文本 — 仅所有者可见
         }
 
-        await using (var writer = new StreamWriter(script, new UTF8Encoding(false), create))
-        {
-            await writer.WriteAsync(body.AsMemory(), cancellationToken);
-        }
+        using var writer = new StreamWriter(script, new UTF8Encoding(false), create);
+        writer.Write(body);
+        return script;
+    }
 
+    /// <summary>
+    /// 进程的启动参数：工作目录、按策略过滤并附加了变量的环境（沙箱时 TMPDIR/TEMP/TMP 指向会话临时目录）、
+    /// shell 的参数；给出沙箱时启动器在前、shell 及其参数在后。
+    /// </summary>
+    private ProcessStartInfo BuildStartInfo(
+        string script, string workingDirectory, ShellEnvironmentPolicy? environmentPolicy,
+        IReadOnlyDictionary<string, string>? environmentAdditions, ShellSandbox? sandbox)
+    {
         var info = new ProcessStartInfo(this.ExecutablePath)
         {
             WorkingDirectory = workingDirectory,
@@ -172,7 +218,7 @@ public sealed partial class Shell
             ShellEnvironmentPolicy.Replace(info, filtered);
         }
 
-        if (bash)
+        if (this.Name == "bash")
         {
             info.ArgumentList.Add(script.Replace('\\', '/'));
             info.Environment.TryAdd("LANG", "C.UTF-8");
@@ -197,56 +243,239 @@ public sealed partial class Shell
             }
         }
 
-        var output = new StringBuilder();
-        var watch = Stopwatch.StartNew();
-        // 在 Windows 上，基于父 PID 的进程树不可靠：Git Bash (msys) 模拟 fork/exec，命令的子进程
-        // 会失去与 shell 的关联 — Kill(entireProcessTree) 找不到它们。因此将 shell 放入 job
-        // object，超时或取消会杀死整个 job。没有 KILL_ON_JOB_CLOSE，脱离的任务
-        // (nohup … &) 会在命令正常结束后继续存活。
-        using var job = OperatingSystem.IsWindows() ? NativeMethods.CreateJobObjectW(IntPtr.Zero, null) : null;
+        return info;
+    }
+
+    /// <summary>在 Unix 上启动进程：stdin 立即关闭（相当于 /dev/null），输出由调用方读取。</summary>
+    private static StartedProcess StartProcess(ProcessStartInfo info)
+    {
+        var process = Process.Start(info) ?? throw new InvalidOperationException($"无法启动 {info.FileName}。");
+        process.StandardInput.Close();
+        return new StartedProcess(process, IntPtr.Zero, process.StandardOutput, process.StandardError);
+    }
+
+    /// <summary>
+    /// 在 Windows 上以挂起状态创建进程，立即加入 job object，然后才恢复运行：否则 Git Bash 会在
+    /// AssignProcessToJobObject 之前生成子进程，导致取消命令时该进程仍然存活。
+    /// 进程句柄由返回的对象持有（读取退出码的兜底路径要用），线程句柄在这里关闭。
+    /// </summary>
+    private static StartedProcess StartSuspended(ProcessStartInfo info, string workingDirectory, SafeJobHandle? job)
+    {
+        IntPtr stdinRead = IntPtr.Zero, stdinWrite = IntPtr.Zero;
+        IntPtr stdoutRead = IntPtr.Zero, stdoutWrite = IntPtr.Zero;
+        IntPtr stderrRead = IntPtr.Zero, stderrWrite = IntPtr.Zero;
+        IntPtr environment = IntPtr.Zero, commandLine = IntPtr.Zero;
+        var processInfo = default(NativeMethods.ProcessInformation);
         Process? process = null;
-        // Windows 挂起启动路径中进程句柄的原始值：ExitCode 竞态兜底要靠它读取退出码。
-        IntPtr processHandle = IntPtr.Zero;
         StreamReader? stdoutReader = null;
         StreamReader? stderrReader = null;
-
-        static string QuoteArgument(string argument)
+        var started = false;
+        try
         {
-            if (argument.Length > 0 && argument.IndexOfAny([' ', '\t', '"']) < 0)
+            if (!NativeMethods.CreatePipe(out stdinRead, out stdinWrite, IntPtr.Zero, 0)
+                || !NativeMethods.CreatePipe(out stdoutRead, out stdoutWrite, IntPtr.Zero, 0)
+                || !NativeMethods.CreatePipe(out stderrRead, out stderrWrite, IntPtr.Zero, 0)
+                || !NativeMethods.SetHandleInformation(stdinRead, 0x1, 0x1)
+                || !NativeMethods.SetHandleInformation(stdoutWrite, 0x1, 0x1)
+                || !NativeMethods.SetHandleInformation(stderrWrite, 0x1, 0x1))
             {
-                return argument;
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "无法为命令准备输入/输出管道。");
             }
 
-            var quoted = new StringBuilder("\"");
-            var slashes = 0;
-            foreach (var ch in argument)
-            {
-                if (ch == '\\')
-                {
-                    slashes++;
-                }
-                else if (ch == '"')
-                {
-                    quoted.Append('\\', slashes * 2 + 1).Append('"');
-                    slashes = 0;
-                }
-                else
-                {
-                    if (slashes > 0)
-                    {
-                        quoted.Append('\\', slashes);
-                        slashes = 0;
-                    }
+            NativeMethods.CloseHandle(stdinWrite);
+            stdinWrite = IntPtr.Zero;   // 命令的 stdin 为空，相当于原始版本中的 /dev/null
 
-                    quoted.Append(ch);
+            // 环境块：按名字排序的 NAME=VALUE，以两个 NUL 结尾。
+            var variables = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in info.Environment)
+            {
+                if (pair.Value is not null)
+                {
+                    variables[pair.Key] = pair.Value;
                 }
             }
 
-            quoted.Append('\\', slashes * 2).Append('"');
-            return quoted.ToString();
+            var block = new StringBuilder();
+            foreach (var (name, value) in variables)
+            {
+                block.Append(name).Append('=').Append(value).Append('\0');
+            }
+
+            block.Append('\0');
+            environment = Marshal.StringToHGlobalUni(block.ToString());
+            var line = new StringBuilder(QuoteArgument(info.FileName));
+            foreach (var argument in info.ArgumentList)
+            {
+                line.Append(' ').Append(QuoteArgument(argument));
+            }
+
+            commandLine = Marshal.StringToHGlobalUni(line.ToString());
+            var startup = new NativeMethods.StartupInfo
+            {
+                cb = Marshal.SizeOf<NativeMethods.StartupInfo>(),
+                dwFlags = 0x00000100,   // STARTF_USESTDHANDLES — 流由 hStd* 字段指定
+                hStdInput = stdinRead,
+                hStdOutput = stdoutWrite,
+                hStdError = stderrWrite,
+            };
+            const uint creationFlags = 0x00000004 | 0x00000400 | 0x08000000;   // SUSPENDED | UNICODE_ENV | NO_WINDOW
+            if (!NativeMethods.CreateProcessW(
+                    info.FileName, commandLine, IntPtr.Zero, IntPtr.Zero, true, creationFlags,
+                    environment, workingDirectory, ref startup, out processInfo))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), $"无法启动 {info.FileName}。");
+            }
+
+            started = true;
+            NativeMethods.CloseHandle(stdinRead);
+            stdinRead = IntPtr.Zero;
+            NativeMethods.CloseHandle(stdoutWrite);
+            stdoutWrite = IntPtr.Zero;
+            NativeMethods.CloseHandle(stderrWrite);
+            stderrWrite = IntPtr.Zero;
+            if (job is { IsInvalid: false }
+                && !NativeMethods.AssignProcessToJobObject(job, processInfo.hProcess))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "无法把命令进程放入 job object。");
+            }
+
+            process = Process.GetProcessById(processInfo.dwProcessId);
+            if (NativeMethods.ResumeThread(processInfo.hThread) == uint.MaxValue)
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "无法恢复命令进程的运行。");
+            }
+
+            stdoutReader = new StreamReader(
+                new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(stdoutRead, ownsHandle: true), FileAccess.Read), Encoding.UTF8);
+            stdoutRead = IntPtr.Zero;
+            stderrReader = new StreamReader(
+                new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(stderrRead, ownsHandle: true), FileAccess.Read), Encoding.UTF8);
+            stderrRead = IntPtr.Zero;
+            var result = new StartedProcess(process, processInfo.hProcess, stdoutReader, stderrReader);
+            process = null;
+            stdoutReader = null;
+            stderrReader = null;
+            processInfo.hProcess = IntPtr.Zero;   // 句柄已移交
+            return result;
+        }
+        catch
+        {
+            process?.Dispose();
+            stdoutReader?.Dispose();
+            stderrReader?.Dispose();
+            if (started)
+            {
+                NativeMethods.TerminateProcess(processInfo.hProcess, 1);
+            }
+
+            throw;
+        }
+        finally
+        {
+            if (stdinRead != IntPtr.Zero) NativeMethods.CloseHandle(stdinRead);
+            if (stdinWrite != IntPtr.Zero) NativeMethods.CloseHandle(stdinWrite);
+            if (stdoutRead != IntPtr.Zero) NativeMethods.CloseHandle(stdoutRead);
+            if (stdoutWrite != IntPtr.Zero) NativeMethods.CloseHandle(stdoutWrite);
+            if (stderrRead != IntPtr.Zero) NativeMethods.CloseHandle(stderrRead);
+            if (stderrWrite != IntPtr.Zero) NativeMethods.CloseHandle(stderrWrite);
+            if (environment != IntPtr.Zero) Marshal.FreeHGlobal(environment);
+            if (commandLine != IntPtr.Zero) Marshal.FreeHGlobal(commandLine);
+            if (processInfo.hThread != IntPtr.Zero) NativeMethods.CloseHandle(processInfo.hThread);
+            if (processInfo.hProcess != IntPtr.Zero) NativeMethods.CloseHandle(processInfo.hProcess);
+        }
+    }
+
+    /// <summary>
+    /// 等待进程退出，最多 <paramref name="timeoutSeconds"/> 秒；超时或取消时终止整个 job 与进程树。
+    /// 返回是否是超时（而不是取消）。
+    /// </summary>
+    private static async Task<bool> WaitForExitAsync(Process process, SafeJobHandle? job, int timeoutSeconds, CancellationToken cancellationToken)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(linked.Token);
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            var timedOut = !cancellationToken.IsCancellationRequested;
+            if (job is { IsInvalid: false })
+            {
+                NativeMethods.TerminateJobObject(job, 1);
+                NativeMethods.WaitForSingleObject(job.DangerousGetHandle(), 5000);
+            }
+
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // 进程已自行退出
+            }
+
+            await process.WaitForExitAsync(CancellationToken.None);
+            return timedOut;
+        }
+    }
+
+    /// <summary>
+    /// 退出码。Windows 路径的进程由挂起的 CreateProcess 加 GetProcessById 创建，而非 Process.Start，
+    /// 命令快速退出时等待的完成路径可能没有填充退出码状态，读 ExitCode 会抛 InvalidOperationException：
+    /// 此时改从创建时得到的进程句柄读取；其余错误继续向上抛。
+    /// </summary>
+    private static int ExitCodeOf(StartedProcess started)
+    {
+        try
+        {
+            return started.Process.ExitCode;
+        }
+        catch (InvalidOperationException) when (started.Handle != IntPtr.Zero)
+        {
+            return NativeMethods.GetExitCodeProcess(started.Handle, out var code) ? (int)code : -1;
+        }
+    }
+
+    /// <summary>
+    /// Windows 命令行参数引号（CommandLineToArgvW 规则）：没有空格、制表符和引号时原样；
+    /// 引号前的反斜杠加倍，结尾的反斜杠再加倍。
+    /// </summary>
+    private static string QuoteArgument(string argument)
+    {
+        if (argument.Length > 0 && argument.IndexOfAny([' ', '\t', '"']) < 0)
+        {
+            return argument;
         }
 
-        Task Pump(TextReader reader) => Task.Factory.StartNew(() =>
+        var quoted = new StringBuilder("\"");
+        var slashes = 0;
+        foreach (var ch in argument)
+        {
+            if (ch == '\\')
+            {
+                slashes++;
+            }
+            else if (ch == '"')
+            {
+                quoted.Append('\\', slashes * 2 + 1).Append('"');
+                slashes = 0;
+            }
+            else
+            {
+                quoted.Append('\\', slashes).Append(ch);
+                slashes = 0;
+            }
+        }
+
+        quoted.Append('\\', slashes * 2).Append('"');
+        return quoted.ToString();
+    }
+
+    /// <summary>在独立线程上把 <paramref name="reader"/> 剩余的内容追加到 <paramref name="output"/>；管道关闭后结束。</summary>
+    private static Task Pump(StreamReader reader, StringBuilder output) =>
+        Task.Factory.StartNew(() =>
         {
             var buffer = new char[4096];
             try
@@ -266,206 +495,27 @@ public sealed partial class Shell
             }
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-        try
+    /// <summary>已启动的命令进程：进程对象、创建时的原始句柄（Windows）和两个输出流；释放时一并关闭。</summary>
+    private sealed class StartedProcess(Process process, IntPtr handle, StreamReader stdout, StreamReader stderr) : IDisposable
+    {
+        public Process Process { get; } = process;
+
+        /// <summary>CreateProcessW 返回的进程句柄；Unix 上为 <see cref="IntPtr.Zero"/>。</summary>
+        public IntPtr Handle { get; } = handle;
+
+        public StreamReader Stdout { get; } = stdout;
+
+        public StreamReader Stderr { get; } = stderr;
+
+        public void Dispose()
         {
-            if (OperatingSystem.IsWindows())
+            this.Stdout.Dispose();
+            this.Stderr.Dispose();
+            this.Process.Dispose();
+            if (this.Handle != IntPtr.Zero)
             {
-                // 在 Windows 上，进程以挂起状态启动，立即加入 job object，然后才
-                // 恢复运行：否则 Git Bash 会在 AssignProcessToJobObject 之前生成子进程，
-                // 导致取消命令时该进程仍然存活。
-                IntPtr stdinRead = IntPtr.Zero, stdinWrite = IntPtr.Zero;
-                IntPtr stdoutRead = IntPtr.Zero, stdoutWrite = IntPtr.Zero;
-                IntPtr stderrRead = IntPtr.Zero, stderrWrite = IntPtr.Zero;
-                IntPtr environment = IntPtr.Zero, commandLine = IntPtr.Zero;
-                var processInfo = default(NativeMethods.ProcessInformation);
-                var started = false;
-                try
-                {
-                    if (!NativeMethods.CreatePipe(out stdinRead, out stdinWrite, IntPtr.Zero, 0)
-                        || !NativeMethods.CreatePipe(out stdoutRead, out stdoutWrite, IntPtr.Zero, 0)
-                        || !NativeMethods.CreatePipe(out stderrRead, out stderrWrite, IntPtr.Zero, 0)
-                        || !NativeMethods.SetHandleInformation(stdinRead, 0x1, 0x1)
-                        || !NativeMethods.SetHandleInformation(stdoutWrite, 0x1, 0x1)
-                        || !NativeMethods.SetHandleInformation(stderrWrite, 0x1, 0x1))
-                    {
-                        throw new Win32Exception(
-                            Marshal.GetLastWin32Error(), "无法为命令准备输入/输出管道。");
-                    }
-
-                    NativeMethods.CloseHandle(stdinWrite);
-                    stdinWrite = IntPtr.Zero;   // 命令的 stdin 为空，相当于原始版本中的 /dev/null
-
-                    var variables = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var pair in info.Environment)
-                    {
-                        if (pair.Value is not null)
-                        {
-                            variables[pair.Key] = pair.Value;
-                        }
-                    }
-
-                    var block = new StringBuilder();
-                    foreach (var (name, value) in variables)
-                    {
-                        block.Append(name).Append('=').Append(value).Append('\0');
-                    }
-
-                    block.Append('\0');
-                    environment = Marshal.StringToHGlobalUni(block.ToString());
-                    var line = new StringBuilder(QuoteArgument(this.ExecutablePath));
-                    foreach (var argument in info.ArgumentList)
-                    {
-                        line.Append(' ').Append(QuoteArgument(argument));
-                    }
-
-                    commandLine = Marshal.StringToHGlobalUni(line.ToString());
-                    var startup = new NativeMethods.StartupInfo
-                    {
-                        cb = Marshal.SizeOf<NativeMethods.StartupInfo>(),
-                        dwFlags = 0x00000100,   // STARTF_USESTDHANDLES — 流由 hStd* 字段指定
-                        hStdInput = stdinRead,
-                        hStdOutput = stdoutWrite,
-                        hStdError = stderrWrite,
-                    };
-                    const uint creationFlags = 0x00000004 | 0x00000400 | 0x08000000;   // SUSPENDED | UNICODE_ENV | NO_WINDOW
-                    if (!NativeMethods.CreateProcessW(
-                            this.ExecutablePath, commandLine, IntPtr.Zero, IntPtr.Zero, true, creationFlags,
-                            environment, workingDirectory, ref startup, out processInfo))
-                    {
-                        throw new Win32Exception(
-                            Marshal.GetLastWin32Error(), $"无法启动 {this.ExecutablePath}。");
-                    }
-
-                    started = true;
-                    NativeMethods.CloseHandle(stdinRead);
-                    stdinRead = IntPtr.Zero;
-                    NativeMethods.CloseHandle(stdoutWrite);
-                    stdoutWrite = IntPtr.Zero;
-                    NativeMethods.CloseHandle(stderrWrite);
-                    stderrWrite = IntPtr.Zero;
-                    if (job is { IsInvalid: false }
-                        && !NativeMethods.AssignProcessToJobObject(job, processInfo.hProcess))
-                    {
-                        throw new Win32Exception(
-                            Marshal.GetLastWin32Error(), "无法把命令进程放入 job object。");
-                    }
-
-                    processHandle = processInfo.hProcess;
-                    process = Process.GetProcessById(processInfo.dwProcessId);
-                    if (NativeMethods.ResumeThread(processInfo.hThread) == uint.MaxValue)
-                    {
-                        throw new Win32Exception(
-                            Marshal.GetLastWin32Error(), "无法恢复命令进程的运行。");
-                    }
-
-                    stdoutReader = new StreamReader(
-                        new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(stdoutRead, ownsHandle: true),
-                            FileAccess.Read), Encoding.UTF8);
-                    stdoutRead = IntPtr.Zero;
-                    stderrReader = new StreamReader(
-                        new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(stderrRead, ownsHandle: true),
-                            FileAccess.Read), Encoding.UTF8);
-                    stderrRead = IntPtr.Zero;
-                }
-                catch
-                {
-                    process?.Dispose();
-                    process = null;
-                    stdoutReader?.Dispose();
-                    stdoutReader = null;
-                    stderrReader?.Dispose();
-                    stderrReader = null;
-                    if (started)
-                    {
-                        NativeMethods.TerminateProcess(processInfo.hProcess, 1);
-                    }
-
-                    throw;
-                }
-                finally
-                {
-                    if (stdinRead != IntPtr.Zero) NativeMethods.CloseHandle(stdinRead);
-                    if (stdinWrite != IntPtr.Zero) NativeMethods.CloseHandle(stdinWrite);
-                    if (stdoutRead != IntPtr.Zero) NativeMethods.CloseHandle(stdoutRead);
-                    if (stdoutWrite != IntPtr.Zero) NativeMethods.CloseHandle(stdoutWrite);
-                    if (stderrRead != IntPtr.Zero) NativeMethods.CloseHandle(stderrRead);
-                    if (stderrWrite != IntPtr.Zero) NativeMethods.CloseHandle(stderrWrite);
-                    if (environment != IntPtr.Zero) Marshal.FreeHGlobal(environment);
-                    if (commandLine != IntPtr.Zero) Marshal.FreeHGlobal(commandLine);
-                    if (processInfo.hThread != IntPtr.Zero) NativeMethods.CloseHandle(processInfo.hThread);
-                    if (processInfo.hProcess != IntPtr.Zero) NativeMethods.CloseHandle(processInfo.hProcess);
-                }
+                NativeMethods.CloseHandle(this.Handle);
             }
-            else
-            {
-                process = Process.Start(info)
-                    ?? throw new InvalidOperationException($"无法启动 {this.ExecutablePath}。");
-                process.StandardInput.Close();
-                stdoutReader = process.StandardOutput;
-                stderrReader = process.StandardError;
-            }
-
-            var running = process ?? throw new InvalidOperationException($"无法启动 {this.ExecutablePath}。");
-            var reading = Task.WhenAll(Pump(stdoutReader!), Pump(stderrReader!));
-            var timedOut = false;
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
-            try
-            {
-                await running.WaitForExitAsync(linked.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                timedOut = !cancellationToken.IsCancellationRequested;
-                if (job is { IsInvalid: false })
-                {
-                    NativeMethods.TerminateJobObject(job, 1);
-                    NativeMethods.WaitForSingleObject(job.DangerousGetHandle(), 5000);
-                }
-
-                try
-                {
-                    running.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                    // 进程已自行退出
-                }
-
-                await running.WaitForExitAsync(CancellationToken.None);
-            }
-
-            // 后台命令 (nohup … &) 可能继承输出管道并在 shell 退出后保持其打开：
-            // 对剩余输出只短暂等待，而不是等到其完成。
-            await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(1), CancellationToken.None));
-            cancellationToken.ThrowIfCancellationRequested();
-            string text;
-            lock (output)
-            {
-                text = output.ToString();
-            }
-
-            // 竞态兜底：Windows 路径的进程由挂起的 CreateProcess 加 GetProcessById 创建，而非 Process.Start，
-            // 命令快速退出时等待的完成路径可能没有填充退出码状态，读 ExitCode 会抛 InvalidOperationException。
-            // 此时改从已持有的进程句柄读取退出码（尽力而为）；其余错误继续向上抛。
-            int exitCode;
-            try
-            {
-                exitCode = running.ExitCode;
-            }
-            catch (InvalidOperationException) when (OperatingSystem.IsWindows() && processHandle != IntPtr.Zero)
-            {
-                exitCode = (int)NativeMethods.GetExitCodeProcess(processHandle);
-            }
-
-            return new ShellResult(text, exitCode, timedOut, watch.Elapsed);
-        }
-        finally
-        {
-            stdoutReader?.Dispose();
-            stderrReader?.Dispose();
-            process?.Dispose();
-            File.Delete(script);
         }
     }
 
@@ -538,7 +588,8 @@ public sealed partial class Shell
         }
 
         [LibraryImport("kernel32.dll", SetLastError = true)]
-        internal static partial uint GetExitCodeProcess(IntPtr process);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetExitCodeProcess(IntPtr process, out uint exitCode);
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct ProcessInformation

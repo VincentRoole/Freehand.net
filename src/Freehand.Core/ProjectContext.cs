@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -119,19 +118,7 @@ public static class ProjectContext
     {
         Directory.CreateDirectory(home);
         var path = Path.Combine(home, "config.json");
-        JsonObject root;
-        try
-        {
-            root = File.Exists(path)
-                ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject
-                  ?? throw new InvalidOperationException($"{path} must hold a JSON object")
-                : new JsonObject();
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidOperationException($"{path} is not valid JSON ({ex.Message})");
-        }
-
+        var root = JsonFile.ReadObject(path) ?? new JsonObject();
         if (root["projects"] is not JsonObject projects)
         {
             projects = new JsonObject();
@@ -139,10 +126,7 @@ public static class ProjectContext
         }
 
         projects[ProjectKey(directory)] = trusted ? "trusted" : "untrusted";
-        var raw = new UTF8Encoding(false).GetBytes(root.ToJsonString(JsonOptions) + "\n");
-        var tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, raw);
-        File.Move(tmp, path, overwrite: true);
+        JsonFile.Write(path, root, JsonOptions);
     }
 
     /// <summary>
@@ -151,7 +135,8 @@ public static class ProjectContext
     /// </summary>
     public static IReadOnlyList<string> ProjectFiles(string directory)
     {
-        var cwd = Path.GetFullPath(directory);
+        // 去掉末尾分隔符：否则 Directory.GetParent 会把同一个目录当成自己的父目录，文件被列出两次。
+        var cwd = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         var root = Path.TrimEndingDirectorySeparator(GitRoot(cwd) ?? cwd);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var dirs = new List<string> { cwd };

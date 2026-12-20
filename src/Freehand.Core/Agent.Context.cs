@@ -242,14 +242,14 @@ public sealed partial class Agent
         var json = new JsonObject { ["items"] = JsonSerializer.SerializeToNode(this.messages, JsonOptions) }
             .ToJsonString(JsonOptions);
         var raw = new UTF8Encoding(false).GetBytes(json);
-        WriteFileAtomic(this.ContextPath, raw);
+        AtomicFile.Write(this.ContextPath, raw);
         this.savedHash = Convert.ToHexString(SHA256.HashData(raw));
         this.savedCount = this.messages.Count;
         this.savedBytes = raw.Length;
         // 编辑后的版本只有在 API 接受它之后才成为 last_good。
         if (!this.editedPending)
         {
-            WriteFileAtomic(this.lastGoodPath, raw);
+            AtomicFile.Write(this.lastGoodPath, raw);
         }
     }
 
@@ -261,21 +261,4 @@ public sealed partial class Agent
                ?? throw new JsonException("ожидается {\"items\": [ {...}, ... ]}");
     }
 
-    private static void WriteFileAtomic(string path, byte[] raw)
-    {
-        var tmp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
-        File.WriteAllBytes(tmp, raw);
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                File.Move(tmp, path, overwrite: true);
-                return;
-            }
-            catch (Exception ex) when (attempt < 3 && ex is IOException or UnauthorizedAccessException)
-            {
-                Thread.Sleep(20);
-            }
-        }
-    }
 }

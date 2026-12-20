@@ -22,7 +22,22 @@ public sealed class UserHooksTests : IDisposable
 
     public UserHooksTests() => this.work = Directory.CreateDirectory(Path.Combine(this.root, "work")).FullName;
 
-    public void Dispose() => Directory.Delete(this.root, recursive: true);
+    public void Dispose()
+    {
+        // 被终止的钩子进程（cmd.exe、ping）可能还要几毫秒才释放对工作目录的占用。
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(this.root, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 50)
+            {
+                Thread.Sleep(100);
+            }
+        }
+    }
 
     private Journal NewJournal() => new(
         new LoggerConfiguration().MinimumLevel.Information().WriteTo.Sink(new Sink(this.lines)).CreateLogger(), "test-key");

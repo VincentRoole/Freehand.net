@@ -107,46 +107,7 @@ public sealed class UserHooks
                 continue;
             }
 
-            var list = new List<JsonNode?>();
-            if (entries is JsonArray array)
-            {
-                list.AddRange(array);
-            }
-            else if (entries is JsonValue or JsonObject)
-            {
-                list.Add(entries);
-            }
-
-            var specs = new List<HookSpec>();
-            foreach (var item in list)
-            {
-                if (item is JsonValue textValue && textValue.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
-                {
-                    specs.Add(new HookSpec(text.Trim(), DefaultTimeoutSeconds));
-                }
-                else if (item is JsonObject entry
-                         && entry["command"] is JsonValue commandElement
-                         && commandElement.TryGetValue<string>(out var command)
-                         && !string.IsNullOrWhiteSpace(command))
-                {
-                    var timeout = DefaultTimeoutSeconds;
-                    if (entry["timeout_s"] is JsonValue timeoutElement)
-                    {
-                        var seconds = timeoutElement.TryGetValue<double>(out var number) ? number
-                            : timeoutElement.TryGetValue<string>(out var timeoutText)
-                              && double.TryParse(timeoutText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-                                ? parsed
-                                : double.NaN;
-                        if (!double.IsNaN(seconds))
-                        {
-                            timeout = Math.Clamp(seconds, 1.0, MaxTimeoutSeconds);
-                        }
-                    }
-
-                    specs.Add(new HookSpec(command.Trim(), timeout));
-                }
-            }
-
+            var specs = ReadSpecs(entries);
             if (specs.Count > 0)
             {
                 hooks.configured[eventName] = specs;
@@ -154,6 +115,57 @@ public sealed class UserHooks
         }
 
         return hooks;
+    }
+
+    /// <summary>一个事件下的条目：单条（字符串或对象）或它们的数组；读不出命令的条目被忽略。</summary>
+    private static List<HookSpec> ReadSpecs(JsonNode entries)
+    {
+        List<JsonNode?> items = entries is JsonArray array ? [.. array] : [entries];
+        var specs = new List<HookSpec>();
+        foreach (var item in items)
+        {
+            if (ReadSpec(item) is { } spec)
+            {
+                specs.Add(spec);
+            }
+        }
+
+        return specs;
+    }
+
+    /// <summary><c>"command"</c> 或 <c>{"command": …, "timeout_s": …}</c>；其余形态为 <see langword="null"/>。</summary>
+    private static HookSpec? ReadSpec(JsonNode? item)
+    {
+        if (item is JsonValue textValue && textValue.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+        {
+            return new HookSpec(text.Trim(), DefaultTimeoutSeconds);
+        }
+
+        if (item is not JsonObject entry
+            || entry["command"] is not JsonValue commandElement
+            || !commandElement.TryGetValue<string>(out var command)
+            || string.IsNullOrWhiteSpace(command))
+        {
+            return null;
+        }
+
+        return new HookSpec(command.Trim(), ReadTimeout(entry));
+    }
+
+    /// <summary><c>timeout_s</c>（数字或数字文本）夹在 1 到 <see cref="MaxTimeoutSeconds"/> 之间；缺失或读不出来时用默认值。</summary>
+    private static double ReadTimeout(JsonObject entry)
+    {
+        if (entry["timeout_s"] is not JsonValue timeoutElement)
+        {
+            return DefaultTimeoutSeconds;
+        }
+
+        var seconds = timeoutElement.TryGetValue<double>(out var number) ? number
+            : timeoutElement.TryGetValue<string>(out var timeoutText)
+              && double.TryParse(timeoutText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : double.NaN;
+        return double.IsNaN(seconds) ? DefaultTimeoutSeconds : Math.Clamp(seconds, 1.0, MaxTimeoutSeconds);
     }
 
     /// <summary>
@@ -258,17 +270,58 @@ public sealed class UserHooks
     private (int ExitCode, string Stdout, string Stderr, string? Failure) Execute(
         string eventName, HookSpec spec, JsonObject payload, string? cwd)
     {
-        var body = new JsonObject { ["event"] = eventName };
-        foreach (var (key, value) in payload.ToList())
-        {
-            if (key != "event")
-            {
-                body[key] = value?.DeepClone();
-            }
-        }
+        var stdinBytes = Encoding.UTF8.GetBytes(EventJson(eventName, payload, Readable) + "\n");
+        var info = this.StartInfo(ExpandTilde(spec.Command), cwd);
 
-        var stdinBytes = Encoding.UTF8.GetBytes(body.ToJsonString(Readable) + "\n");
-        var command = ExpandTilde(spec.Command);
+        Process? process = null;
+        try
+        {
+            process = Process.Start(info);
+            if (process is null)
+            {
+                return (-1, string.Empty, string.Empty, "hook could not run (process was not started)");
+            }
+
+            process.StandardInput.BaseStream.Write(stdinBytes, 0, stdinBytes.Length);
+            process.StandardInput.Close();
+            // 输出在进程运行期间就读取：大量输出不会塞满管道，进程退出时输出已经在手。
+            var stdoutTask = ReadToEnd(process.StandardOutput);
+            var stderrTask = ReadToEnd(process.StandardError);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(spec.TimeoutSeconds));
+            try
+            {
+                process.WaitForExitAsync(timeout.Token).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                Kill(process);
+                return (-1, string.Empty, string.Empty,
+                    $"hook timed out after {spec.TimeoutSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s");
+            }
+
+            // 钩子的后台子进程可能使输出管道保持打开：我们只短暂等待，不等到它结束。
+            if (!Task.WaitAll([stdoutTask, stderrTask], 1000))
+            {
+                Kill(process);
+            }
+
+            var stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
+            var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
+            return (process.ExitCode, stdout, stderr, null);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return (-1, string.Empty, string.Empty, $"hook could not run ({ex.Message})");
+        }
+        finally
+        {
+            process?.Dispose();
+        }
+    }
+
+    /// <summary>钩子进程的启动参数：shell、工作目录（存在时）和按策略过滤的环境——与模型命令拿到的是同一份规则。</summary>
+    internal ProcessStartInfo StartInfo(string command, string? cwd)
+    {
         var info = new ProcessStartInfo
         {
             FileName = OperatingSystem.IsWindows()
@@ -298,71 +351,49 @@ public sealed class UserHooks
             info.WorkingDirectory = cwd;
         }
 
-        // 钩子与模型命令拿到同一份环境：按策略过滤，而不是继承进程的全部变量（其中可能有 API 密钥）。
+        // 不继承进程的全部变量（其中可能有 API 密钥）。
         ShellEnvironmentPolicy.Replace(info, this.environmentPolicy.Apply(ShellEnvironmentPolicy.Capture(info)));
+        return info;
+    }
 
-        Process? process = null;
+    /// <summary>发送到钩子 stdin 的 JSON：<c>event</c> 加上事件字段，负载自带的 <c>event</c> 被忽略。</summary>
+    private static string EventJson(string eventName, JsonObject payload, JsonSerializerOptions options)
+    {
+        var body = new JsonObject { ["event"] = eventName };
+        foreach (var (key, value) in payload)
+        {
+            if (key != "event")
+            {
+                body[key] = value?.DeepClone();
+            }
+        }
+
+        return body.ToJsonString(options);
+    }
+
+    /// <summary>
+    /// 在独立线程上读完管道：Windows 的匿名管道只支持阻塞读取，ReadToEndAsync 会占用线程池线程，
+    /// 线程池繁忙时读取会被推迟，钩子退出后输出还没到手。
+    /// </summary>
+    private static Task<string> ReadToEnd(StreamReader reader) =>
+        Task.Factory.StartNew(reader.ReadToEnd, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    /// <summary>结束钩子及其子进程并等待它退出，这样调用方返回时它已不再占用文件。</summary>
+    private static void Kill(Process process)
+    {
         try
         {
-            process = Process.Start(info);
-            if (process is null)
-            {
-                return (-1, string.Empty, string.Empty, "hook could not run (process was not started)");
-            }
-
-            process.StandardInput.BaseStream.Write(stdinBytes, 0, stdinBytes.Length);
-            process.StandardInput.Close();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(spec.TimeoutSeconds));
-            try
-            {
-                process.WaitForExitAsync(timeout.Token).GetAwaiter().GetResult();
-            }
-            catch (OperationCanceledException)
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                    // 进程已经结束
-                }
-
-                return (-1, string.Empty, string.Empty,
-                    $"hook timed out after {spec.TimeoutSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s");
-            }
-
-            // 钩子的后台子进程可能使输出管道保持打开：我们只短暂等待，不等到它结束。
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            var stderrTask = process.StandardError.ReadToEndAsync();
-            if (!Task.WaitAll([stdoutTask, stderrTask], 1000))
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                    // 进程已经结束
-                }
-            }
-
-            var stdout = stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : string.Empty;
-            var stderr = stderrTask.IsCompletedSuccessfully ? stderrTask.Result : string.Empty;
-            return (process.ExitCode, stdout, stderr, null);
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(5000);
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or UnauthorizedAccessException)
+        catch (InvalidOperationException)
         {
-            return (-1, string.Empty, string.Empty, $"hook could not run ({ex.Message})");
-        }
-        finally
-        {
-            process?.Dispose();
+            // 进程已经结束
         }
     }
 
     // Windows 上的 cmd.exe shell 不展开「~」：开头的「~/」由我们自己替换为主目录。
-    private static string ExpandTilde(string command)
+    internal static string ExpandTilde(string command)
     {
         if (!command.StartsWith("~", StringComparison.Ordinal))
         {

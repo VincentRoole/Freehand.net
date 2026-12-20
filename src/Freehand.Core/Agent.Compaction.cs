@@ -25,6 +25,10 @@ public sealed partial class Agent
                + ContextCompaction.EstimateItems(this.messages);
     }
 
+    /// <summary>
+    /// 按阈值、窗口边缘（<c>force</c> 时也包括溢出）压缩上下文：旧消息交给模型总结，摘要替换它们。
+    /// 返回是否完成了压缩；无法切分、摘要失败或没有变短时保留原对话并报告原因。
+    /// </summary>
     private async Task<bool> CompactContextAsync(bool force, CancellationToken cancellationToken)
     {
         if (this.compacting)
@@ -49,105 +53,14 @@ public sealed partial class Agent
         cancellationToken.ThrowIfCancellationRequested();
         var original = this.messages.ToList();
         var originalSha = this.savedHash;
-        var lastContext = this.lastContextTokens;
         var reason = force ? "overflow" : settings.Enabled ? "threshold" : "fallback";
         this.log.Turn = this.turn;
         this.log.Journal("compaction_start", new JsonObject { ["tokens_before"] = before, ["reason"] = reason });
         this.Event?.Invoke(new CompactionEvent("start", before, null, reason));
-        this.compacting = true;
         string summary;
         try
         {
-            var parts = new List<string>();
-            var tasks = new List<(List<ChatMessage> Messages, string Previous, bool Split)>
-            {
-                (plan.History, plan.Previous, false),
-            };
-            if (plan.Prefix.Count > 0)
-            {
-                tasks.Add((plan.Prefix, string.Empty, true));
-            }
-
-            foreach (var (taskMessages, previous, split) in tasks)
-            {
-                if (taskMessages.Count == 0 && string.IsNullOrEmpty(previous))
-                {
-                    continue;
-                }
-
-                var content = ContextCompaction.Prompt(taskMessages, previous, split);
-                var requestMessages = new List<ChatMessage> { new(ChatRole.User, content) };
-                var cap = this.chatOptions.MaxOutputTokens is > 0 and { } configuredCap ? configuredCap : 16384;
-                if (this.contextWindow is { } window && window > 0)
-                {
-                    cap = Math.Min(
-                        cap,
-                        window - ContextCompaction.EstimateText(content)
-                        - ContextCompaction.EstimateText(ContextCompaction.SystemPrompt) - 1024);
-                }
-
-                if (cap < 256)
-                {
-                    throw new InvalidOperationException("not enough context space to generate a summary");
-                }
-
-                var summaryOptions = this.chatOptions.Clone();
-                summaryOptions.Tools = [];
-                summaryOptions.ToolMode = null;
-                summaryOptions.MaxOutputTokens = cap;
-                summaryOptions.AllowMultipleToolCalls = true;
-                if (this.chatOptions.AdditionalProperties is { } originalProperties)
-                {
-                    summaryOptions.AdditionalProperties = originalProperties.Clone();
-                    if (originalProperties.TryGetValue("request_extra", out var extraValue) && extraValue is not null)
-                    {
-                        try
-                        {
-                            var extraNode = extraValue is string extraText
-                                ? JsonNode.Parse(extraText)
-                                : JsonSerializer.SerializeToNode(extraValue, AIJsonUtilities.DefaultOptions);
-                            if (extraNode is JsonObject extraObject)
-                            {
-                                foreach (var key in new[]
-                                         {
-                                             "tools", "tool_choice", "parallel_tool_calls", "messages", "input", "system",
-                                             "instructions", "max_tokens", "max_completion_tokens", "max_output_tokens",
-                                             "response_format", "text",
-                                         })
-                                {
-                                    extraObject.Remove(key);
-                                }
-
-                                summaryOptions.AdditionalProperties["request_extra"] =
-                                    extraObject.ToJsonString(SafeJsonOptions);
-                            }
-                        }
-                        catch (JsonException)
-                        {
-                            // 无法理解的 request_extra 不影响摘要
-                        }
-                    }
-                }
-
-                var response = await this.CallModelAsync(
-                    ContextCompaction.SystemPrompt, requestMessages, summaryOptions, cancellationToken);
-                var summaryCost = this.AccountUsage(response.Usage);
-                this.JournalModelCall(response, summaryCost);
-                this.lastContextTokens = lastContext;
-                var reply = response.Text?.Trim() ?? string.Empty;
-                var calls = response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Any();
-                if (response.FinishReason == ChatFinishReason.Length
-                    || response.FinishReason == ChatFinishReason.ContentFilter
-                    || calls || reply.Length == 0)
-                {
-                    throw new InvalidOperationException(
-                        "the summary was empty, incomplete, refused, or contained tool calls");
-                }
-
-                parts.Add((split ? "## Current Task (Early Messages)\n" : string.Empty) + reply);
-            }
-
-            summary = string.Join("\n\n", parts);
+            summary = await this.SummarizeAsync(plan, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -156,12 +69,37 @@ public sealed partial class Agent
         catch (Exception ex) when (ex is ModelRequestException or InvalidOperationException or IOException)
         {
             // 摘要错误不会进入模型上下文；原始历史记录仍是主要的。
-            var error = ex is ModelRequestException modelError
-                ? ModelErrors.FailureText(modelError, this.options)
-                : ex.Message;
-            this.log.Journal("compaction_failed", new JsonObject { ["error"] = error });
-            this.Event?.Invoke(new CompactionEvent("failed", before, null, reason, error));
-            return false;
+            var error = ex is ModelRequestException modelError ? ModelErrors.FailureText(modelError, this.options) : ex.Message;
+            return this.CompactionFailed(before, reason, error);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return this.CommitCompaction(plan, original, originalSha, summary, reason, before);
+    }
+
+    /// <summary>
+    /// 生成摘要：旧历史（连同上一次摘要）一份，需要拆分时当前任务的开头再一份。
+    /// 期间标记为压缩中（流式增量不报告、用量记为压缩用途）；失败时抛出。
+    /// </summary>
+    private async Task<string> SummarizeAsync(ContextCompaction.Plan plan, CancellationToken cancellationToken)
+    {
+        this.compacting = true;
+        var lastContext = this.lastContextTokens;
+        try
+        {
+            var parts = new List<string>();
+            if (plan.History.Count > 0 || !string.IsNullOrEmpty(plan.Previous))
+            {
+                parts.Add(await this.SummarizePartAsync(plan.History, plan.Previous, split: false, cancellationToken));
+            }
+
+            if (plan.Prefix.Count > 0)
+            {
+                parts.Add("## Current Task (Early Messages)\n"
+                          + await this.SummarizePartAsync(plan.Prefix, string.Empty, split: true, cancellationToken));
+            }
+
+            return string.Join("\n\n", parts);
         }
         finally
         {
@@ -169,44 +107,145 @@ public sealed partial class Agent
             this.lastContextTokens = lastContext;
             this.SaveMeta();
         }
+    }
 
-        cancellationToken.ThrowIfCancellationRequested();
+    /// <summary>让模型总结一段对话；窗口放不下摘要，或摘要为空、被截断、被拒绝、含工具调用时抛出。</summary>
+    private async Task<string> SummarizePartAsync(
+        IReadOnlyList<ChatMessage> messages, string previous, bool split, CancellationToken cancellationToken)
+    {
+        var content = ContextCompaction.Prompt(messages, previous, split);
+        var cap = this.SummaryOutputCap(content);
+        if (cap < 256)
+        {
+            throw new InvalidOperationException("not enough context space to generate a summary");
+        }
+
+        var response = await this.CallModelAsync(
+            ContextCompaction.SystemPrompt,
+            [new ChatMessage(ChatRole.User, content)],
+            this.SummaryOptions(cap),
+            cancellationToken);
+        this.JournalModelCall(response, this.AccountUsage(response.Usage));
+        var reply = response.Text?.Trim() ?? string.Empty;
+        var callsTool = response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Any();
+        if (response.FinishReason == ChatFinishReason.Length
+            || response.FinishReason == ChatFinishReason.ContentFilter
+            || callsTool || reply.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "the summary was empty, incomplete, refused, or contained tool calls");
+        }
+
+        return reply;
+    }
+
+    /// <summary>摘要的输出上限：配置的上限（默认 16384），再按窗口扣除这段对话、系统提示和 1024 的余量后收紧。</summary>
+    private int SummaryOutputCap(string content)
+    {
+        var cap = this.chatOptions.MaxOutputTokens is > 0 and { } configured ? configured : 16384;
+        if (this.contextWindow is { } window && window > 0)
+        {
+            cap = Math.Min(
+                cap,
+                window - ContextCompaction.EstimateText(content)
+                - ContextCompaction.EstimateText(ContextCompaction.SystemPrompt) - 1024);
+        }
+
+        return cap;
+    }
+
+    /// <summary>摘要请求的选项：不带工具；<c>request_extra</c> 里与对话、工具和输出上限有关的字段被移除。</summary>
+    private ChatOptions SummaryOptions(int maxOutputTokens)
+    {
+        var options = this.chatOptions.Clone();
+        options.Tools = [];
+        options.ToolMode = null;
+        options.MaxOutputTokens = maxOutputTokens;
+        options.AllowMultipleToolCalls = true;
+        if (this.chatOptions.AdditionalProperties is { } properties)
+        {
+            options.AdditionalProperties = properties.Clone();
+            if (properties.TryGetValue("request_extra", out var extra) && extra is not null
+                && WithoutConversationFields(extra) is { } stripped)
+            {
+                options.AdditionalProperties["request_extra"] = stripped;
+            }
+        }
+
+        return options;
+    }
+
+    /// <summary>
+    /// <c>request_extra</c>（JSON 字符串或对象）去掉对话、工具与输出上限字段后的 JSON；不是对象或无法解析时为 <see langword="null"/>。
+    /// </summary>
+    private static string? WithoutConversationFields(object requestExtra)
+    {
+        try
+        {
+            var node = requestExtra is string text
+                ? JsonNode.Parse(text)
+                : JsonSerializer.SerializeToNode(requestExtra, AIJsonUtilities.DefaultOptions);
+            if (node is not JsonObject obj)
+            {
+                return null;
+            }
+
+            foreach (var key in new[]
+                     {
+                         "tools", "tool_choice", "parallel_tool_calls", "messages", "input", "system",
+                         "instructions", "max_tokens", "max_completion_tokens", "max_output_tokens",
+                         "response_format", "text",
+                     })
+            {
+                obj.Remove(key);
+            }
+
+            return obj.ToJsonString(SafeJsonOptions);
+        }
+        catch (JsonException)
+        {
+            // 无法理解的 request_extra 不影响摘要
+            return null;
+        }
+    }
+
+    /// <summary>压缩失败：记录原因并报告事件；原对话保持不变。</summary>
+    private bool CompactionFailed(int tokensBefore, string reason, string error)
+    {
+        this.log.Journal("compaction_failed", new JsonObject { ["error"] = error });
+        this.Event?.Invoke(new CompactionEvent("failed", tokensBefore, null, reason, error));
+        return false;
+    }
+
+    /// <summary>
+    /// 用摘要替换已总结的历史：摘要没有让上下文变短、摘要期间上下文文件被改过或归档失败时保留原对话；
+    /// 否则归档原对话、记录轨迹、保存并报告完成。
+    /// </summary>
+    private bool CommitCompaction(
+        ContextCompaction.Plan plan, List<ChatMessage> original, string originalSha, string summary, string reason, int tokensBefore)
+    {
         var replacement = new List<ChatMessage> { new(ChatRole.User, ContextCompaction.Prefix + summary + ContextCompaction.Suffix) };
         replacement.AddRange(plan.Kept);
         if (summary.Length == 0 || ContextCompaction.EstimateItems(replacement) >= ContextCompaction.EstimateItems(original))
         {
-            this.log.Journal("compaction_failed", new JsonObject { ["error"] = "the summary would not reduce the context" });
-            this.Event?.Invoke(new CompactionEvent(
-                "failed", before, null, reason, "the summary would not reduce the context"));
-            return false;
+            return this.CompactionFailed(tokensBefore, reason, "the summary would not reduce the context");
         }
 
         // 摘要期间对上下文文件的修改比旧版本的摘要更重要。
         this.LoadIfEdited();
         if (this.savedHash != originalSha)
         {
-            this.log.Journal("compaction_failed", new JsonObject
-            {
-                ["error"] = "the transcript changed while summarizing; kept the edit",
-            });
-            this.Event?.Invoke(new CompactionEvent(
-                "failed", before, null, reason, "the transcript changed while summarizing; kept the edit"));
-            return false;
+            return this.CompactionFailed(tokensBefore, reason, "the transcript changed while summarizing; kept the edit");
         }
 
         string archive;
         try
         {
-            archive = Path.Combine(this.outputsDirectory, $"compaction-{this.turn:0000}-{Guid.NewGuid().ToString("N")[..8]}.json");
-            var raw = new UTF8Encoding(false).GetBytes(
-                new JsonObject { ["items"] = JsonSerializer.SerializeToNode(original, JsonOptions) }.ToJsonString(JsonOptions));
-            WriteFileAtomic(archive, raw);
+            archive = this.ArchiveCompaction(original);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            this.log.Journal("compaction_failed", new JsonObject { ["error"] = ex.Message });
-            this.Event?.Invoke(new CompactionEvent("failed", before, null, reason, ex.Message));
-            return false;
+            return this.CompactionFailed(tokensBefore, reason, ex.Message);
         }
 
         this.trace.Edit(
@@ -222,15 +261,25 @@ public sealed partial class Agent
         this.SaveMeta();
         this.log.Journal("compaction", new JsonObject
         {
-            ["tokens_before"] = before,
+            ["tokens_before"] = tokensBefore,
             ["estimated_tokens_after"] = after,
             ["old_items"] = original.Count,
             ["new_items"] = replacement.Count,
             ["archive"] = archive,
             ["reason"] = reason,
-            ["fallback"] = !settings.Enabled,
+            ["fallback"] = !this.options.Compaction.Enabled,
         });
-        this.Event?.Invoke(new CompactionEvent("done", before, after, reason, null, archive));
+        this.Event?.Invoke(new CompactionEvent("done", tokensBefore, after, reason, null, archive));
         return true;
+    }
+
+    /// <summary>把被压缩的原对话完整归档到 <c>log/outputs/compaction-NNNN-xxxxxxxx.json</c>，返回路径。</summary>
+    private string ArchiveCompaction(List<ChatMessage> original)
+    {
+        var archive = Path.Combine(this.outputsDirectory, $"compaction-{this.turn:0000}-{Guid.NewGuid().ToString("N")[..8]}.json");
+        var raw = new UTF8Encoding(false).GetBytes(
+            new JsonObject { ["items"] = JsonSerializer.SerializeToNode(original, JsonOptions) }.ToJsonString(JsonOptions));
+        AtomicFile.Write(archive, raw);
+        return archive;
     }
 }

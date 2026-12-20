@@ -69,47 +69,10 @@ public sealed class ShellEnvironmentPolicy
             throw new InvalidOperationException($"unknown {Section} setting");
         }
 
-        var inherit = "all";
-        if (obj["inherit"] is { } inheritNode)
-        {
-            if (inheritNode is not JsonValue inheritValue || !inheritValue.TryGetValue<string>(out var inheritText))
-            {
-                throw new InvalidOperationException($"{Section}.inherit must be all, core or none");
-            }
-
-            inherit = inheritText.Trim().ToLowerInvariant();
-            if (inherit.Length == 0)
-            {
-                inherit = "all";
-            }
-            else if (inherit is not ("all" or "core" or "none"))
-            {
-                throw new InvalidOperationException($"{Section}.inherit must be all, core or none");
-            }
-        }
-
-        var ignore = false;
-        if (obj["ignore_default_excludes"] is { } ignoreNode)
-        {
-            if (ignoreNode is JsonValue ignoreValue && ignoreValue.TryGetValue<bool>(out var flag))
-            {
-                ignore = flag;
-            }
-            else if (ignoreNode is JsonValue ignoreText && ignoreText.TryGetValue<string>(out var text) &&
-                     bool.TryParse(text.Trim(), out var parsed))
-            {
-                ignore = parsed;
-            }
-            else
-            {
-                throw new InvalidOperationException($"{Section}.ignore_default_excludes must be true or false");
-            }
-        }
-
         return new ShellEnvironmentPolicy
         {
-            Inherit = inherit,
-            IgnoreDefaultExcludes = ignore,
+            Inherit = ReadInherit(obj["inherit"]),
+            IgnoreDefaultExcludes = ReadIgnoreDefaultExcludes(obj["ignore_default_excludes"]),
             Allow = ReadNames(obj["allow"], "allow"),
             Exclude = ReadNames(obj["exclude"], "exclude"),
             IncludeOnly = ReadNames(obj["include_only"], "include_only"),
@@ -117,15 +80,29 @@ public sealed class ShellEnvironmentPolicy
         };
     }
 
-    /// <summary>按策略过滤环境（类似于原版的 <c>filter_env</c>）。</summary>
+    /// <summary>按策略过滤环境（类似于原版的 <c>filter_env</c>）：继承、排除、只保留、附加依次生效。</summary>
     public Dictionary<string, string> Apply(IReadOnlyDictionary<string, string> environment)
+    {
+        var result = this.Inherited(environment);
+        IReadOnlyList<string> excludes = this.IgnoreDefaultExcludes ? this.Exclude : [.. DefaultExcludes, .. this.Exclude];
+        this.RemoveExcluded(result, excludes);
+        RemoveOutside(result, this.IncludeOnly);
+        foreach (var (key, value) in this.Set)
+        {
+            result[key] = value;
+        }
+
+        return result;
+    }
+
+    /// <summary>按 <see cref="Inherit"/> 保留的变量（<c>all</c>、<c>core</c> 或 <c>none</c>）。</summary>
+    private Dictionary<string, string> Inherited(IReadOnlyDictionary<string, string> environment)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var result = new Dictionary<string, string>(comparer);
-        var inherit = this.Inherit;
         foreach (var (key, value) in environment)
         {
-            if (inherit == "none" || (inherit == "core" && !CoreNames.Contains(key)))
+            if (this.Inherit == "none" || (this.Inherit == "core" && !CoreNames.Contains(key)))
             {
                 continue;
             }
@@ -133,44 +110,44 @@ public sealed class ShellEnvironmentPolicy
             result[key] = value;
         }
 
-        var excludes = new List<string>();
-        if (!this.IgnoreDefaultExcludes)
-        {
-            excludes.AddRange(DefaultExcludes);
-        }
-
-        excludes.AddRange(this.Exclude);
-        if (excludes.Count > 0)
-        {
-            var patterns = excludes.Select(Glob).ToList();
-            var allow = new HashSet<string>(this.Allow, StringComparer.OrdinalIgnoreCase);
-            foreach (var key in result.Keys.ToList())
-            {
-                if (!allow.Contains(key) && patterns.Any(pattern => pattern.IsMatch(key)))
-                {
-                    result.Remove(key);
-                }
-            }
-        }
-
-        var only = this.IncludeOnly.Select(Glob).ToList();
-        if (only.Count > 0)
-        {
-            foreach (var key in result.Keys.ToList())
-            {
-                if (!only.Any(pattern => pattern.IsMatch(key)))
-                {
-                    result.Remove(key);
-                }
-            }
-        }
-
-        foreach (var (key, value) in this.Set)
-        {
-            result[key] = value;
-        }
-
         return result;
+    }
+
+    /// <summary>移除匹配任一 <paramref name="patterns"/> 的变量；<see cref="Allow"/> 里的名字按确切名字放行。</summary>
+    private void RemoveExcluded(Dictionary<string, string> environment, IEnumerable<string> patterns)
+    {
+        var compiled = patterns.Select(Glob).ToList();
+        if (compiled.Count == 0)
+        {
+            return;
+        }
+
+        var allow = new HashSet<string>(this.Allow, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in environment.Keys.ToList())
+        {
+            if (!allow.Contains(key) && compiled.Any(pattern => pattern.IsMatch(key)))
+            {
+                environment.Remove(key);
+            }
+        }
+    }
+
+    /// <summary>只保留匹配任一 <paramref name="patterns"/> 的变量；没有模式时全部保留。</summary>
+    private static void RemoveOutside(Dictionary<string, string> environment, IReadOnlyList<string> patterns)
+    {
+        var compiled = patterns.Select(Glob).ToList();
+        if (compiled.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var key in environment.Keys.ToList())
+        {
+            if (!compiled.Any(pattern => pattern.IsMatch(key)))
+            {
+                environment.Remove(key);
+            }
+        }
     }
 
     /// <summary>进程 <paramref name="startInfo"/> 将继承的环境（值为 <see langword="null"/> 的变量除外）。</summary>
@@ -207,21 +184,9 @@ public sealed class ShellEnvironmentPolicy
             ["inherit"] = this.Inherit,
             ["ignore_default_excludes"] = this.IgnoreDefaultExcludes,
         };
-        if (this.Allow.Count > 0)
-        {
-            obj["allow"] = new JsonArray(this.Allow.Select(name => (JsonNode?)JsonValue.Create(name)).ToArray());
-        }
-
-        if (this.Exclude.Count > 0)
-        {
-            obj["exclude"] = new JsonArray(this.Exclude.Select(pattern => (JsonNode?)JsonValue.Create(pattern)).ToArray());
-        }
-
-        if (this.IncludeOnly.Count > 0)
-        {
-            obj["include_only"] = new JsonArray(this.IncludeOnly.Select(pattern => (JsonNode?)JsonValue.Create(pattern)).ToArray());
-        }
-
+        AddList(obj, "allow", this.Allow);
+        AddList(obj, "exclude", this.Exclude);
+        AddList(obj, "include_only", this.IncludeOnly);
         if (this.Set.Count > 0)
         {
             var set = new JsonObject();
@@ -234,6 +199,54 @@ public sealed class ShellEnvironmentPolicy
         }
 
         return obj;
+    }
+
+    /// <summary><c>inherit</c>：<c>all</c>（默认，含空白）、<c>core</c> 或 <c>none</c>，不区分大小写。</summary>
+    private static string ReadInherit(JsonNode? node)
+    {
+        if (node is null)
+        {
+            return "all";
+        }
+
+        if (node is not JsonValue value || !value.TryGetValue<string>(out var text))
+        {
+            throw new InvalidOperationException($"{Section}.inherit must be all, core or none");
+        }
+
+        var inherit = text.Trim().ToLowerInvariant();
+        return inherit.Length == 0 ? "all" : inherit is "all" or "core" or "none" ? inherit
+            : throw new InvalidOperationException($"{Section}.inherit must be all, core or none");
+    }
+
+    /// <summary><c>ignore_default_excludes</c>：布尔值或布尔文本（<c>"true"</c>、<c>" false "</c>）。</summary>
+    private static bool ReadIgnoreDefaultExcludes(JsonNode? node)
+    {
+        if (node is null)
+        {
+            return false;
+        }
+
+        if (node is JsonValue flag && flag.TryGetValue<bool>(out var parsed))
+        {
+            return parsed;
+        }
+
+        if (node is JsonValue text && text.TryGetValue<string>(out var value) && bool.TryParse(value.Trim(), out var fromText))
+        {
+            return fromText;
+        }
+
+        throw new InvalidOperationException($"{Section}.ignore_default_excludes must be true or false");
+    }
+
+    /// <summary>列表非空时才写出键：空策略往返后仍是空对象。</summary>
+    private static void AddList(JsonObject obj, string name, IReadOnlyList<string> names)
+    {
+        if (names.Count > 0)
+        {
+            obj[name] = new JsonArray(names.Select(item => (JsonNode?)JsonValue.Create(item)).ToArray());
+        }
     }
 
     private static List<string> ReadNames(JsonNode? node, string key)
@@ -297,15 +310,17 @@ public sealed class ShellEnvironmentPolicy
                 throw new InvalidOperationException($"{Section}.set uses variable names as keys");
             }
 
-            set[name] = value is JsonValue text && text.TryGetValue<string>(out var s)
-                ? s
-                : value is JsonValue flag && flag.TryGetValue<bool>(out var b)
-                    ? b ? "True" : "False"
-                    : value.ToJsonString().Trim('"');
+            set[name] = VariableValue(value);
         }
 
         return set;
     }
+
+    /// <summary>变量的值：字符串原样，布尔写成 <c>True</c>/<c>False</c>，其余（数字）用 JSON 文本。</summary>
+    private static string VariableValue(JsonNode value) =>
+        value is JsonValue text && text.TryGetValue<string>(out var s) ? s
+        : value is JsonValue flag && flag.TryGetValue<bool>(out var b) ? (b ? "True" : "False")
+        : value.ToJsonString().Trim('"');
 
     private static Regex Glob(string pattern)
     {

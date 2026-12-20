@@ -196,7 +196,7 @@ public sealed partial class Agent
     }
 
     /// <summary>超出上限的文本从中间截断：保留头尾，中间写明省略了多少字符（<paramref name="note"/>）。</summary>
-    private static string TruncateMiddle(string text, int limit, string note)
+    internal static string TruncateMiddle(string text, int limit, string note)
     {
         if (limit <= 0 || text.Length <= limit)
         {

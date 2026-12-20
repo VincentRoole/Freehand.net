@@ -37,60 +37,81 @@ internal sealed class CallTrace
         this.Folder = Path.GetFullPath(directory);
         this.blobsPath = Path.Combine(this.Folder, "blobs.jsonl");
         this.requestsPath = Path.Combine(this.Folder, "requests.jsonl");
-        if (File.Exists(this.blobsPath))
+        this.LoadSeen();
+        this.LoadLastRequest();
+    }
+
+    /// <summary>记住已经写过的 blob；损坏或不可访问的追踪不妨碍代理工作。</summary>
+    private void LoadSeen()
+    {
+        if (!File.Exists(this.blobsPath))
         {
-            try
-            {
-                foreach (var line in File.ReadLines(this.blobsPath, Encoding.UTF8))
-                {
-                    if (line.StartsWith("{\"h\":\"", StringComparison.Ordinal) && line.Length >= 70)
-                    {
-                        this.seen.Add(line.Substring(6, 64));
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // 损坏或不可访问的追踪不妨碍代理工作
-            }
+            return;
         }
 
-        if (File.Exists(this.requestsPath))
+        try
         {
-            try
+            foreach (var line in File.ReadLines(this.blobsPath, Encoding.UTF8))
             {
-                foreach (var line in File.ReadLines(this.requestsPath, Encoding.UTF8))
+                if (line.StartsWith("{\"h\":\"", StringComparison.Ordinal) && line.Length >= 70)
                 {
-                    try
-                    {
-                        if (JsonNode.Parse(line) is not JsonObject record ||
-                            record["kind"]?.GetValue<string>() != "request" ||
-                            record["n"] is not JsonValue nValue || !nValue.TryGetValue<int>(out var n))
-                        {
-                            continue;
-                        }
-
-                        var keep = record["keep"] is JsonValue k && k.TryGetValue<int>(out var kValue) ? kValue : 0;
-                        var add = new List<string>();
-                        if (record["add"] is JsonArray array)
-                        {
-                            add.AddRange(array.Select(item => item?.GetValue<string>() ?? string.Empty));
-                        }
-
-                        this.number = n;
-                        this.last = this.last.Take(Math.Min(keep, this.last.Count)).Concat(add).ToList();
-                    }
-                    catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
-                    {
-                        // 崩溃时被截断的行将被跳过
-                    }
+                    this.seen.Add(line.Substring(6, 64));
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 损坏或不可访问的追踪不妨碍代理工作
+        }
+    }
+
+    /// <summary>从请求记录续接编号与上一次的消息列表；崩溃时被截断的行被跳过。</summary>
+    private void LoadLastRequest()
+    {
+        if (!File.Exists(this.requestsPath))
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var line in File.ReadLines(this.requestsPath, Encoding.UTF8))
             {
-                // 追踪不可访问 — 重新开始
+                try
+                {
+                    this.ApplyRecord(line);
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+                {
+                    // 崩溃时被截断的行将被跳过
+                }
             }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 追踪不可访问 — 重新开始
+        }
+    }
+
+    /// <summary>一条 <c>request</c> 记录：编号、保留的前缀长度与新增的哈希；其他记录被忽略。</summary>
+    private void ApplyRecord(string line)
+    {
+        if (JsonNode.Parse(line) is not JsonObject record ||
+            record["kind"]?.GetValue<string>() != "request" ||
+            record["n"] is not JsonValue nValue || !nValue.TryGetValue<int>(out var n))
+        {
+            return;
+        }
+
+        var keep = record["keep"] is JsonValue k && k.TryGetValue<int>(out var kValue) ? kValue : 0;
+        var add = new List<string>();
+        if (record["add"] is JsonArray array)
+        {
+            add.AddRange(array.Select(item => item?.GetValue<string>() ?? string.Empty));
+        }
+
+        this.number = n;
+        this.last = this.last.Take(Math.Min(keep, this.last.Count)).Concat(add).ToList();
     }
 
     /// <summary>追踪目录。</summary>
@@ -123,17 +144,8 @@ internal sealed class CallTrace
         return Path.Combine(parent.FullName, "." + name + ".trace");
     }
 
-    /// <summary>只写入一次值，并返回其紧凑 JSON 的 sha256。</summary>
-    public string Put(JsonNode? value)
-    {
-        lock (this.gate)
-        {
-            return this.PutUnlocked(value);
-        }
-    }
-
     /// <summary>在发送前写入请求，并返回其编号供 <see cref="Response"/> 使用。</summary>
-    public int Request(JsonObject body, string key, int turn, IReadOnlyList<int>? cachePoints = null)
+    public int Request(JsonObject body, string key, int turn)
     {
         lock (this.gate)
         {
@@ -150,13 +162,7 @@ internal sealed class CallTrace
                 keep++;
             }
 
-            var sent = (JsonObject)body.DeepClone();
-            if (cachePoints is { Count: > 0 })
-            {
-                sent[key] = MarkCachePoints(items, cachePoints);
-            }
-
-            var raw = Encoding.UTF8.GetBytes(sent.ToJsonString(Compact));
+            var raw = Encoding.UTF8.GetBytes(body.ToJsonString(Compact));
             this.number++;
             var frame = new JsonObject();
             foreach (var pair in body)
@@ -164,7 +170,7 @@ internal sealed class CallTrace
                 frame[pair.Key] = pair.Key == key ? (JsonNode?)Hole : pair.Value?.DeepClone();
             }
 
-            var record = new JsonObject
+            this.Write(new JsonObject
             {
                 ["n"] = this.number,
                 ["kind"] = "request",
@@ -177,13 +183,7 @@ internal sealed class CallTrace
                 ["items"] = hashes.Count,
                 ["sha"] = Sha(raw),
                 ["bytes"] = raw.Length,
-            };
-            if (cachePoints is { Count: > 0 })
-            {
-                record["cache_points"] = new JsonArray(cachePoints.Select(index => (JsonNode?)JsonValue.Create(index)).ToArray());
-            }
-
-            this.Write(record);
+            });
             this.last = hashes;
             return this.number;
         }
@@ -267,26 +267,6 @@ internal sealed class CallTrace
             };
             this.Write(record);
         }
-    }
-
-    private static JsonArray MarkCachePoints(JsonArray items, IReadOnlyList<int> points)
-    {
-        var copy = (JsonArray)items.DeepClone();
-        foreach (var index in points.Distinct())
-        {
-            if (index < 0 || index >= copy.Count || copy[index] is not JsonObject message ||
-                message["content"] is not JsonArray content || content.Count == 0 ||
-                content[^1] is not JsonObject last)
-            {
-                continue;
-            }
-
-            var marked = (JsonObject)last.DeepClone();
-            marked["cache_control"] = new JsonObject { ["type"] = "ephemeral" };
-            content[^1] = marked;
-        }
-
-        return copy;
     }
 
     private string PutUnlocked(JsonNode? value)
