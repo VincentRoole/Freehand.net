@@ -15,6 +15,8 @@ public sealed class SnapshotPlanTests
         var changes = SnapshotGitOutput.ParseNameStatus("M\0a.txt\0A\0dir/b.txt\0D");
 
         Assert.Equal([new SnapshotChange("M", "a.txt"), new SnapshotChange("A", "dir/b.txt")], changes);
+        // 最后一对正好在末尾结束（没有落单的项）时也要保留。
+        Assert.Equal([new SnapshotChange("M", "a.txt"), new SnapshotChange("A", "dir/b.txt")], SnapshotGitOutput.ParseNameStatus("M\0a.txt\0A\0dir/b.txt"));
         Assert.Empty(SnapshotGitOutput.ParseNameStatus(string.Empty));
     }
 
