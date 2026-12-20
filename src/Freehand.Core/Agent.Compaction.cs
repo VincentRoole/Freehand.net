@@ -113,6 +113,11 @@ public sealed partial class Agent
     private async Task<string> SummarizePartAsync(
         IReadOnlyList<ChatMessage> messages, string previous, bool split, CancellationToken cancellationToken)
     {
+        if (this.CostLimitReached() is { } stopped)
+        {
+            throw new InvalidOperationException(stopped.Summary);
+        }
+
         var content = ContextCompaction.Prompt(messages, previous, split);
         var cap = this.SummaryOutputCap(content);
         if (cap < 256)

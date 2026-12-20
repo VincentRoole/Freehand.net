@@ -34,6 +34,12 @@ public sealed partial class Agent
             this.savedHash = hash;
             this.savedCount = loaded.Count;
             this.savedBytes = raw.Length;
+            if (!this.metaHasCost)
+            {
+                this.costKnown = false;
+            }
+
+            this.turn = Math.Max(this.turn, this.RecoverTurn());
             return true;
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
@@ -48,6 +54,12 @@ public sealed partial class Agent
                     this.savedHash = hash;
                     this.savedCount = restored.Count;
                     this.savedBytes = raw.Length;
+                    if (!this.metaHasCost)
+                    {
+                        this.costKnown = false;
+                    }
+
+                    this.turn = Math.Max(this.turn, this.RecoverTurn());
                     this.notes.Add($"[harness] {Path.GetFileName(this.ContextPath)} could not be loaded ({ex.Message}); "
                                   + "the last accepted context was restored.");
                     return true;
@@ -65,8 +77,46 @@ public sealed partial class Agent
             this.savedBytes = raw.Length;
             this.notes.Add($"[harness] {Path.GetFileName(this.ContextPath)} could not be loaded ({ex.Message}); "
                           + "starting with an empty context.");
-            return false;
+            throw new InvalidOperationException("会话历史损坏，未写入新内容。", ex);
         }
+    }
+
+    private int RecoverTurn()
+    {
+        var last = 0;
+        foreach (var path in Directory.EnumerateFiles(this.outputsDirectory, "t*_c*.txt"))
+        {
+            var name = Path.GetFileName(path);
+            var marker = name.IndexOf("_c", StringComparison.Ordinal);
+            if (name.StartsWith("t", StringComparison.Ordinal) && marker > 1
+                && int.TryParse(name[1..marker], out var turn))
+            {
+                last = Math.Max(last, turn);
+            }
+        }
+
+        var journal = Path.Combine(this.sessionDirectory, "log", "journal.jsonl");
+        if (File.Exists(journal))
+        {
+            foreach (var line in File.ReadLines(journal))
+            {
+                try
+                {
+                    if (JsonNode.Parse(line) is JsonObject record
+                        && record["turn"] is JsonValue value
+                        && value.TryGetValue<int>(out var turn))
+                    {
+                        last = Math.Max(last, turn);
+                    }
+                }
+                catch (JsonException)
+                {
+                    // An interrupted final line is ignored.
+                }
+            }
+        }
+
+        return last;
     }
 
     private void LoadIfEdited(string when = "before the call")

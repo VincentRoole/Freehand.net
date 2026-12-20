@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Freehand.Core;
 using Microsoft.Extensions.AI;
 using Xunit;
@@ -12,6 +13,7 @@ public sealed class AgentTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "freehand-tests-" + Guid.NewGuid().ToString("N"));
     private readonly FakeChatClient model = new();
     private readonly List<AgentEvent> events = [];
+    private string Session => Path.Combine(this.root, "session");
 
     public void Dispose()
     {
@@ -100,6 +102,57 @@ public sealed class AgentTests : IDisposable
         Assert.Equal("修改", texts[0]);
         Assert.DoesNotContain("一次", texts);
         Assert.Equal("两次", texts[^1]);
+    }
+
+    [Fact]
+    public async Task MissingMeta_RecoversContextTurnAndCommandOutputs()
+    {
+        var first = this.NewAgent();
+        this.model.Script.Enqueue(_ => FakeChatClient.Call(first.Shell.Name, "echo previous"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("完成"));
+        await first.RunAsync("第一次", TestContext.Current.CancellationToken);
+
+        var output = Path.Combine(this.Session, "log", "outputs", "t001_c1.txt");
+        Assert.True(File.Exists(output));
+        var saved = File.ReadAllBytes(output);
+        File.Delete(Path.Combine(this.Session, "meta.json"));
+
+        var secondModel = new FakeChatClient();
+        secondModel.Script.Enqueue(_ => FakeChatClient.Reply("继续"));
+        var second = new Agent(secondModel, new AgentOptions
+        {
+            WorkingDirectory = Path.Combine(this.root, "work"),
+            SessionDirectory = this.Session,
+            RetryBaseDelay = TimeSpan.Zero,
+        });
+        await second.RunTurnAsync("第二次", TestContext.Current.CancellationToken);
+
+        Assert.True(second.Usage.Turn >= 3);
+        Assert.Equal(saved, File.ReadAllBytes(output));
+        Assert.Contains(secondModel.Requests[0].Messages, m => m.Text == "第一次");
+        Assert.Contains(secondModel.Requests[0].Messages,
+            m => m.Contents.OfType<FunctionResultContent>().Any(c => c.Result?.ToString()?.Contains("previous", StringComparison.Ordinal) == true));
+        var meta = JsonNode.Parse(File.ReadAllText(Path.Combine(this.Session, "meta.json")))!.AsObject();
+        Assert.False(meta["cost_known"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task InvalidContextWithoutLastGood_IsNotOverwritten()
+    {
+        Directory.CreateDirectory(this.Session);
+        var path = Path.Combine(this.Session, "context.json");
+        File.WriteAllText(path, "{ 损坏");
+        var model = new FakeChatClient();
+        var agent = new Agent(model, new AgentOptions
+        {
+            WorkingDirectory = Path.Combine(this.root, "work"),
+            SessionDirectory = this.Session,
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => agent.RunTurnAsync("不要覆盖", TestContext.Current.CancellationToken));
+        Assert.Equal("{ 损坏", File.ReadAllText(path));
+        Assert.Empty(model.Requests);
     }
 
     [Fact]

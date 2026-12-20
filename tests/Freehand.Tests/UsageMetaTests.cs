@@ -92,7 +92,7 @@ public sealed class UsageMetaTests : IDisposable
         Assert.Equal((3, 1100L, 410L, 100L, 25L, 1000L), (typed.Usage.Turn, typed.Usage.InputTokens, typed.Usage.CachedTokens, typed.Usage.OutputTokens, typed.Usage.CacheWriteTokens, typed.Usage.ContextTokens));
         var saved = JsonNode.Parse(File.ReadAllText(Path.Combine(session, "meta.json")))!.AsObject();
         Assert.Equal(
-            ["turn", "t0", "model_calls", "input_tokens", "cached_tokens", "cache_write_tokens", "output_tokens", "cost_usd", "last_context_tokens", "session_id", "elapsed_s"],
+            ["turn", "t0", "model_calls", "input_tokens", "cached_tokens", "cache_write_tokens", "output_tokens", "cost_usd", "cost_known", "last_context_tokens", "session_id", "elapsed_s"],
             saved.Select(pair => pair.Key));
         Assert.Equal(1100, saved["input_tokens"]!.GetValue<long>());
         Assert.Equal("s-1", saved["session_id"]!.GetValue<string>());

@@ -70,6 +70,10 @@ public sealed partial class Agent
     private long cacheWriteTokens;
     private long outputTokens;
     private decimal cost;
+    private bool costKnown = true;
+    private bool metaHasCost;
+    private List<ChatMessage>? compactionRollback;
+    private bool compactionRollbackEdited;
     private int compactionBaselineCount;
     private long compactionBaselineTokens;
     private bool compactionBaselineValid;
@@ -368,7 +372,7 @@ public sealed partial class Agent
                 this.inputTokens,
                 this.cachedTokens,
                 this.outputTokens,
-                this.pricing is null ? null : this.cost,
+                this.pricing is null || !this.costKnown ? null : this.cost,
                 elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed,
                 this.cacheWriteTokens);
         }

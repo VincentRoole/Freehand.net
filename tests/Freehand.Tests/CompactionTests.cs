@@ -190,6 +190,24 @@ public sealed class CompactionTests : IDisposable
     }
 
     [Fact]
+    public async Task RejectedCompactedHistory_RestoresOriginalAndStopsWithoutRepeatingSummary()
+    {
+        var agent = this.AgentWith(new CompactionOptions { Enabled = true, ThresholdTokens = 100, KeepRecentTokens = 10 });
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("原始回答"));
+        await agent.RunTurnAsync("原始任务 " + new string('a', 1200), TestContext.Current.CancellationToken);
+
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("摘要"));
+        this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "invalid transcript"));
+        var result = await agent.RunTurnAsync("后续任务 " + new string('b', 1200), TestContext.Current.CancellationToken);
+
+        Assert.Equal("error", result.Status);
+        Assert.Contains("恢复原始历史", result.Summary, StringComparison.Ordinal);
+        Assert.Equal(3, this.model.Requests.Count);
+        var archive = Assert.Single(Directory.GetFiles(Path.Combine(this.Session, "log", "outputs"), "compaction-*.json"));
+        Assert.DoesNotContain(File.ReadAllText(agent.ContextPath), "摘要", StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Overflow_ForcesCompactionAndRetries()
     {
         var agent = this.AgentWith(new CompactionOptions { KeepRecentTokens = 10 });
