@@ -174,7 +174,7 @@ public sealed class ProjectContextBlockTests : IDisposable
         var sub = Directory.CreateDirectory(Path.Combine(repo, "sub")).FullName;
         if (!Init(repo))
         {
-            Assert.Skip("git недоступен");
+            Assert.Skip("git 不可用");
         }
 
         File.WriteAllText(Path.Combine(repo, "AGENTS.md"), "root");
