@@ -125,7 +125,8 @@ public sealed partial class Agent
         var retryableStatus = error.Status is 408 or 409 or 429 || error.Status >= 500 || streamFailure;
         var layer = error.Status >= 500 ? "request" : "stream";
         var used = budget.Used(layer);
-        if (ModelErrors.IsNonRetryable(error) || !retryableStatus
+        if (ModelErrors.IsNonRetryable(error) || ModelErrors.ImageInputError(error.Body)
+            || !retryableStatus
             || ContextCompaction.IsOverflow(error.Status, error.Code, error.Body)
             || (this.editedPending && ModelErrors.RejectsTranscriptEdit(error))
             || used >= budget.Limit(layer))

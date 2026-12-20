@@ -83,9 +83,31 @@ internal static class ModelErrors
     private static readonly Regex EditSchemaWordsRegex = new(
         @"\b(?:missing field|invalid type|unknown variant|unknown field)\b", RegexOptions.IgnoreCase);
 
+    private static readonly Regex ImageInputRegex = new(
+        @"input_image image_url normalization error|\binvalid_image(?:_[a-z]+)?\b|\binvalid image\b|\bimage data\b.*\b(?:invalid|valid image|decode)\b",
+        RegexOptions.IgnoreCase);
+
+    private static readonly Regex ImageRejectionBodyRegex = new(
+        @"\b(?:image|vision|multimodal)\b", RegexOptions.IgnoreCase);
+
     /// <summary>重试不会带来任何改变的错误代码。</summary>
     public static bool IsNonRetryable(ModelRequestException exception) =>
         exception.Code is { } code && NonRetryableCodes.Contains(code);
+
+    /// <summary>服务明确拒绝了输入图片。某些网关会在 HTTP 200 流中报告这类错误。</summary>
+    public static bool ImageInputError(string body)
+    {
+        if (ErrorCode(body) == "invalid_request_error"
+            && Regex.IsMatch(ErrorDetail(body), @"\Acould not process (?:the )?image[.!]?\z", RegexOptions.IgnoreCase))
+        {
+            return true;
+        }
+
+        return ImageInputRegex.IsMatch(body ?? string.Empty);
+    }
+
+    /// <summary>HTTP 400/422 的正文是否提到图片输入。</summary>
+    public static bool MentionsImageInput(string body) => ImageRejectionBodyRegex.IsMatch(body ?? string.Empty);
 
     /// <summary>JSON 响应体中的错误代码。</summary>
     public static string? ErrorCode(string body)

@@ -57,6 +57,34 @@ public sealed class AgentTests : IDisposable
     }
 
     [Fact]
+    public async Task ImageRejection_RemovesAttachedImages_AndRetriesTheSameTurn()
+    {
+        var agent = this.NewAgent();
+        this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "image input is invalid"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("恢复成功"));
+
+        var result = await agent.RunAsync("看图", AgentImage.FromBase64(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "image/png"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("恢复成功", result);
+        Assert.Equal(2, this.model.Requests.Count);
+        Assert.DoesNotContain(this.model.Requests[1].Messages.SelectMany(m => m.Contents), c => c is DataContent);
+        Assert.Contains(this.model.Requests[1].Messages.SelectMany(m => m.Contents),
+            c => c is TextContent text && text.Text!.Contains("已移除附带图片", StringComparison.Ordinal));
+        Assert.Contains("image_strip", File.ReadAllText(Path.Combine(this.Session, "log", "journal.jsonl")));
+    }
+
+    [Fact]
+    public async Task ImageRejection_WithoutImages_DoesNotRetry()
+    {
+        var agent = this.NewAgent();
+        this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "image input is invalid"));
+
+        await Assert.ThrowsAsync<AgentRunException>(() => agent.RunAsync("没有图", TestContext.Current.CancellationToken));
+        Assert.Single(this.model.Requests);
+    }
+
+    [Fact]
     public async Task ContextFileEditedDuringTurn_IsSentOnNextTurn()
     {
         var agent = this.NewAgent();

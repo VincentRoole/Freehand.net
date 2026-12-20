@@ -221,6 +221,24 @@ public sealed partial class Agent
             return (null, false);
         }
 
+        var imageRejected = (exception.Status is 400 or 422
+                             && (ModelErrors.MentionsImageInput(exception.Body)
+                                 || ModelErrors.ImageInputError(exception.Body)))
+                            || (exception.Status == 200 && ModelErrors.ImageInputError(exception.Body));
+        if (imageRejected && this.StripImages() > 0)
+        {
+            if (exception.Status is 400 or 422)
+            {
+                this.notes.Add($"[harness] 服务拒绝了附带的图片（HTTP {exception.Status}），因此已从会话历史中移除至今附带的所有图片。"
+                               + "请先用 bash 检查这些文件，再查看它们。错误：" + ClipError(exception.Body, 1000));
+            }
+
+            this.log.Journal("image_strip", new JsonObject { ["error"] = ClipError(exception.Body, 1000) });
+            this.Save();
+            this.SaveMeta();
+            return (null, false);
+        }
+
         if (ContextCompaction.IsContextLength(exception.Code, exception.Body))
         {
             return (new AgentRunResult("context_full", this.ContextFullMessage()), false);
@@ -459,6 +477,41 @@ public sealed partial class Agent
     private bool TryRecoverTranscript(ModelRequestException exception) =>
         (this.editedPending && ModelErrors.RejectsTranscriptEdit(exception) && this.TryRestoreLastGood(exception))
         || (exception.Status == 400 && ModelErrors.IsUnpaired(exception) && this.RepairToolPairs() > 0);
+
+    private int StripImages()
+    {
+        var removed = 0;
+        var keptMessages = new List<ChatMessage>(this.messages.Count);
+        foreach (var message in this.messages)
+        {
+            var contents = new List<AIContent>(message.Contents.Count);
+            foreach (var content in message.Contents)
+            {
+                if (content is DataContent data && data.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+                    || content is UriContent uri && uri.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                {
+                    removed++;
+                    contents.Add(new TextContent("[harness] 因 API 拒绝无效图片数据，已移除附带图片]"));
+                }
+                else
+                {
+                    contents.Add(content);
+                }
+            }
+
+            keptMessages.Add(new ChatMessage(message.Role, contents)
+            {
+                AuthorName = message.AuthorName,
+                AdditionalProperties = message.AdditionalProperties,
+            });
+        }
+
+        this.messages = keptMessages;
+        return removed;
+    }
+
+    private static string ClipError(string body, int limit) =>
+        body.Length <= limit ? body : body[..limit];
 
     /// <summary>安全分类器拒绝了本次响应：记录被丢弃的块数，什么都不保留。</summary>
     private AgentRunResult StopForRefusal(ChatResponse response)

@@ -18,6 +18,22 @@ public sealed class ModelErrorsTests
         var error = new ModelRequestException(200, "{\"error\":{\"code\":\"invalid_prompt\"}}");
         Assert.True(ModelErrors.IsNonRetryable(error));
     }
+
+    [Theory]
+    [InlineData("input_image image_url normalization error")]
+    [InlineData("invalid_image_data")]
+    [InlineData("The image data could not decode")]
+    public void ImageInputError_RecognizesExplicitImageValidationFailures(string body)
+    {
+        Assert.True(ModelErrors.ImageInputError(body));
+    }
+
+    [Fact]
+    public void ImageInputError_RecognizesExactInvalidRequestDetail_AndRejectsNearMisses()
+    {
+        Assert.True(ModelErrors.ImageInputError("""{"error":{"code":"invalid_request_error","detail":"Could not process the image."}}"""));
+        Assert.False(ModelErrors.ImageInputError("""{"error":{"code":"invalid_request_error","detail":"Could not process the image file."}}"""));
+    }
     private static readonly AgentOptions Options = new() { SessionDirectory = Path.GetTempPath(), Model = "opt-model", ApiBase = new Uri("https://api.example.test/v1") };
 
     /// <summary>模拟提供商客户端的异常：用反射读取的 Status/Body/RetryAfter 与 GetRawResponse()。</summary>
