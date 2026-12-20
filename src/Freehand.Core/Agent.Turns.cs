@@ -102,29 +102,14 @@ public sealed partial class Agent
                 }
                 catch (ModelRequestException exception)
                 {
-                    this.SaveMeta();
-                    if (ContextCompaction.IsOverflow(exception.Status, exception.Code, exception.Body))
+                    var (failure, compacted) = await this.RecoverFromModelErrorAsync(exception, overflowCompacted, cancellationToken);
+                    if (failure is not null)
                     {
-                        if (!overflowCompacted && await this.CompactContextAsync(force: true, cancellationToken))
-                        {
-                            overflowCompacted = true;
-                            continue;
-                        }
-
-                        return this.Finish(new AgentRunResult("context_full", this.ContextFullMessage()));
+                        return this.Finish(failure);
                     }
 
-                    if (this.TryRecoverTranscript(exception))
-                    {
-                        continue;
-                    }
-
-                    if (ContextCompaction.IsContextLength(exception.Code, exception.Body))
-                    {
-                        return this.Finish(new AgentRunResult("context_full", this.ContextFullMessage()));
-                    }
-
-                    return this.Finish(new AgentRunResult("error", ModelErrors.FailureText(exception, this.options)));
+                    overflowCompacted = compacted;
+                    continue;
                 }
 
                 this.AcceptResponse(response);
@@ -150,16 +135,11 @@ public sealed partial class Agent
                 {
                     // 已完成的 API 请求可能不包含响应。进行重试，不向上下文添加空回合。
                     emptyReplies++;
-                    this.Save();
-                    this.SaveMeta();
-                    if (emptyReplies >= 3)
+                    if (await this.NoteEmptyReplyAsync(emptyReplies, cancellationToken) is { } givenUp)
                     {
-                        return this.Finish(new AgentRunResult(
-                            "error",
-                            "the model returned no assistant text or tool calls in 3 consecutive responses; no final answer was received"));
+                        return this.Finish(givenUp);
                     }
 
-                    await Task.Delay(this.options.RetryBaseDelay, cancellationToken);
                     continue;
                 }
 
@@ -179,19 +159,71 @@ public sealed partial class Agent
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // 每次工具调用都需要结果，否则下一个 API 请求会被拒绝。
-            foreach (var call in pending)
-            {
-                this.messages.Add(new ChatMessage(
-                    ChatRole.Tool, [new FunctionResultContent(call.CallId, "[cancelled by the user]")]));
-            }
-
-            this.notes.Add("[harness] the user interrupted your previous turn.");
-            this.log.Journal("interrupt");
-            this.Save();
-            this.SaveMeta();
+            this.RecordInterruption(pending);
             throw;
         }
+    }
+
+    /// <summary>
+    /// 模型请求失败后的去向：溢出先强制压缩（每个回合最多一次），再按上下文不足、可修复的记录、其他错误依次处理；
+    /// 返回 null 表示已处理完、回合继续（<paramref name="compacted"/> 告知调用方是否已因溢出压缩过）。
+    /// </summary>
+    private async Task<(AgentRunResult? Stopped, bool Compacted)> RecoverFromModelErrorAsync(
+        ModelRequestException exception, bool overflowCompacted, CancellationToken cancellationToken)
+    {
+        this.SaveMeta();
+        if (ContextCompaction.IsOverflow(exception.Status, exception.Code, exception.Body))
+        {
+            if (!overflowCompacted && await this.CompactContextAsync(force: true, cancellationToken))
+            {
+                return (null, true);
+            }
+
+            return (new AgentRunResult("context_full", this.ContextFullMessage()), overflowCompacted);
+        }
+
+        if (this.TryRecoverTranscript(exception))
+        {
+            return (null, false);
+        }
+
+        if (ContextCompaction.IsContextLength(exception.Code, exception.Body))
+        {
+            return (new AgentRunResult("context_full", this.ContextFullMessage()), false);
+        }
+
+        return (new AgentRunResult("error", ModelErrors.FailureText(exception, this.options)), false);
+    }
+
+    /// <summary>空响应：保存状态并等待重试间隔；连续三次都没有内容时返回错误结果。</summary>
+    private async Task<AgentRunResult?> NoteEmptyReplyAsync(int emptyReplies, CancellationToken cancellationToken)
+    {
+        this.Save();
+        this.SaveMeta();
+        if (emptyReplies >= 3)
+        {
+            return new AgentRunResult(
+                "error",
+                "the model returned no assistant text or tool calls in 3 consecutive responses; no final answer was received");
+        }
+
+        await Task.Delay(this.options.RetryBaseDelay, cancellationToken);
+        return null;
+    }
+
+    /// <summary>用户中断：每个工具调用都要有结果（否则下一个请求会被拒绝），并记下中断以提醒模型。</summary>
+    private void RecordInterruption(List<FunctionCallContent> pending)
+    {
+        foreach (var call in pending)
+        {
+            this.messages.Add(new ChatMessage(
+                ChatRole.Tool, [new FunctionResultContent(call.CallId, "[cancelled by the user]")]));
+        }
+
+        this.notes.Add("[harness] the user interrupted your previous turn.");
+        this.log.Journal("interrupt");
+        this.Save();
+        this.SaveMeta();
     }
 
     /// <summary>
