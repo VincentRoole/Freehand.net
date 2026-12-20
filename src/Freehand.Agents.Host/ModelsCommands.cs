@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Freehand.Auth;
 using Freehand.Catalog;
+using Freehand.Cli;
 using Freehand.Core;
 using Microsoft.Extensions.AI;
 
@@ -28,26 +29,14 @@ public static class ModelsCommands
     /// <param name="context">运行上下文。</param>
     public static int Models(IReadOnlyList<string> args, CommandContext context)
     {
-        string? provider = null;
-        var sync = false;
-        for (var i = 0; i < args.Count; i++)
+        var parsed = CliArguments.Models(args, "freehand-agents");
+        if (parsed.Error is not null)
         {
-            switch (args[i])
-            {
-                case "--sync":
-                    sync = true;
-                    break;
-                case "--provider" when i + 1 < args.Count:
-                    provider = args[++i];
-                    break;
-                case "--catalog-url" when i + 1 < args.Count:
-                    i++;
-                    break;
-                default:
-                    context.Error.WriteLine($"freehand-agents: неизвестный параметр {args[i]}. Справка: freehand-agents --help");
-                    return 2;
-            }
+            context.Error.WriteLine(parsed.Error);
+            return 2;
         }
+
+        var (provider, sync) = parsed.Value!;
 
         if (sync)
         {

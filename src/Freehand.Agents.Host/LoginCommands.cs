@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Freehand.Auth;
+using Freehand.Cli;
 
 namespace Freehand.Agents.Host;
 
@@ -348,7 +349,7 @@ public static class LoginCommands
         CommandContext context, string label, string? provider, string name, bool makeDefault,
         string? service, string? model, IReadOnlyDictionary<string, string>? places = null)
     {
-        var key = ReadSecret(context, $"{label} API key (not shown): ");
+        var key = SecretPrompt.Read(context.In, context.Out, context.Interactive, $"{label} API key (not shown): ");
         if (string.IsNullOrWhiteSpace(key))
         {
             context.Error.WriteLine("No key given; nothing was saved.");
@@ -498,62 +499,12 @@ public static class LoginCommands
         return string.IsNullOrEmpty(line) ? offered : line;
     }
 
-    private static string ReadSecret(CommandContext context, string prompt)
-    {
-        if (context.Interactive && ReferenceEquals(context.In, Console.In))
-        {
-            context.Out.Write(prompt);
-            var password = new System.Text.StringBuilder();
-            while (true)
-            {
-                var key = Console.ReadKey(intercept: true);
-                if (key.Key == ConsoleKey.Enter)
-                {
-                    break;
-                }
-
-                if (key.Key == ConsoleKey.Backspace)
-                {
-                    if (password.Length > 0)
-                    {
-                        password.Length--;
-                    }
-
-                    continue;
-                }
-
-                if (key.KeyChar >= ' ')
-                {
-                    password.Append(key.KeyChar);
-                }
-            }
-
-            context.Out.WriteLine();
-            return password.ToString().Trim();
-        }
-
-        return context.In.ReadLine()?.Trim() ?? string.Empty;
-    }
-
     /// <summary>命令 <c>logout [服务] [--key-env NAME]</c>。</summary>
     /// <param name="args"><c>logout</c> 之后的参数。</param>
     /// <param name="context">运行上下文。</param>
     public static int Logout(IReadOnlyList<string> args, CommandContext context)
     {
-        var service = "chatgpt";
-        string? keyEnv = null;
-        for (var i = 0; i < args.Count; i++)
-        {
-            if (args[i] == "--key-env" && i + 1 < args.Count)
-            {
-                keyEnv = args[++i];
-            }
-            else if (!args[i].StartsWith('-'))
-            {
-                service = args[i];
-            }
-        }
-
+        var (service, keyEnv) = CliArguments.Logout(args);
         if (keyEnv is not null)
         {
             return LogoutKey(context, keyEnv, keyEnv);
@@ -664,10 +615,7 @@ public static class LoginCommands
         }
 
         var saved = AuthFile.FileApiKeys(context.Home);
-        var names = Services.Values.Select(s => s.ApiKeyEnv ?? string.Empty).Where(n => n.Length > 0)
-            .Concat(saved.Select(p => p.Key)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
-        var found = names.Select(n => (Name: n, Where: !string.IsNullOrEmpty(context.Env(n)) ? "environment" : saved.ContainsKey(n) ? "saved" : string.Empty))
-            .Where(x => x.Where.Length > 0).ToList();
+        var found = ApiKeyInventory.Find(Services.Values.Select(s => s.ApiKeyEnv ?? string.Empty).Concat(saved.Select(p => p.Key)), saved.Select(p => p.Key), context.Env);
         foreach (var (name, where) in found)
         {
             context.Out.WriteLine($"API key {name}: {where}");

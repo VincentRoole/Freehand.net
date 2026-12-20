@@ -5,186 +5,11 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Freehand.Core;
-using HyperlightSandbox.Guest.Python;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Hyperlight;
 using Microsoft.Extensions.AI;
-using ModelContextProtocol.Client;
 
 namespace Freehand.Agents;
-
-/// <summary>Hyperlight 微虚拟机的访客后端，用于 <c>execute_code</c> 工具。</summary>
-public enum HyperlightBackendKind
-{
-    /// <summary>内置 JavaScript 解释器（无需外部访客模块）。</summary>
-    JavaScript,
-
-    /// <summary>来自包 <c>Hyperlight.HyperlightSandbox.Guest.Python</c> 的预编译 AOT Python 模块。</summary>
-    Python,
-
-    /// <summary>任意访客模块 <c>.wasm</c> 或 <c>.aot</c>，由 <see cref="FreehandHyperlightOptions.ModulePath"/> 指定。</summary>
-    Wasm,
-}
-
-/// <summary>微虚拟机 <see cref="HyperlightCodeActProvider"/> 中隔离执行代码的设置。</summary>
-public sealed class FreehandHyperlightOptions
-{
-    /// <summary>是否启用 Hyperlight 微虚拟机沙箱。</summary>
-    public bool Enabled { get; init; }
-
-    /// <summary>客户机（Guest）后端（<see cref="HyperlightBackendKind.Python"/>、<see cref="HyperlightBackendKind.JavaScript"/> 或 <see cref="HyperlightBackendKind.Wasm"/>）。</summary>
-    public HyperlightBackendKind Backend { get; init; } = HyperlightBackendKind.Python;
-
-    /// <summary><c>.wasm</c>/<c>.aot</c> 模块的路径（对于 <see cref="HyperlightBackendKind.Wasm"/> 为必填）。</summary>
-    public string? ModulePath { get; init; }
-
-    /// <summary>客户机堆大小（例如 <c>"128Mi"</c>）；<see langword="null"/> 表示使用后端默认值。</summary>
-    public string? HeapSize { get; init; }
-
-    /// <summary>客户机栈大小（例如 <c>"35Mi"</c>）；<see langword="null"/> 表示使用后端默认值。</summary>
-    public string? StackSize { get; init; }
-
-    /// <summary>单次 <c>execute_code</c> 调用的超时时间。</summary>
-    public TimeSpan? ExecutionTimeout { get; init; }
-
-    /// <summary>是否向模型返回沙箱内部详细的执行错误消息。</summary>
-    public bool IncludeDetailedErrors { get; init; } = true;
-
-    /// <summary>是否将代理的工作目录挂载为沙箱内的 <c>/input</c>。</summary>
-    public bool MountWorkingDirectory { get; init; } = true;
-
-    /// <summary>将主机上的文件和目录额外挂载到沙箱内部。</summary>
-    public IReadOnlyList<FileMount>? FileMounts { get; init; }
-
-    /// <summary>沙箱内可用的出站 HTTP 域名和方法的白名单。</summary>
-    public IReadOnlyList<AllowedDomain>? AllowedDomains { get; init; }
-
-    /// <summary>通过 <c>call_tool(...)</c> 传入沙箱内部的工具。</summary>
-    public IReadOnlyList<AIFunction>? SandboxTools { get; init; }
-
-    /// <summary><c>execute_code</c> 调用的确认模式。</summary>
-    public CodeActApprovalMode ApprovalMode { get; init; } = CodeActApprovalMode.NeverRequire;
-
-    /// <summary>为给定的工作目录构建 <see cref="HyperlightCodeActProviderOptions"/>。</summary>
-    public HyperlightCodeActProviderOptions ToProviderOptions(string workingDirectory)
-    {
-        HyperlightCodeActProviderOptions providerOptions;
-        switch (this.Backend)
-        {
-            case HyperlightBackendKind.JavaScript:
-                providerOptions = HyperlightCodeActProviderOptions.CreateForJavaScript();
-                break;
-            case HyperlightBackendKind.Python:
-                providerOptions = HyperlightCodeActProviderOptions.CreateForWasm(PythonGuestModule.GetModulePath());
-                break;
-            case HyperlightBackendKind.Wasm:
-                if (string.IsNullOrWhiteSpace(this.ModulePath))
-                {
-                    throw new ArgumentException(
-                        "Для Hyperlight-бэкенда Wasm необходимо указать путь к модулю (ModulePath).",
-                        nameof(this.ModulePath));
-                }
-
-                providerOptions = HyperlightCodeActProviderOptions.CreateForWasm(Path.GetFullPath(this.ModulePath));
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(this.Backend), this.Backend, "Неизвестный бэкенд Hyperlight.");
-        }
-
-        providerOptions.HeapSize = this.HeapSize;
-        providerOptions.StackSize = this.StackSize;
-        if (this.ExecutionTimeout is { } timeout)
-        {
-            providerOptions.ExecutionTimeout = timeout;
-        }
-
-        providerOptions.IncludeDetailedErrors = this.IncludeDetailedErrors;
-        providerOptions.ApprovalMode = this.ApprovalMode;
-
-        if (this.MountWorkingDirectory && !string.IsNullOrWhiteSpace(workingDirectory))
-        {
-            providerOptions.HostInputDirectory = Path.GetFullPath(workingDirectory);
-        }
-
-        if (this.FileMounts is { Count: > 0 })
-        {
-            providerOptions.FileMounts = [.. this.FileMounts];
-        }
-
-        if (this.AllowedDomains is { Count: > 0 })
-        {
-            providerOptions.AllowedDomains = [.. this.AllowedDomains];
-        }
-
-        if (this.SandboxTools is { Count: > 0 })
-        {
-            providerOptions.Tools = [.. this.SandboxTools];
-        }
-
-        return providerOptions;
-    }
-}
-
-/// <summary>基于 <see cref="HarnessAgent"/>（<c>Microsoft.Agents.AI.Harness</c>）和 <c>Microsoft.Agents.AI.Hyperlight</c> 的代理设置。</summary>
-public sealed class FreehandHarnessOptions
-{
-    /// <summary>代理的工作目录（用于文件工具和 Hyperlight 挂载）。</summary>
-    public string WorkingDirectory { get; init; } = Environment.CurrentDirectory;
-
-    /// <summary>代理的附加指令（例如技能目录）。</summary>
-    public string? Instructions { get; init; }
-
-    /// <summary>模型的上下文窗口（以 token 计）（包含 <see cref="HarnessAgent"/> 的内置压缩，以及 <see cref="MaxOutputTokens"/>）。</summary>
-    public int? ContextWindow { get; init; }
-
-    /// <summary>模型的输出 token 上限。</summary>
-    public int? MaxOutputTokens { get; init; }
-
-    /// <summary>模型的费率，用于在 <see cref="UsageSnapshot"/> 中计算成本。</summary>
-    public ModelPricing? Pricing { get; init; }
-
-    /// <summary>推理参数（thinking / reasoning）。</summary>
-    public ReasoningOptions? Reasoning { get; init; }
-
-    /// <summary>单个请求的工具调用迭代次数上限。</summary>
-    public int? MaximumIterationsPerRequest { get; init; } = 100;
-
-    /// <summary>是否挂载 <see cref="FileAccessProvider"/> 以操作 <see cref="WorkingDirectory"/> 中的文件。</summary>
-    public bool EnableFileAccess { get; init; } = true;
-
-    /// <summary>是否启用内置的 <see cref="FileMemoryProvider"/>。</summary>
-    public bool EnableFileMemory { get; init; }
-
-    /// <summary>是否启用内置的 <see cref="TodoProvider"/>。</summary>
-    public bool EnableTodoProvider { get; init; } = true;
-
-    /// <summary>是否启用内置的 <see cref="AgentModeProvider"/>。</summary>
-    public bool EnableAgentModeProvider { get; init; }
-
-    /// <summary>是否启用内置的 <see cref="HostedWebSearchTool"/>。</summary>
-    public bool EnableWebSearch { get; init; }
-
-    /// <summary>是否启用 <see cref="OpenTelemetryAgent"/> 包装器。</summary>
-    public bool EnableOpenTelemetry { get; init; }
-
-    /// <summary>是否自动批准所有工具而无需交互式确认（用于 headless/自主运行）。</summary>
-    public bool AutoApproveAllTools { get; init; }
-
-    /// <summary>附加工具（例如 MCP 和 <c>load_skill</c>）。</summary>
-    public IReadOnlyList<AIFunction>? AdditionalTools { get; init; }
-
-    /// <summary>通过 <c>Microsoft.Agents.AI.Mcp</c> 连接的 MCP 客户端，用于发现远程技能（SEP-2640）。</summary>
-    public IReadOnlyList<McpClient>? McpSkillClients { get; init; }
-
-    /// <summary><see cref="HyperlightCodeActProvider"/> 的沙箱设置。</summary>
-    public FreehandHyperlightOptions? Hyperlight { get; init; }
-
-    /// <summary>对话历史存储（例如 <c>ValkeyChatHistoryProvider</c>）；<see langword="null"/> 表示使用会话内存中的历史。</summary>
-    public ChatHistoryProvider? ChatHistoryProvider { get; init; }
-
-    /// <summary>AGENT-HOOKS-0.1 钩子；<see langword="null"/> 表示不使用钩子。</summary>
-    public FreehandHooks? Hooks { get; init; }
-}
 
 /// <summary>
 /// 基于官方 <see cref="HarnessAgent"/>（<c>Microsoft.Agents.AI.Harness</c>）的 Freehand 代理，支持
@@ -364,6 +189,15 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
     /// <summary>为后续请求启用或禁用推理（thinking）模式。</summary>
     public void SetReasoning(ReasoningOptions? reasoning) => this.chatClient.SetReasoning(reasoning);
 
+    /// <summary>开始一次带钩子的运行；没有钩子时为 <see langword="null"/>。会话 ID 对同一会话保持稳定。</summary>
+    private HookRun? BeginRun(AgentSession? session) =>
+        this.hooks?.Begin(
+            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+
+    /// <summary>任务文本：输入消息的非空文本以换行连接。</summary>
+    private static string TaskText(IReadOnlyCollection<ChatMessage> messages) =>
+        string.Join("\n", messages.Select(m => m.Text).Where(t => t.Length > 0));
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -397,8 +231,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         AgentRunOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var run = this.hooks?.Begin(
-            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+        var run = this.BeginRun(session);
         if (run is null)
         {
             return await this.harness.RunAsync(messages, session, options, cancellationToken);
@@ -410,7 +243,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         try
         {
             await run.StartupAsync(this.toolNames, cancellationToken);
-            await run.InputAsync(string.Join("\n", list.Select(m => m.Text).Where(t => t.Length > 0)), cancellationToken);
+            await run.InputAsync(TaskText(list), cancellationToken);
             var response = await this.runner.RunAsync(list, session, options, cancellationToken);
             await run.OutputAsync(response.Text, cancellationToken);
             reason = "completed";
@@ -435,8 +268,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         AgentRunOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var run = this.hooks?.Begin(
-            this.Id, this.Name, session is null ? Guid.NewGuid().ToString("N") : this.sessionIds.GetValue(session, _ => Guid.NewGuid().ToString("N")));
+        var run = this.BeginRun(session);
         if (run is null)
         {
             await foreach (var update in this.harness.RunStreamingAsync(messages, session, options, cancellationToken))
@@ -455,7 +287,7 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         try
         {
             await run.StartupAsync(this.toolNames, cancellationToken);
-            await run.InputAsync(string.Join("\n", list.Select(m => m.Text).Where(t => t.Length > 0)), cancellationToken);
+            await run.InputAsync(TaskText(list), cancellationToken);
             var text = new StringBuilder();
             await foreach (var update in this.runner.RunStreamingAsync(list, session, options, cancellationToken))
             {
@@ -473,206 +305,4 @@ public sealed class FreehandHarnessAgent : AIAgent, IDisposable
         }
     }
 
-    /// <summary>
-    /// <see cref="IChatClient"/> 在 <see cref="HarnessAgent"/> 之下的内部代理：允许动态切换提供程序/模型
-    /// 和推理模式，并收集包含成本的 <see cref="UsageSnapshot"/>。
-    /// </summary>
-    private sealed class SwappableChatClient : IChatClient
-    {
-        private readonly Lock gate = new();
-        private readonly Stopwatch clock = new();
-        private IChatClient inner;
-        private int? contextWindow;
-        private int? maxOutputTokens;
-        private ModelPricing? pricing;
-        private ReasoningOptions? reasoning;
-        private int turn;
-        private long lastContextTokens;
-        private long inputTokens;
-        private long cachedTokens;
-        private long outputTokens;
-        private decimal cost;
-
-        public SwappableChatClient(
-            IChatClient inner,
-            int? contextWindow,
-            int? maxOutputTokens,
-            ModelPricing? pricing,
-            ReasoningOptions? reasoning)
-        {
-            this.inner = inner;
-            this.contextWindow = contextWindow;
-            this.maxOutputTokens = maxOutputTokens;
-            this.pricing = pricing;
-            this.reasoning = reasoning;
-        }
-
-        public UsageSnapshot Usage
-        {
-            get
-            {
-                lock (this.gate)
-                {
-                    return new UsageSnapshot(
-                        this.turn,
-                        this.lastContextTokens,
-                        this.contextWindow,
-                        this.inputTokens,
-                        this.cachedTokens,
-                        this.outputTokens,
-                        this.pricing is null ? null : this.cost,
-                        this.clock.Elapsed);
-                }
-            }
-        }
-
-        public void Switch(IChatClient next, int? nextContextWindow, int? nextMaxOutputTokens, ModelPricing? nextPricing)
-        {
-            ArgumentNullException.ThrowIfNull(next);
-            lock (this.gate)
-            {
-                this.inner = next;
-                this.contextWindow = nextContextWindow;
-                this.maxOutputTokens = nextMaxOutputTokens;
-                this.pricing = nextPricing;
-            }
-        }
-
-        public void SetReasoning(ReasoningOptions? nextReasoning)
-        {
-            lock (this.gate)
-            {
-                this.reasoning = nextReasoning;
-            }
-        }
-
-        public async Task<ChatResponse> GetResponseAsync(
-            IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-        {
-            IChatClient active;
-            ChatOptions? effective;
-            lock (this.gate)
-            {
-                active = this.inner;
-                effective = this.ApplyOverridesLocked(options);
-                this.clock.Start();
-            }
-
-            try
-            {
-                var response = await active.GetResponseAsync(messages, effective, cancellationToken);
-                this.RecordUsage(response.Usage, countTurn: true);
-                return response;
-            }
-            finally
-            {
-                lock (this.gate)
-                {
-                    this.clock.Stop();
-                }
-            }
-        }
-
-        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> messages,
-            ChatOptions? options = null,
-            [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            IChatClient active;
-            ChatOptions? effective;
-            lock (this.gate)
-            {
-                active = this.inner;
-                effective = this.ApplyOverridesLocked(options);
-                this.clock.Start();
-                this.turn++;
-            }
-
-            try
-            {
-                await foreach (var update in active.GetStreamingResponseAsync(messages, effective, cancellationToken))
-                {
-                    foreach (var usageContent in update.Contents.OfType<UsageContent>())
-                    {
-                        this.RecordUsage(usageContent.Details, countTurn: false);
-                    }
-
-                    yield return update;
-                }
-            }
-            finally
-            {
-                lock (this.gate)
-                {
-                    this.clock.Stop();
-                }
-            }
-        }
-
-        public object? GetService(Type serviceType, object? serviceKey = null)
-        {
-            IChatClient active;
-            lock (this.gate)
-            {
-                active = this.inner;
-            }
-
-            return serviceType == typeof(SwappableChatClient) ? this : active.GetService(serviceType, serviceKey);
-        }
-
-        public void Dispose()
-        {
-        }
-
-        private ChatOptions? ApplyOverridesLocked(ChatOptions? options)
-        {
-            if (this.maxOutputTokens is null && this.reasoning is null)
-            {
-                return options;
-            }
-
-            var clone = options?.Clone() ?? new ChatOptions();
-            if (this.maxOutputTokens is { } maxOut)
-            {
-                clone.MaxOutputTokens = maxOut;
-            }
-
-            clone.Reasoning = this.reasoning;
-            return clone;
-        }
-
-        private void RecordUsage(UsageDetails? usage, bool countTurn)
-        {
-            lock (this.gate)
-            {
-                if (countTurn)
-                {
-                    this.turn++;
-                }
-
-                if (usage is null)
-                {
-                    return;
-                }
-
-                var input = usage.InputTokenCount ?? 0;
-                var cached = usage.CachedInputTokenCount ?? 0;
-                var output = usage.OutputTokenCount ?? 0;
-                if (input > 0)
-                {
-                    this.lastContextTokens = input;
-                }
-
-                this.inputTokens += input;
-                this.cachedTokens += cached;
-                this.outputTokens += output;
-                if (this.pricing is { } price)
-                {
-                    this.cost += ((input - cached) * price.InputPerMillion
-                                  + cached * (price.CachedInputPerMillion ?? price.InputPerMillion)
-                                  + output * price.OutputPerMillion) / 1_000_000m;
-                }
-            }
-        }
-    }
 }

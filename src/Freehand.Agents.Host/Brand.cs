@@ -65,7 +65,7 @@ public static class Brand
                 sb.Append(ThemePalette.HexAnsi(Meter.Ramp(stops, t))).Append(cells[k]).Append("\x1b[0m");
             }
 
-            sb.Append(' ', Width - cells.Length);
+            sb.Append(' ', Width - TextWidth.Of(cells));
             rows[i] = sb.ToString();
         }
 

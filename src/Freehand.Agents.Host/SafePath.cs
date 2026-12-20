@@ -1,4 +1,3 @@
-using System.Globalization;
 
 namespace Freehand.Agents.Host;
 
@@ -173,23 +172,4 @@ public static class SafePath
         return total;
     }
 
-    /// <summary>面向人类的文件大小：<c>512 B</c>、<c>1.5 KB</c>、<c>2.0 MB</c>、<c>1.2 GB</c>（与 <c>cli._fmt_bytes</c> 一致）。</summary>
-    /// <param name="bytes">字节数。</param>
-    public static string FormatBytes(long bytes)
-    {
-        double value = bytes;
-        foreach (var unit in new[] { "B", "KB", "MB", "GB" })
-        {
-            if (value < 1024 || unit == "GB")
-            {
-                return unit == "B"
-                    ? $"{(long)value} B"
-                    : value.ToString("0.0", CultureInfo.InvariantCulture) + " " + unit;
-            }
-
-            value /= 1024;
-        }
-
-        return $"{value:0.0} B";
-    }
 }

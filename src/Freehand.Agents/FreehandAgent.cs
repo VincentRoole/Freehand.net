@@ -11,38 +11,6 @@ using Microsoft.Extensions.AI;
 namespace Freehand.Agents;
 
 /// <summary>
-/// Agent Framework 中的 Freehand 会话。其状态是包含上下文文件 <c>context.json</c> 的会话目录；
-/// 路径保存在 <see cref="AgentSession.StateBag"/> 中，因此序列化并恢复后的会话会继续使用同一个文件。
-/// </summary>
-public sealed class FreehandSession : AgentSession
-{
-    /// <summary><see cref="AgentSession.StateBag"/> 中会话目录路径的键。</summary>
-    public const string DirectoryKey = "freehand.sessionDirectory";
-
-    internal FreehandSession(AgentSessionStateBag state)
-        : base(state)
-    {
-        this.Directory = state.GetValue<string>(DirectoryKey)
-            ?? throw new ArgumentException($"В состоянии сессии нет ключа {DirectoryKey}.", nameof(state));
-    }
-
-    /// <summary>Freehand 会话目录（完整路径）。</summary>
-    public string Directory { get; }
-
-    /// <summary>该会话的核心循环；在首次运行时创建。</summary>
-    internal Agent? Core { get; set; }
-
-    /// <summary>会话中有任务运行时为 1：核心只进行一个对话，不允许并行运行。</summary>
-    internal int Running;
-
-    /// <summary>正在运行的任务的钩子（该会话的模型接缝可见它们）；不在任务中或没有钩子时为 <see langword="null"/>。</summary>
-    internal HookRun? Hooks { get; set; }
-
-    /// <summary>该会话的核心工具——用于 <c>agent_startup</c> 点。</summary>
-    internal IReadOnlyList<string> ToolNames { get; set; } = [];
-}
-
-/// <summary>
 /// Freehand 作为 Microsoft Agent Framework 的代理：每个会话内部运行着核心的 <see cref="Agent"/> 循环——
 /// 一个 shell 工具、核心提示词、由模型自行修改的上下文文件，以及一行计数器。
 /// 框架不添加任何工具、指令或上下文压缩。
@@ -279,55 +247,10 @@ public sealed class FreehandAgent : AIAgent
         var core = freehand.Core!;
         var responseId = Guid.NewGuid().ToString("N");
         var channel = Channel.CreateUnbounded<AgentResponseUpdate>(new UnboundedChannelOptions { SingleReader = true });
-        string? callId = null;
+        var mapper = new CoreEventMapper(this.Id, responseId, core.Shell.Name);
 
         // 内核事件从其循环中同步到达——每个事件立即写入通道，读取器将其向外传递。
-        void OnEvent(AgentEvent e)
-        {
-            var update = e switch
-            {
-                ModelThinkingEvent thinking => new AgentResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(thinking.Text)]),
-                ModelTextEvent text => new AgentResponseUpdate(ChatRole.Assistant, text.Text),
-                CommandStartedEvent started => new AgentResponseUpdate(ChatRole.Assistant, [Call(callId = NewId(), started.Command, started.Description)]),
-                // 没有 CommandStartedEvent 说明命令未启动（错误调用）——调用与拒绝一起发送。
-                CommandFinishedEvent finished when callId is null => new AgentResponseUpdate(
-                    ChatRole.Tool, [Call(callId = NewId(), finished.Command, null), new FunctionResultContent(callId, finished.ModelText)]),
-                CommandFinishedEvent finished => new AgentResponseUpdate(ChatRole.Tool, [new FunctionResultContent(callId, finished.ModelText)]),
-                ToolStartedEvent started => new AgentResponseUpdate(
-                    ChatRole.Assistant,
-                    [new FunctionCallContent(
-                        callId = NewId(),
-                        started.ToolName,
-                        started.ArgumentsSummary is null
-                            ? null
-                            : new Dictionary<string, object?> { ["arguments"] = started.ArgumentsSummary })
-                    {
-                        InformationalOnly = true,
-                    }]),
-                ToolFinishedEvent finished when callId is null => new AgentResponseUpdate(
-                    ChatRole.Tool, [new FunctionResultContent(NewId(), finished.ModelText)]),
-                ToolFinishedEvent finished => new AgentResponseUpdate(
-                    ChatRole.Tool, [new FunctionResultContent(callId, finished.ModelText)]),
-                _ => new AgentResponseUpdate { Role = ChatRole.Assistant },
-            };
-            if (e is CommandFinishedEvent or ToolFinishedEvent)
-            {
-                callId = null;
-            }
-
-            update.RawRepresentation = e;
-            update.AgentId = this.Id;
-            update.ResponseId = responseId;
-            update.MessageId = NewId();
-            update.CreatedAt = DateTimeOffset.UtcNow;
-            channel.Writer.TryWrite(update);
-        }
-
-        FunctionCallContent Call(string id, string command, string? description) =>
-            new(id, core.Shell.Name, new Dictionary<string, object?> { ["command"] = command, ["description"] = description })
-            {
-                InformationalOnly = true,
-            };
+        void OnEvent(AgentEvent e) => channel.Writer.TryWrite(mapper.Map(e));
 
         static string NewId() => Guid.NewGuid().ToString("N");
 

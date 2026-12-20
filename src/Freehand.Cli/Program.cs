@@ -120,71 +120,21 @@ internal class Program
                 args[1..], valkeyOptions, kvProject, ValkeySession.SelfCommand(ShellName()), Console.In, Console.Out, Console.Error);
         }
 
-        string? prompt = null, model = null, baseUrl = null, workdir = null, session = null;
-        int? timeout = null, contextWindow = null;
-        decimal? priceIn = null, priceOut = null, priceCached = null;
-        string? current = null, currentValue = null;
-        var noMemory = false;
-        var sandbox = false;
-        try
+        var parsed = CliOptions.Parse(args, "freehand");
+        if (parsed.Help)
         {
-            for (var i = 0; i < args.Length; i++)
-            {
-                var name = args[i];
-                if (name is "-h" or "--help" or "/?")
-                {
-                    Console.WriteLine(Help);
-                    Console.WriteLine(CliSubcommands.Help);
-                    return 0;
-                }
-
-                if (name is "--no-memory")
-                {
-                    noMemory = true;
-                    continue;
-                }
-
-                if (name is "--sandbox")
-                {
-                    sandbox = true;
-                    continue;
-                }
-
-                if (i + 1 >= args.Length)
-                {
-                    throw new ArgumentException($"после {name} нужно значение");
-                }
-
-                var value = args[++i];
-                (current, currentValue) = (name, value);
-                switch (name)
-                {
-                    case "-p" or "--prompt": prompt = value; break;
-                    case "-m" or "--model": model = value; break;
-                    case "--base-url": baseUrl = value; break;
-                    case "-C" or "--workdir": workdir = value; break;
-                    case "--session": session = value; break;
-                    case "--timeout": timeout = int.Parse(value, CultureInfo.InvariantCulture); break;
-                    case "--context-window": contextWindow = int.Parse(value, CultureInfo.InvariantCulture); break;
-                    case "--price-in": priceIn = decimal.Parse(value, CultureInfo.InvariantCulture); break;
-                    case "--price-out": priceOut = decimal.Parse(value, CultureInfo.InvariantCulture); break;
-                    case "--price-cached": priceCached = decimal.Parse(value, CultureInfo.InvariantCulture); break;
-                    default: throw new ArgumentException($"неизвестный параметр {name}");
-                }
-            }
-
-            if (priceIn is null != priceOut is null)
-            {
-                throw new ArgumentException("цены задаются парой: --price-in и --price-out");
-            }
+            Console.WriteLine(Help);
+            Console.WriteLine(CliSubcommands.Help);
+            return 0;
         }
-        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
+
+        if (parsed.Error is not null)
         {
-            var message = ex is ArgumentException ? ex.Message : $"неверное значение «{currentValue}» для {current}";
-            Console.Error.WriteLine($"freehand: {message}. Справка: freehand --help");
+            Console.Error.WriteLine(parsed.Error);
             return 2;
         }
 
+        var (prompt, model, baseUrl, workdir, session, timeout, contextWindow, priceIn, priceOut, priceCached, noMemory, sandbox) = parsed.Value!;
         model ??= Environment.GetEnvironmentVariable("FREEHAND_MODEL") ?? Environment.GetEnvironmentVariable("OPENAI_MODEL");
         baseUrl ??= Environment.GetEnvironmentVariable("FREEHAND_BASE_URL") ?? Environment.GetEnvironmentVariable("OPENAI_BASE_URL");
         var key = Environment.GetEnvironmentVariable("FREEHAND_API_KEY") ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY");

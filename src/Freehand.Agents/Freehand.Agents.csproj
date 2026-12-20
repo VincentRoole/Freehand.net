@@ -13,6 +13,9 @@
     <PackageReference Include="Microsoft.Extensions.AI" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Freehand.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Freehand.Core\Freehand.Core.csproj" />
     <ProjectReference Include="..\Freehand.Mcp\Freehand.Mcp.csproj" />
   </ItemGroup>

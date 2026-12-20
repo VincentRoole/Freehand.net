@@ -89,7 +89,7 @@ public static class StatusBar
             sb.Append(" | Skills ").Append(state.SkillCount);
         }
 
-        return Fit(sb.ToString(), width);
+        return TextWidth.Fit(sb.ToString(), width);
     }
 
     /// <summary>生成状态栏顶行的 ANSI 字符串，并用颜色指示上下文。</summary>
@@ -138,34 +138,12 @@ public static class StatusBar
     }
 
     /// <summary>生成底部快捷键提示行。</summary>
-    public static string FormatHintsPlain(int width) => Fit(HintText, width);
-
-    /// <summary>生成快捷键提示的 ANSI 字符串。</summary>
-    /// <param name="width">终端宽度。</param>
-    /// <param name="palette">终端调色板；<see langword="null"/> 表示深色。</param>
-    public static string FormatHintsAnsi(int width, ThemePalette? palette = null)
-    {
-        var p = palette ?? ThemePalette.Dark;
-        return p.Background("band") + p.Ansi("dim") + FormatHintsPlain(width) + Reset;
-    }
+    public static string FormatHintsPlain(int width) => TextWidth.Fit(HintText, width);
 
     /// <summary>在指定宽度的底栏中，上下文条占用多少单元格（0 表示没有空间；移植自 <c>meter.bar_width</c>）。</summary>
     /// <param name="columns">以列数表示的终端宽度。</param>
     /// <param name="kind">样式：<c>line</c>（细线）、<c>wide</c>（更长）或 <c>block</c>（实心块）。</param>
-    public static int ContextBarWidth(int columns, string kind = "line")
-    {
-        if (columns < 72)
-        {
-            return 0;
-        }
-
-        if (kind == "wide")
-        {
-            return columns < 90 ? 16 : columns < 100 ? 24 : columns < 140 ? 40 : 48;
-        }
-
-        return columns < 90 ? 12 : columns < 100 ? 16 : columns < 140 ? 24 : 32;
-    }
+    public static int ContextBarWidth(int columns, string kind = "line") => Meter.BarWidth(columns, kind);
 
     /// <summary>
     /// 以文本形式表示的上下文窗口填充条：<c>line</c>/<c>wide</c> 使用整单元格 <c>━</c> 和 <c>─</c>，
@@ -267,12 +245,13 @@ public static class StatusBar
         }
 
         var bar = FormatContextBar(usage.ContextTokens / (double)window.Value, width, kind);
-        if (bar.Length == 0 || width <= bar.Length + 8)
+        var barLength = TextWidth.Of(bar);
+        if (barLength == 0 || width <= barLength + 8)
         {
             return FormatHintsPlain(width);
         }
 
-        return Fit(HintText, width - bar.Length - 1) + " " + bar;
+        return TextWidth.Fit(HintText, width - barLength - 1) + " " + bar;
     }
 
     /// <summary>带 ANSI 的底部状态栏：左侧为提示，右侧为上下文条。</summary>
@@ -292,14 +271,14 @@ public static class StatusBar
             return bgHint + fgDim + plain + Reset;
         }
 
-        var barLength = FormatContextBar(usage.ContextTokens / (double)window.Value, width, kind).Length;
+        var barLength = TextWidth.Of(FormatContextBar(usage.ContextTokens / (double)window.Value, width, kind));
         if (barLength == 0 || width <= barLength + 8)
         {
             return bgHint + fgDim + plain + Reset;
         }
 
         var hintsLength = width - barLength - 1;
-        return bgHint + fgDim + Fit(HintText, hintsLength) + " "
+        return bgHint + fgDim + TextWidth.Fit(HintText, hintsLength) + " "
                + FormatContextBarAnsi(usage.ContextTokens / (double)window.Value, width, kind, p)
                + Reset;
     }
@@ -308,21 +287,6 @@ public static class StatusBar
     {
         var slash = modelId.LastIndexOf('/');
         var shortName = slash >= 0 && slash + 1 < modelId.Length ? modelId[(slash + 1)..] : modelId;
-        return shortName.Length > 28 ? shortName[..27] + "…" : shortName;
-    }
-
-    private static string Fit(string text, int width)
-    {
-        if (width <= 0)
-        {
-            return string.Empty;
-        }
-
-        if (text.Length > width)
-        {
-            return width > 1 ? text[..(width - 1)] + "…" : text[..width];
-        }
-
-        return text.PadRight(width);
+        return TextWidth.Fit(shortName, 28).TrimEnd();
     }
 }

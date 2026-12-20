@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using Freehand.Cli;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Freehand.Core;
@@ -23,7 +23,6 @@ public sealed record SessionRecord(
 /// <summary><c>sessions</c>、<c>trace</c> 和 <c>skills</c> 命令（移植自 <c>cli.py: cmd_sessions, cmd_trace, cmd_skills</c>）。</summary>
 public static class SessionsCommands
 {
-    private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>目录 <c>&lt;home&gt;/sessions</c> 下的所有会话，最新的排在前面。</summary>
     /// <param name="home">Freehand 的主目录。</param>
@@ -108,67 +107,32 @@ public static class SessionsCommands
     /// <param name="context">运行上下文。</param>
     public static int Sessions(IReadOnlyList<string> args, CommandContext context)
     {
-        var action = "list";
-        string? id = null, output = null;
-        var all = false;
-        var limit = 30;
-        var html = false;
-        var yes = false;
-        var actionSeen = false;
-        for (var i = 0; i < args.Count; i++)
+        var parsed = CliArguments.Sessions(args, "freehand-agents");
+        if (parsed.Error is not null)
         {
-            switch (args[i])
-            {
-                case "list" or "export" or "rm" when !actionSeen && id is null:
-                    action = args[i];
-                    actionSeen = true;
-                    break;
-                case "--all":
-                    all = true;
-                    break;
-                case "--html":
-                    html = true;
-                    break;
-                case "-y" or "--yes":
-                    yes = true;
-                    break;
-                case "--limit" when i + 1 < args.Count && int.TryParse(args[i + 1], CultureInfo.InvariantCulture, out var parsed) && parsed > 0:
-                    limit = parsed;
-                    i++;
-                    break;
-                case "-o" or "--output" when i + 1 < args.Count:
-                    output = args[++i];
-                    break;
-                default:
-                    if (args[i].StartsWith('-') || id is not null)
-                    {
-                        context.Error.WriteLine($"freehand-agents: неизвестный параметр {args[i]}. Справка: freehand-agents --help");
-                        return 2;
-                    }
-
-                    id = args[i];
-                    break;
-            }
+            context.Error.WriteLine(parsed.Error);
+            return 2;
         }
 
+        var options = parsed.Value!;
         var root = Path.Combine(context.Home, "sessions");
-        if (action is "rm" or "export")
+        if (options.Action is "rm" or "export")
         {
-            var directory = id is null ? null : FindSession(root, id);
+            var directory = options.Id is null ? null : FindSession(root, options.Id);
             if (directory is null)
             {
-                context.Error.WriteLine($"No single session matches {Quote(id)} (see `freehand sessions`).");
+                context.Error.WriteLine($"No single session matches {Quote(options.Id)} (see `freehand sessions`).");
                 return 1;
             }
 
-            if (action == "export")
+            if (options.Action == "export")
             {
-                var useHtml = html || (output is not null && (output.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || output.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)));
+                var useHtml = options.Html || (options.Output is not null && (options.Output.EndsWith(".html", StringComparison.OrdinalIgnoreCase) || options.Output.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)));
                 var text = useHtml ? SessionExport.ExportHtml(directory) : SessionExport.ExportMarkdown(directory);
-                if (output is not null)
+                if (options.Output is not null)
                 {
-                    File.WriteAllText(output, text, new UTF8Encoding(false));
-                    context.Out.WriteLine($"Exported to {output}");
+                    File.WriteAllText(options.Output, text, new UTF8Encoding(false));
+                    context.Out.WriteLine($"Exported to {options.Output}");
                 }
                 else
                 {
@@ -179,7 +143,7 @@ public static class SessionsCommands
             }
 
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
-            if (!yes)
+            if (!options.Yes)
             {
                 var record = Read(directory);
                 context.Out.Write($"Delete session {name} ({(record?.Title is { Length: > 0 } title ? title : "untitled")})? [y/N] ");
@@ -219,15 +183,15 @@ public static class SessionsCommands
         var cwd = Path.TrimEndingDirectorySeparator(Path.GetFullPath(context.WorkingDirectory));
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var rows = ReadAll(context.Home);
-        if (!all)
+        if (!options.All)
         {
             rows = [.. rows.Where(r => r.Cwd.Length > 0 && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(r.Cwd)), cwd, comparison))];
         }
 
-        foreach (var row in rows.Take(limit))
+        foreach (var row in rows.Take(options.Limit))
         {
             var when = row.Updated.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-            var where = all && row.Cwd.Length > 0 ? $"  {row.Cwd}" : string.Empty;
+            var where = options.All && row.Cwd.Length > 0 ? $"  {row.Cwd}" : string.Empty;
             var rawTitle = row.Title.Length > 0 ? row.Title : "(untitled)";
             var title = rawTitle.Length > 60 ? rawTitle[..60] : rawTitle;
             context.Out.WriteLine(
@@ -236,7 +200,7 @@ public static class SessionsCommands
 
         if (rows.Count == 0)
         {
-            context.Out.WriteLine(all ? "No sessions yet." : "No sessions here yet.");
+            context.Out.WriteLine(options.All ? "No sessions yet." : "No sessions here yet.");
         }
 
         return 0;
@@ -247,40 +211,19 @@ public static class SessionsCommands
     /// <param name="context">运行上下文。</param>
     public static int Trace(IReadOnlyList<string> args, CommandContext context)
     {
-        string? id = null, output = null;
-        int? request = null;
-        var verify = false;
-        for (var i = 0; i < args.Count; i++)
+        var parsed = CliArguments.Trace(args, "freehand-agents");
+        if (parsed.Error is not null)
         {
-            switch (args[i])
-            {
-                case "--request" when i + 1 < args.Count && int.TryParse(args[i + 1], CultureInfo.InvariantCulture, out var parsed):
-                    request = parsed;
-                    i++;
-                    break;
-                case "--verify":
-                    verify = true;
-                    break;
-                case "-o" or "--output" when i + 1 < args.Count:
-                    output = args[++i];
-                    break;
-                default:
-                    if (args[i].StartsWith('-') || id is not null)
-                    {
-                        context.Error.WriteLine($"freehand-agents: неизвестный параметр {args[i]}. Справка: freehand-agents --help");
-                        return 2;
-                    }
-
-                    id = args[i];
-                    break;
-            }
+            context.Error.WriteLine(parsed.Error);
+            return 2;
         }
 
+        var options = parsed.Value!;
         var root = Path.Combine(context.Home, "sessions");
         string? directory;
-        if (id is not null)
+        if (options.Id is not null)
         {
-            directory = FindSession(root, id);
+            directory = FindSession(root, options.Id);
         }
         else
         {
@@ -292,8 +235,8 @@ public static class SessionsCommands
 
         if (directory is null)
         {
-            context.Error.WriteLine(id is not null
-                ? $"No single session matches {Quote(id)} (see `freehand sessions`)."
+            context.Error.WriteLine(options.Id is not null
+                ? $"No single session matches {Quote(options.Id)} (see `freehand sessions`)."
                 : "No session here yet (pass a session ID).");
             return 1;
         }
@@ -307,7 +250,7 @@ public static class SessionsCommands
             return 1;
         }
 
-        if (request is { } number)
+        if (options.Request is { } number)
         {
             if (log.Requests.All(r => TraceLog.Int(r, "n") != number))
             {
@@ -316,10 +259,10 @@ public static class SessionsCommands
             }
 
             var text = TraceLog.Pretty(log.Body(number)) + "\n";
-            if (output is not null)
+            if (options.Output is not null)
             {
-                File.WriteAllText(output, text, new UTF8Encoding(false));
-                context.Out.WriteLine($"Request {number} written to {output}" + (log.Check(number) ? string.Empty : " (it does NOT match the recorded hash)"));
+                File.WriteAllText(options.Output, text, new UTF8Encoding(false));
+                context.Out.WriteLine($"Request {number} written to {options.Output}" + (log.Check(number) ? string.Empty : " (it does NOT match the recorded hash)"));
             }
             else
             {
@@ -329,7 +272,7 @@ public static class SessionsCommands
             return 0;
         }
 
-        if (verify)
+        if (options.Verify)
         {
             var bad = log.Requests.Select(r => TraceLog.Int(r, "n")).Where(n => !log.Check(n)).ToList();
             context.Out.WriteLine($"{log.Requests.Count - bad.Count} of {log.Requests.Count} requests rebuild exactly as sent"
