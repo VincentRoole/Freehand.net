@@ -61,6 +61,8 @@ public sealed class ModelErrorsTests
         var longBody = new string('x', 2500);
         var error = new ModelRequestException(500, longBody, TimeSpan.FromSeconds(2), 3.5);
         Assert.Equal("HTTP 500: " + new string('x', 2000), error.Message);
+        // 恰好 2001 个字符也截到 2000。
+        Assert.Equal("HTTP 500: " + new string('x', 2000), new ModelRequestException(500, new string('x', 2001)).Message);
         Assert.Equal(2500, error.Body.Length);
         Assert.Equal(TimeSpan.FromSeconds(2), error.RetryAfter);
         Assert.Equal(3.5, error.RetriedSeconds);

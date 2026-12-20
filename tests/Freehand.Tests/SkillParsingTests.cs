@@ -197,6 +197,11 @@ public sealed class SkillParsingTests : IDisposable
         Assert.Equal("---\nname: a\nstill body", SkillRegistry.ReadBody(unclosed));
         var empty = Parse("---\nname: a\n---");
         Assert.Equal("", SkillRegistry.ReadBody(empty));
+        // 分隔符不在开头就不是 frontmatter；没有闭合分隔符（或 frontmatter 为空、分隔符连在一起）时也是整篇。
+        Assert.Equal("xyzw\n---\nz", SkillRegistry.ReadBody(Parse("xyzw\n---\nz")));
+        Assert.Equal("---\n---\nbody", SkillRegistry.ReadBody(Parse("---\n---\nbody")));
+        // frontmatter 以空行开头的情形能闭合。
+        Assert.Equal("body", SkillRegistry.ReadBody(Parse("---\n\n---\nbody")));
     }
 
     [Fact]
@@ -437,6 +442,22 @@ public sealed class SkillParsingTests : IDisposable
             S("token", "nothing here"),                                      // 名字完全匹配 10
         ]);
         Assert.Equal(["token", "contains-token", "categorised", "tagged", "chain", "desc", "plain"], registry.Search("token").Select(s => s.Name));
+    }
+
+    [Fact]
+    public void Search_WeightsAreExact_AdjacentTotalsDecideTheOrder()
+    {
+        // 每个权重都要恰好是文档所说的数值：把“单个字段”与“几个更小字段之和恰好多 1 分”放在同一个注册表里比较。
+        SkillDefinition S(string name, string description, string? category = null, string[]? tags = null, string[]? chain = null) =>
+            new(name, description, name + ".md", name, category, tags, chain);
+        string[] Order(params SkillDefinition[] skills) => new SkillRegistry(skills).Search("tok").Select(s => s.Name).ToArray();
+
+        // 名字完全匹配 10：名字包含 5 + 类别 4 + 描述 2 = 11 排在前面；若权重是 11 则同分按名字排序，顺序反过来。
+        Assert.Equal(["ztok-x", "tok"], Order(S("tok", "nothing here"), S("ztok-x", "tok", category: "tok")));
+        // 名字包含 5：类别 4 + 描述 2 = 6 排在前面。
+        Assert.Equal(["zzz", "atoken"], Order(S("atoken", "nothing here"), S("zzz", "tok", category: "tok")));
+        // 描述 2：链条 3 排在前面。
+        Assert.Equal(["zzz", "aaa"], Order(S("aaa", "tok"), S("zzz", "nothing here", chain: ["tok"])));
     }
 
     private static string LoadText(SkillRegistry registry, string name) =>
