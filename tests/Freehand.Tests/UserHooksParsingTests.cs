@@ -7,9 +7,17 @@ using Xunit;
 namespace Freehand.Tests;
 
 /// <summary>
+/// 会修改进程级环境变量（<c>COMSPEC</c> 等）的测试集合：环境变量是整个进程共享的，这类测试不能与其它测试并行，
+/// 否则并发启动 <c>cmd.exe</c> 的测试会读到被改掉的值（例如 <see cref="Freehand.Auth.PlanLimits"/> 安装 Codex）。
+/// </summary>
+[CollectionDefinition("Process environment", DisableParallelization = true)]
+public sealed class ProcessEnvironmentCollection;
+
+/// <summary>
 /// 钩子配置的解析（条目形态、超时夹取、环境策略、主目录读取）、<c>~</c> 展开、钩子进程的启动参数与 stdin 事件，
 /// 以及 <see cref="UserHooks.RunBlocking"/> 对“读不出原因”的各种输出形态的处理。
 /// </summary>
+[Collection("Process environment")]
 public sealed class UserHooksParsingTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-hookparse-").FullName;

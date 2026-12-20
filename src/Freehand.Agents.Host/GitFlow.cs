@@ -680,6 +680,7 @@ public static class GitFlow
             process.StandardInput.Close();
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
+            var deadline = Environment.TickCount64 + timeoutSeconds * 1000;
             if (!process.WaitForExit(timeoutSeconds * 1000))
             {
                 try
@@ -694,9 +695,15 @@ public static class GitFlow
                 throw new GitFlowException("操作超时。重试前请先在终端中检查状态。");
             }
 
-            Task.WaitAll([stdout, stderr], 2000);
-            var output = stdout.IsCompletedSuccessfully ? stdout.Result : string.Empty;
-            var error = stderr.IsCompletedSuccessfully ? stderr.Result : string.Empty;
+            // 进程退出后，重定向的管道不一定立刻收到 EOF（并发启动的其它进程可能还握着写端）：
+            // 用剩下的超时时间等输出读完，等不到就按超时报告，而不是把成功的命令当成空输出。
+            if (!Task.WaitAll([stdout, stderr], (int)Math.Max(0, deadline - Environment.TickCount64)))
+            {
+                throw new GitFlowException("操作超时。重试前请先在终端中检查状态。");
+            }
+
+            var output = stdout.Result;
+            var error = stderr.Result;
             if (process.ExitCode != 0)
             {
                 var message = (error.Length > 0 ? error : output.Length > 0 ? output : "操作失败。").Trim();
