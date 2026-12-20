@@ -137,7 +137,7 @@ public sealed record ValkeyKeys(string Prefix, string ProjectId)
     {
         if (!SafeName.IsMatch(options.KeyPrefix))
         {
-            throw new ArgumentException($"Freehand:Valkey:KeyPrefix «{options.KeyPrefix}»: нужны латинские буквы, цифры, точка, дефис или подчёркивание, до 64 символов.");
+            throw new ArgumentException($"Freehand:Valkey:KeyPrefix「{options.KeyPrefix}」无效：只能用拉丁字母、数字、点、连字符或下划线，最多 64 个字符。");
         }
 
         var projectId = options.ProjectId;
@@ -153,7 +153,7 @@ public sealed record ValkeyKeys(string Prefix, string ProjectId)
         }
         else if (!SafeName.IsMatch(projectId))
         {
-            throw new ArgumentException($"Freehand:Valkey:ProjectId «{projectId}»: нужны латинские буквы, цифры, точка, дефис или подчёркивание, до 64 символов.");
+            throw new ArgumentException($"Freehand:Valkey:ProjectId「{projectId}」无效：只能用拉丁字母、数字、点、连字符或下划线，最多 64 个字符。");
         }
 
         return new ValkeyKeys(options.KeyPrefix, projectId);
@@ -232,12 +232,12 @@ public sealed class ValkeyConnection : IAsyncDisposable
         var warnings = new List<string>();
         if (remote && string.IsNullOrEmpty(options.Password))
         {
-            warnings.Add($"Valkey {DescribeEndpoint(options)}: удалённый сервер без пароля — память и скиллы доступны любому, кто к нему подключится.");
+            warnings.Add($"Valkey {DescribeEndpoint(options)}：远程服务器没有密码——任何能连上它的人都能读取记忆与技能。");
         }
 
         if (remote && !options.UseSsl)
         {
-            warnings.Add($"Valkey {DescribeEndpoint(options)}: удалённый сервер без TLS — память и скиллы идут по сети открытым текстом.");
+            warnings.Add($"Valkey {DescribeEndpoint(options)}：远程服务器没有 TLS——记忆与技能以明文在网络上传输。");
         }
 
         return warnings;
@@ -295,7 +295,7 @@ public sealed class ValkeyConnection : IAsyncDisposable
                 message = message.Replace(options.Password, "***", StringComparison.Ordinal);
             }
 
-            return (null, $"Valkey {DescribeEndpoint(options)} недоступен: {message}");
+            return (null, $"Valkey {DescribeEndpoint(options)} 不可用：{message}");
         }
     }
 

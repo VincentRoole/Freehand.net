@@ -43,7 +43,7 @@ public sealed class VoiceInputSession : IDisposable
         }
         else
         {
-            throw new PlatformNotSupportedException("Локальный голосовой ввод WASAPI поддерживается только на Windows.");
+            throw new PlatformNotSupportedException("本地 WASAPI 语音输入只在 Windows 上支持。");
         }
 
         var useTerms = options.TermsEnabled && (myAsrConfig.TermsEnabled ?? true);
@@ -145,7 +145,7 @@ public sealed class VoiceInputSession : IDisposable
     public void StartDictation()
     {
         var micDevice = this.currentMic ?? this.ResolveMicrophone(null)
-            ?? throw new InvalidOperationException("Не найден активный микрофон.");
+            ?? throw new InvalidOperationException("未找到可用的麦克风。");
         this.currentMic = micDevice;
         this.asr.StartCapture(micDevice.Id);
     }

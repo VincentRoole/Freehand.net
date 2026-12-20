@@ -46,7 +46,7 @@ internal static class Program
             : "/freehand");
         if (args.Length > 0 && args[0] is "-h" or "--help")
         {
-            Console.WriteLine("freehand-harbor — один ход агента в каталоге FREEHAND_SESSION (config.json, task.md).");
+            Console.WriteLine("freehand-harbor —— 在 FREEHAND_SESSION 目录中执行智能体的一个回合（config.json、task.md）。");
             return 0;
         }
 
@@ -60,7 +60,7 @@ internal static class Program
         if (!File.Exists(taskPath))
         {
             await File.WriteAllTextAsync(resultPath, "# error\n\ntask.md is missing\n", new UTF8Encoding(false));
-            Console.Error.WriteLine($"freehand-harbor: нет файла задачи {taskPath}");
+            Console.Error.WriteLine($"freehand-harbor: 没有任务文件 {taskPath}");
             return 2;
         }
 
@@ -74,7 +74,7 @@ internal static class Program
         catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException)
         {
             await File.WriteAllTextAsync(resultPath, $"# error\n\nconfig.json: {ex.Message}\n", new UTF8Encoding(false));
-            Console.Error.WriteLine($"freehand-harbor: config.json не читается: {ex.Message}");
+            Console.Error.WriteLine($"freehand-harbor: 无法读取 config.json：{ex.Message}");
             return 2;
         }
 
@@ -261,7 +261,7 @@ internal static class Program
         {
             status = "error";
             summary = ex is AggregateException { InnerException: { } inner } ? inner.Message : ex.Message;
-            Console.Error.WriteLine($"freehand-harbor: ошибка: {summary}");
+            Console.Error.WriteLine($"freehand-harbor: 错误：{summary}");
         }
 
         SyncMeta();

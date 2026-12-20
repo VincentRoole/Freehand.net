@@ -108,7 +108,7 @@ public sealed class ModelProvider(HttpClient http, IReadOnlyDictionary<string, s
         var source = Path.Combine(baseDir, entry.SourceRelativePath.Replace('/', Path.DirectorySeparatorChar));
         if (!File.Exists(source))
         {
-            throw new FileNotFoundException($"Файл модели не найден в локальном источнике: {source}", source);
+            throw new FileNotFoundException($"本地来源中找不到模型文件：{source}", source);
         }
 
         var partial = destination + ".partial";
@@ -169,7 +169,7 @@ public sealed class ModelProvider(HttpClient http, IReadOnlyDictionary<string, s
             if (!actual.Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
             {
                 File.Delete(partial);
-                throw new InvalidDataException($"Не совпала контрольная сумма SHA-256 для {entry.LocalName}.");
+                throw new InvalidDataException($"{entry.LocalName} 的 SHA-256 校验和不匹配。");
             }
         }
 

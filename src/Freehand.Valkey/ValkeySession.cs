@@ -63,7 +63,7 @@ public sealed class ValkeySession : IAsyncDisposable
         var (connection, error) = await ValkeyConnection.TryConnectAsync(options, workingDirectory, cancellationToken);
         if (connection is null)
         {
-            warn($"{error}. Память и скиллы в этой сессии — только в файлах.");
+            warn($"{error}。本会话的记忆与技能只使用文件。");
             return null;
         }
 
@@ -93,7 +93,7 @@ public sealed class ValkeySession : IAsyncDisposable
         var report = await session.Sync.SyncAsync(cancellationToken);
         if (report.Error is not null)
         {
-            warn($"Valkey: синхронизация не удалась ({report.Error}); файлы не тронуты, повтор не раньше чем через {options.RetrySeconds} с.");
+            warn($"Valkey：同步失败（{report.Error}）；文件未改动，至少 {options.RetrySeconds} 秒后重试。");
         }
 
         foreach (var notice in report.Notices)
@@ -155,7 +155,7 @@ public sealed class ValkeySession : IAsyncDisposable
         var report = await this.Sync.SyncAsync(cancellationToken);
         if (report.Error is not null)
         {
-            this.warn($"Valkey: синхронизация не удалась ({report.Error}); файлы сохранены, повтор не раньше чем через {this.Connection.Options.RetrySeconds} с.");
+            this.warn($"Valkey：同步失败（{report.Error}）；文件已保留，至少 {this.Connection.Options.RetrySeconds} 秒后重试。");
         }
 
         foreach (var notice in report.Notices)
@@ -204,7 +204,7 @@ public sealed class ValkeySession : IAsyncDisposable
             await output.WriteAsync(string.Format(System.Globalization.CultureInfo.InvariantCulture, KvCommand.HelpTemplate, selfCommand, options.KvMaxValueBytes));
             if (!options.Enabled || !options.Kv)
             {
-                await output.WriteLineAsync("\nСейчас хранилище не включено (Freehand:Valkey:Enabled и Freehand:Valkey:Kv, или FREEHAND_VALKEY).");
+                await output.WriteLineAsync("\n当前未启用存储（需要 Freehand:Valkey:Enabled 与 Freehand:Valkey:Kv，或 FREEHAND_VALKEY）。");
             }
 
             return 0;
@@ -212,7 +212,7 @@ public sealed class ValkeySession : IAsyncDisposable
 
         if (!options.Enabled || !options.Kv)
         {
-            await error.WriteLineAsync("Хранилище Valkey не включено: Freehand:Valkey:Enabled и Freehand:Valkey:Kv (или переменная FREEHAND_VALKEY).");
+            await error.WriteLineAsync("未启用 Valkey 存储：需要 Freehand:Valkey:Enabled 与 Freehand:Valkey:Kv（或环境变量 FREEHAND_VALKEY）。");
             return 2;
         }
 

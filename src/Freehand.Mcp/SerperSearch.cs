@@ -33,13 +33,13 @@ public sealed class SerperSearch : IDisposable
     {
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            throw new ArgumentException("Не задан ключ API для SerperSearch (Freehand:McpProviders:serper:ApiKey).", nameof(apiKey));
+            throw new ArgumentException("未设置 SerperSearch 的 API 密钥（Freehand:McpProviders:serper:ApiKey）。", nameof(apiKey));
         }
 
         var targetUrl = string.IsNullOrWhiteSpace(endpoint) ? DefaultEndpoint : endpoint.Trim();
         if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
-            throw new ArgumentException($"Неверный адрес SerperSearch «{targetUrl}»: требуется http или https.", nameof(endpoint));
+            throw new ArgumentException($"SerperSearch 地址「{targetUrl}」无效：需要 http 或 https。", nameof(endpoint));
         }
 
         this.apiKey = apiKey.Trim();
@@ -68,7 +68,7 @@ public sealed class SerperSearch : IDisposable
     {
         if (string.IsNullOrWhiteSpace(query))
         {
-            throw new ArgumentException("Поисковый запрос (query) не может быть пустым.", nameof(query));
+            throw new ArgumentException("搜索关键词（query）不能为空。", nameof(query));
         }
 
         var payload = new JsonObject
@@ -103,9 +103,9 @@ public sealed class SerperSearch : IDisposable
         {
             var details = string.IsNullOrWhiteSpace(body)
                 ? string.Empty
-                : $" Ответ: {(body.Length > 500 ? body[..500] + "…" : body.Trim())}";
+                : $" 回答：{(body.Length > 500 ? body[..500] + "…" : body.Trim())}";
             throw new HttpRequestException(
-                $"Serper API вернул HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).{details}",
+                $"Serper API 返回 HTTP {(int)response.StatusCode}（{response.ReasonPhrase}）。{details}",
                 inner: null,
                 statusCode: response.StatusCode);
         }

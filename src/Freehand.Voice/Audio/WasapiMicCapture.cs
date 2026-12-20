@@ -127,7 +127,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
         this.stopEvent = CreateEventW(0, bManualReset: 1, bInitialState: 0, null);
         if (this.stopEvent == 0)
         {
-            throw new InvalidOperationException("Не удалось создать событие остановки WASAPI.");
+            throw new InvalidOperationException("无法创建 WASAPI 停止事件。");
         }
 
         using var ready = new ManualResetEventSlim(false);
@@ -147,7 +147,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
         if (this.captureError is { } initError)
         {
             this.Stop();
-            throw new InvalidOperationException($"Не удалось запустить захват микрофона: {initError.Message}", initError);
+            throw new InvalidOperationException($"无法启动麦克风采集：{initError.Message}", initError);
         }
     }
 
@@ -157,7 +157,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
         if (this.captureError is { } error)
         {
             this.recording.Clear();
-            throw new InvalidOperationException($"Ошибка захвата микрофона: {error.Message}", error);
+            throw new InvalidOperationException($"麦克风采集错误：{error.Message}", error);
         }
 
         return this.recording.Drain();
@@ -200,7 +200,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
             return floats;
         }
 
-        throw new NotSupportedException($"Неподдерживаемый формат захвата WASAPI: {fmt}");
+        throw new NotSupportedException($"不支持的 WASAPI 采集格式：{fmt}");
     }
 
     private void CaptureLoop(
@@ -249,7 +249,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
             sampleEvent = CreateEventW(0, bManualReset: 0, bInitialState: 0, null);
             if (sampleEvent == 0)
             {
-                throw new InvalidOperationException("CreateEventW не удалось создать событие.");
+                throw new InvalidOperationException("CreateEventW 无法创建事件。");
             }
 
             // IAudioClient::Initialize（槽位 3）—— 缓冲区 100 毫秒，以 100 纳秒为单位
@@ -391,7 +391,7 @@ public sealed unsafe class WasapiMicCapture : ILiveMicCapture
             }
         }
 
-        throw new NotSupportedException($"Неподдерживаемый формат WASAPI mix format 0x{wfx->FormatTag:X4} ({wfx->BitsPerSample}-bit).");
+        throw new NotSupportedException($"不支持的 WASAPI 混合格式 0x{wfx->FormatTag:X4}（{wfx->BitsPerSample} 位）。");
     }
 
     private static string? ReadDeviceId(void* device)

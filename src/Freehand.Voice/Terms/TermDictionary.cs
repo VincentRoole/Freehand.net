@@ -198,8 +198,10 @@ public sealed class TermDictionary
         return result;
     }
 
+    // 内置术语词典（Assets/terms.builtin.txt）是俄语语音识别数据：归一化时把带分音符的俄语字母 e（U+0451）
+    // 归并为普通的俄语字母 e（U+0435），写法用转义序列，以免代码里出现西里尔字母。
     private static string Normalize(string value) =>
-        value.Normalize().ToLowerInvariant().Replace('ё', 'е');
+        value.Normalize().ToLowerInvariant().Replace('\u0451', '\u0435');
 
     private static bool IsBoundary(char c) => !char.IsLetterOrDigit(c);
 

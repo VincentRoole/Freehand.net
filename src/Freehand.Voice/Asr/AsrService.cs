@@ -90,7 +90,7 @@ public sealed class AsrService : IDisposable
     {
         if (this.State != AsrState.Idle)
         {
-            throw new InvalidOperationException("Модель нельзя менять во время записи или распознавания.");
+            throw new InvalidOperationException("录音或识别期间不能切换模型。");
         }
 
         await this.engineLock.WaitAsync(cancellationToken).ConfigureAwait(false);

@@ -17,26 +17,26 @@ public static class KvCommand
 
     /// <summary>子命令的帮助；<c>{0}</c> 为程序启动命令。</summary>
     public const string HelpTemplate = """
-        Хранилище ключей Valkey: заметки, промежуточные данные, всё, что стоит сохранить между сессиями и машинами.
-        Запуск: {0} kv <команда> ...
+        Valkey 键值存储：笔记、中间数据——任何值得在会话与机器之间保留的内容。
+        运行：{0} kv <命令> ...
 
-          kv get <ключ>                   значение ключа (нет ключа — код выхода 1)
-          kv set <ключ> [значение]        записать; без значения или «-» — значение из stdin
-            [--ttl 90s|30m|12h|7d]        срок жизни ключа (без него — бессрочно)
-          kv del <ключ>                   удалить (нет ключа — код выхода 1)
-          kv list [префикс]               ключи страницами
-            [--limit N] [--cursor C]      размер страницы (до 1000) и продолжение списка
+          kv get <键>                    键的值（键不存在时退出码为 1）
+          kv set <键> [值]               写入；不带值或值为「-」时从 stdin 读取
+            [--ttl 90s|30m|12h|7d]       键的存活时间（不带则永久）
+          kv del <键>                    删除（键不存在时退出码为 1）
+          kv list [前缀]                 分页列出键
+            [--limit N] [--cursor C]     页大小（最多 1000）与续页游标
 
-          --scope project|global          пространство проекта (по умолчанию) или общее для всех проектов
+          --scope project|global         项目空间（默认）或所有项目共享的空间
 
-        Ключ: до 200 символов — латинские буквы, цифры и . _ : / -, первый символ — буква или цифра.
-        Значение: текст до {1} байт UTF-8.
+        键：最多 200 个字符——拉丁字母、数字与 . _ : / -，首字符须为字母或数字。
+        值：最多 {1} 字节的 UTF-8 文本。
         """;
 
     /// <summary>键名中的错误；如果名称合适则为 <see langword="null"/>。</summary>
     public static string? ValidateKey(string key) =>
         key.Length is 0 or > MaxKeyLength || !KeyName.IsMatch(key)
-            ? $"Неподходящий ключ «{key}»: до {MaxKeyLength} символов, латинские буквы, цифры и . _ : / -, первый — буква или цифра."
+            ? $"键「{key}」不合法：最多 {MaxKeyLength} 个字符，只能用拉丁字母、数字与 . _ : / -，首字符须为字母或数字。"
             : null;
 
     /// <summary>
@@ -74,7 +74,7 @@ public static class KvCommand
             {
                 if (i + 1 >= args.Count)
                 {
-                    await error.WriteLineAsync($"У {arg} нет значения. Справка: {selfCommand} kv --help");
+                    await error.WriteLineAsync($"参数 {arg} 后面要跟一个值。帮助：{selfCommand} kv --help");
                     return 2;
                 }
 
@@ -101,7 +101,7 @@ public static class KvCommand
                         limit = n;
                         break;
                     default:
-                        await error.WriteLineAsync($"Неподходящее значение {arg} «{value}». Справка: {selfCommand} kv --help");
+                        await error.WriteLineAsync($"参数 {arg} 的值「{value}」无效。帮助：{selfCommand} kv --help");
                         return 2;
                 }
 
@@ -115,7 +115,7 @@ public static class KvCommand
         var prefix = keys.Kv(project);
         var key = positional.Count > 1 ? positional[1] : null;
         if (verb is "get" or "set" or "del"
-            && (key is null ? $"Нужен ключ. Справка: {selfCommand} kv --help" : ValidateKey(key)) is { } problem)
+            && (key is null ? $"需要指定键。帮助：{selfCommand} kv --help" : ValidateKey(key)) is { } problem)
         {
             await error.WriteLineAsync(problem);
             return 2;
@@ -132,7 +132,7 @@ public static class KvCommand
                 var bytes = Encoding.UTF8.GetByteCount(text);
                 if (bytes > maxValueBytes)
                 {
-                    await error.WriteLineAsync($"Значение {bytes} байт больше предела {maxValueBytes} байт (Freehand:Valkey:KvMaxValueBytes).");
+                    await error.WriteLineAsync($"值的大小 {bytes} 字节超过了上限 {maxValueBytes} 字节（Freehand:Valkey:KvMaxValueBytes）。");
                     return 1;
                 }
 
@@ -147,7 +147,7 @@ public static class KvCommand
 
                 break;
             default:
-                await error.WriteLineAsync($"Неизвестная команда. Справка: {selfCommand} kv --help");
+                await error.WriteLineAsync($"未知命令。帮助：{selfCommand} kv --help");
                 return 2;
         }
 
@@ -162,7 +162,7 @@ public static class KvCommand
                 var found = await store.GetAsync(prefix + key, cancellationToken);
                 if (found is null)
                 {
-                    await error.WriteLineAsync($"Ключа «{key}» нет.");
+                    await error.WriteLineAsync($"键「{key}」不存在。");
                     return 1;
                 }
 
@@ -181,7 +181,7 @@ public static class KvCommand
             case "del":
                 if (!await store.DeleteAsync(prefix + key, cancellationToken))
                 {
-                    await error.WriteLineAsync($"Ключа «{key}» нет.");
+                    await error.WriteLineAsync($"键「{key}」不存在。");
                     return 1;
                 }
 
@@ -196,7 +196,7 @@ public static class KvCommand
 
                 if (page.Cursor is not null)
                 {
-                    await output.WriteLineAsync($"(есть ещё: {selfCommand} kv list {filter} --cursor {page.Cursor})".Replace("  ", " "));
+                    await output.WriteLineAsync($"（还有更多：{selfCommand} kv list {filter} --cursor {page.Cursor}）".Replace("  ", " "));
                 }
 
                 return 0;

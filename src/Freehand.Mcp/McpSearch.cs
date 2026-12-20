@@ -50,7 +50,7 @@ public sealed class McpSearch : IDisposable
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             throw new ArgumentException(
-                "Не задан ключ API для McpSearch (Freehand:McpProviders:mcp-search:ApiKey или MCP_SEARCH_API_KEY).",
+                "未设置 McpSearch 的 API 密钥（Freehand:McpProviders:mcp-search:ApiKey 或 MCP_SEARCH_API_KEY）。",
                 nameof(apiKey));
         }
 
@@ -67,7 +67,7 @@ public sealed class McpSearch : IDisposable
 
         if (!Uri.TryCreate(rawUrl + "/", UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
-            throw new ArgumentException($"Неверный адрес McpSearch «{baseUrl}»: требуется http или https.", nameof(baseUrl));
+            throw new ArgumentException($"McpSearch 地址「{baseUrl}」无效：需要 http 或 https。", nameof(baseUrl));
         }
 
         this.apiKey = apiKey.Trim();
@@ -155,7 +155,7 @@ public sealed class McpSearch : IDisposable
     {
         if (string.IsNullOrWhiteSpace(url))
         {
-            throw new ArgumentException("URL страницы не может быть пустым.", nameof(url));
+            throw new ArgumentException("页面 URL 不能为空。", nameof(url));
         }
 
         var payload = new JsonObject
@@ -179,7 +179,7 @@ public sealed class McpSearch : IDisposable
     {
         if (string.IsNullOrWhiteSpace(query))
         {
-            throw new ArgumentException("Поисковый запрос (query) не может быть пустым.", nameof(query));
+            throw new ArgumentException("搜索关键词（query）不能为空。", nameof(query));
         }
 
         var payload = new JsonObject
@@ -251,7 +251,7 @@ public sealed class McpSearch : IDisposable
     {
         if (string.IsNullOrWhiteSpace(query))
         {
-            throw new ArgumentException("Поисковый запрос (query) не может быть пустым.", nameof(query));
+            throw new ArgumentException("搜索关键词（query）不能为空。", nameof(query));
         }
 
         var payload = new JsonObject

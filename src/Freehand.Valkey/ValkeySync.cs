@@ -69,13 +69,13 @@ public sealed class ValkeySync(
             foreach (var level in levels)
             {
                 var stamp = this.time.GetLocalNow().ToString("yyyyMMdd-HHmmss");
-                var name = level.Project ? "проекта" : "глобального уровня";
+                var name = level.Project ? "项目" : "全局";
 
                 // 状态文件：服务器上的键 → 上次同步时的内容哈希。
                 var state = new Dictionary<string, string>(StringComparer.Ordinal);
                 if (IsLinkedPath(level.StatePath, level.Project))
                 {
-                    report.Notices.Add($"Синхронизация {name}: {level.StatePath} — ссылка, уровень пропущен.");
+                    report.Notices.Add($"同步{name}记忆：{level.StatePath} 是链接，已跳过该层级。");
                     continue;
                 }
 
@@ -105,7 +105,7 @@ public sealed class ValkeySync(
                     if (IsLinkedPath(full, level.Project) || Directory.Exists(full))
                     {
                         // 与 Agent 中一样：不读取链接指向的项目文件——否则链接目标的内容会被写入 Valkey。
-                        report.Notices.Add($"Память {name} ({full}) не синхронизирована: это ссылка или каталог.");
+                        report.Notices.Add($"{name}记忆（{full}）未同步：它是链接或目录。");
                         readable = false;
                     }
                     else if (File.Exists(full))
@@ -113,7 +113,7 @@ public sealed class ValkeySync(
                         var info = new FileInfo(full);
                         if (info.Attributes.HasFlag(FileAttributes.Device) || info.Length > MaxItemBytes)
                         {
-                            report.Notices.Add($"Память {name} ({full}) не синхронизирована: не обычный файл или больше {MaxItemBytes} байт.");
+                            report.Notices.Add($"{name}记忆（{full}）未同步：不是普通文件，或超过 {MaxItemBytes} 字节。");
                             readable = false;
                         }
                         else
@@ -148,8 +148,8 @@ public sealed class ValkeySync(
                                 }
 
                                 report.Notices.Add(
-                                    $"Память {name}: файл и сервер изменились независимо. В {full} — версия с сервера, "
-                                    + $"прежняя локальная сохранена в {copy}.");
+                                    $"{name}记忆：文件与服务器各自被修改。{full} 中现在是服务器版本，"
+                                    + $"之前的本地版本已保存到 {copy}。");
                                 goto case Action.Pull;
                             case Action.Pull:
                                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
@@ -182,7 +182,7 @@ public sealed class ValkeySync(
                     var prefix = keys.Skills(level.Project);
                     if (IsLinkedPath(root, level.Project))
                     {
-                        report.Notices.Add($"Скиллы {name} ({root}) не синхронизированы: каталог — ссылка.");
+                        report.Notices.Add($"{name}技能（{root}）未同步：目录是链接。");
                     }
                     else
                     {
@@ -227,7 +227,7 @@ public sealed class ValkeySync(
                                 }
                                 else
                                 {
-                                    report.Notices.Add($"Скилл {slug} не синхронизирован: больше {MaxItemBytes} байт.");
+                                    report.Notices.Add($"技能 {slug} 未同步：超过 {MaxItemBytes} 字节。");
                                 }
                             }
                         }
@@ -284,7 +284,7 @@ public sealed class ValkeySync(
                                         || path.Split('/').Any(segment => segment is "" or "." or "..")
                                         || !Path.GetFullPath(Path.Combine(dir, path)).StartsWith(fullDir, StringComparison.Ordinal)))
                                 {
-                                    report.Notices.Add($"Скилл {slug} на сервере повреждён или указывает за пределы своего каталога — пропущен.");
+                                    report.Notices.Add($"服务器上的技能 {slug} 已损坏或指向其目录之外——已跳过。");
                                     continue;
                                 }
                             }
@@ -306,15 +306,15 @@ public sealed class ValkeySync(
                                     if (new DirectoryInfo(conflicts).LinkTarget is not null || Path.Exists(copy))
                                     {
                                         // 冲突目录——是链接或位置被占用：本地版本不会被移动也不会丢失。
-                                        report.Notices.Add($"Скилл {slug}: каталог и сервер изменились независимо, но {copy} недоступен — оставлена локальная версия.");
+                                        report.Notices.Add($"技能 {slug}：目录与服务器各自被修改，但 {copy} 不可用——保留本地版本。");
                                         continue;
                                     }
 
                                     Directory.CreateDirectory(conflicts);
                                     Directory.Move(dir, copy);
                                     report.Notices.Add(
-                                        $"Скилл {slug}: каталог и сервер изменились независимо. В {dir} — версия с сервера, "
-                                        + $"прежняя локальная перенесена в {copy}.");
+                                        $"技能 {slug}：目录与服务器各自被修改。{dir} 中现在是服务器版本，"
+                                        + $"之前的本地版本已移到 {copy}。");
                                     goto case Action.Pull;
                                 case Action.Pull:
                                     if (Directory.Exists(dir))

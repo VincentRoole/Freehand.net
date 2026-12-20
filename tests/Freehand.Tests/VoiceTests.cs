@@ -102,7 +102,7 @@ public sealed class VoiceTests : IDisposable
     public void TermDictionary_ReplacesAliasesRespectingWordBoundaries()
     {
         var dict = TermDictionary.Parse("""
-            # Комментарий
+            # 注释
             PostgreSQL | постгрес, постгрескуэл
             MyASR | май аср
             """);
@@ -113,17 +113,17 @@ public sealed class VoiceTests : IDisposable
     [Fact]
     public void InsertVoiceText_PreservesPrefixSuffixAndSpacing()
     {
-        var (text1, cursor1) = OpenCodeConsole.InsertVoiceText(string.Empty, string.Empty, "  проверь тесты  ");
-        Assert.Equal("проверь тесты", text1);
-        Assert.Equal("проверь тесты".Length, cursor1);
+        var (text1, cursor1) = OpenCodeConsole.InsertVoiceText(string.Empty, string.Empty, "  检查测试  ");
+        Assert.Equal("检查测试", text1);
+        Assert.Equal("检查测试".Length, cursor1);
 
-        var (text2, cursor2) = OpenCodeConsole.InsertVoiceText("Пожалуйста", "в проекте", "запусти сборку");
-        Assert.Equal("Пожалуйста запусти сборку в проекте", text2);
-        Assert.Equal("Пожалуйста запусти сборку".Length, cursor2);
+        var (text2, cursor2) = OpenCodeConsole.InsertVoiceText("请", "在项目中", "运行构建");
+        Assert.Equal("请 运行构建 在项目中", text2);
+        Assert.Equal("请 运行构建".Length, cursor2);
 
-        var (text3, cursor3) = OpenCodeConsole.InsertVoiceText("Привет ", " мир", "агент");
-        Assert.Equal("Привет агент мир", text3);
-        Assert.Equal("Привет агент".Length, cursor3);
+        var (text3, cursor3) = OpenCodeConsole.InsertVoiceText("你好 ", " 世界", "智能体");
+        Assert.Equal("你好 智能体 世界", text3);
+        Assert.Equal("你好 智能体".Length, cursor3);
     }
 
     private static void CreateFakeModelFiles(string modelsRoot, ModelDescriptor model)

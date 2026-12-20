@@ -41,7 +41,7 @@ public sealed class Round2HookEnvironmentTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo allowed > allowed.txt"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("done"));
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("done", reply);
         var results = this.model.Requests[2].Messages
@@ -73,7 +73,7 @@ public sealed class Round2HookEnvironmentTests : IDisposable
         this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, "echo hi"));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-        var reply = await agent.RunAsync("задача", TestContext.Current.CancellationToken);
+        var reply = await agent.RunAsync("任务", TestContext.Current.CancellationToken);
 
         Assert.Equal("ok", reply);
         var result = this.model.Requests[1].Messages.SelectMany(m => m.Contents)
@@ -195,7 +195,7 @@ public sealed class Round2HookEnvironmentTests : IDisposable
             this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, EnvEcho(agent.Shell.Name)));
             this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-            await agent.RunAsync("покажи окружение", TestContext.Current.CancellationToken);
+            await agent.RunAsync("显示环境", TestContext.Current.CancellationToken);
 
             var output = this.model.Requests[1].Messages.SelectMany(m => m.Contents)
                 .OfType<FunctionResultContent>().Single().Result!.ToString()!;
@@ -226,7 +226,7 @@ public sealed class Round2HookEnvironmentTests : IDisposable
             this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, EnvEcho(agent.Shell.Name)));
             this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-            await agent.RunAsync("покажи окружение", TestContext.Current.CancellationToken);
+            await agent.RunAsync("显示环境", TestContext.Current.CancellationToken);
 
             // 没有策略：名字像密钥的变量默认不交给模型命令，其余变量与 FREEHAND_SESSION 照常传递。
             var output = this.model.Requests[1].Messages.SelectMany(m => m.Contents)
@@ -260,7 +260,7 @@ public sealed class Round2HookEnvironmentTests : IDisposable
             this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, EnvEcho(agent.Shell.Name)));
             this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-            await agent.RunAsync("покажи окружение", TestContext.Current.CancellationToken);
+            await agent.RunAsync("显示环境", TestContext.Current.CancellationToken);
 
             var output = this.model.Requests[1].Messages.SelectMany(m => m.Contents)
                 .OfType<FunctionResultContent>().Single().Result!.ToString()!;
@@ -291,7 +291,7 @@ public sealed class Round2HookEnvironmentTests : IDisposable
             this.model.Script.Enqueue(_ => FakeChatClient.Call(agent.Shell.Name, EnvEcho(agent.Shell.Name)));
             this.model.Script.Enqueue(_ => FakeChatClient.Reply("ok"));
 
-            await agent.RunAsync("покажи окружение", TestContext.Current.CancellationToken);
+            await agent.RunAsync("显示环境", TestContext.Current.CancellationToken);
 
             var output = this.model.Requests[1].Messages.SelectMany(m => m.Contents)
                 .OfType<FunctionResultContent>().Single().Result!.ToString()!;

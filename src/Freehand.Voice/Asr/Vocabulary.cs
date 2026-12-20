@@ -17,7 +17,7 @@ public sealed class Vocabulary
         this.BlankIndex = Array.IndexOf(tokens, BlankToken);
         if (this.BlankIndex < 0)
         {
-            throw new InvalidDataException($"Словарь модели должен содержать токен '{BlankToken}'.");
+            throw new InvalidDataException($"模型词表必须包含 Token「{BlankToken}」。");
         }
     }
 

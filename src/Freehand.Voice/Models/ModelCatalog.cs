@@ -42,7 +42,7 @@ public static class ModelCatalog
 
     public static readonly ModelDescriptor GigaAmV4E2eInt8 = new(
         Id: "gigaam-v4-e2e-rnnt-int8",
-        DisplayName: "GigaAM v4 e2e (RU/EN, RNN-T, int8 — с пунктуацией)",
+        DisplayName: "GigaAM v4 e2e (RU/EN，RNN-T，int8——带标点）",
         FolderName: "gigaam-v4-e2e-int8",
         DefaultBaseUri: GigaAmV4Base,
         Files:
@@ -56,7 +56,7 @@ public static class ModelCatalog
 
     public static readonly ModelDescriptor GigaAmV4E2eFp32 = new(
         Id: "gigaam-v4-e2e-rnnt-fp32",
-        DisplayName: "GigaAM v4 e2e (RU/EN, RNN-T, fp32 — с пунктуацией)",
+        DisplayName: "GigaAM v4 e2e (RU/EN，RNN-T，fp32——带标点）",
         FolderName: "gigaam-v4-e2e-fp32",
         DefaultBaseUri: GigaAmV4Base,
         Files:
@@ -70,7 +70,7 @@ public static class ModelCatalog
 
     public static readonly ModelDescriptor GigaAmV3E2eInt8 = new(
         Id: "gigaam-v3-e2e-rnnt-int8",
-        DisplayName: "GigaAM v3 e2e (RU, RNN-T, int8 — с пунктуацией)",
+        DisplayName: "GigaAM v3 e2e (RU，RNN-T，int8——带标点）",
         FolderName: "gigaam-v3-e2e-int8",
         DefaultBaseUri: GigaAmV3Base,
         Files:
@@ -83,7 +83,7 @@ public static class ModelCatalog
 
     public static readonly ModelDescriptor GigaAmV3E2eFp32 = new(
         Id: "gigaam-v3-e2e-rnnt-fp32",
-        DisplayName: "GigaAM v3 e2e (RU, RNN-T, fp32 — с пунктуацией)",
+        DisplayName: "GigaAM v3 e2e (RU，RNN-T，fp32——带标点）",
         FolderName: "gigaam-v3-e2e-fp32",
         DefaultBaseUri: GigaAmV3Base,
         Files:
@@ -96,7 +96,7 @@ public static class ModelCatalog
 
     public static readonly ModelDescriptor GigaAmV3Int8 = new(
         Id: "gigaam-v3-rnnt-int8",
-        DisplayName: "GigaAM v3 (RU, RNN-T, int8 — без пунктуации)",
+        DisplayName: "GigaAM v3 (RU，RNN-T，int8——不带标点）",
         FolderName: "gigaam-v3-int8",
         DefaultBaseUri: GigaAmV3Base,
         Files:
@@ -109,7 +109,7 @@ public static class ModelCatalog
 
     public static readonly ModelDescriptor GigaAmV3 = new(
         Id: "gigaam-v3-rnnt",
-        DisplayName: "GigaAM v3 (RU, RNN-T, fp32 — без пунктуации)",
+        DisplayName: "GigaAM v3 (RU，RNN-T，fp32——不带标点）",
         FolderName: "gigaam-v3",
         DefaultBaseUri: GigaAmV3Base,
         Files:
