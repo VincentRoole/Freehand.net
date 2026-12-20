@@ -2,12 +2,30 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
 /// <summary>从会话日志将会话导出为 Markdown 和 HTML（类似 session.export_markdown 和 export.export_html）。</summary>
 public static class ExportBuilder
 {
+    /// <summary>
+    /// 导出文件的下载名：标题去掉文件名里不允许的字符，空白和点换成连字符（最多 80 个字符）。
+    /// 返回（只用 ASCII 的回退名部分，完整名的 URL 转义）；标题里没有可用字符时用会话 ID。
+    /// </summary>
+    internal static (string Plain, string Wide) FileName(string title, string id, string extension)
+    {
+        var cleaned = Regex.Replace(Regex.Replace(title, "[\\\\/:*?\"<>|\\x00-\\x1f]+", string.Empty), @"[\s.]+", "-")
+            .Trim('-', '_');
+        if (cleaned.Length > 80)
+        {
+            cleaned = cleaned[..80];
+        }
+
+        var plain = Regex.Replace(cleaned, "[^A-Za-z0-9_-]+", string.Empty).Trim('-', '_');
+        return (plain.Length > 0 ? plain : id, Uri.EscapeDataString($"freehand-{(cleaned.Length > 0 ? cleaned : id)}.{extension}"));
+    }
+
     private const int MaxOutputLines = 400;
 
     /// <summary>整个会话的 Markdown：消息、命令、输出、上下文修改。</summary>

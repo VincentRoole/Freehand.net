@@ -77,6 +77,10 @@ public static partial class SessionStore
     public static string ImageExtension(string? mime) =>
         ImageFormats.FirstOrDefault(f => f.Mime == mime).Extension ?? ".bin";
 
+    /// <summary>按扩展名给出图片的 MIME 类型；不认识的扩展名按 WebP。</summary>
+    public static string ImageKind(string extension) =>
+        ImageFormats.FirstOrDefault(f => f.Extension == extension.ToLowerInvariant()).Mime ?? "image/webp";
+
     /// <summary>按下一个编号将图片保存到 <c>images/</c>；返回文件名。</summary>
     public static string StoreImage(string folder, byte[] data)
     {
