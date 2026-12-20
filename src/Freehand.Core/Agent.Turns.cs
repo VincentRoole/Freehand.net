@@ -239,6 +239,19 @@ public sealed partial class Agent
             return (null, false);
         }
 
+        if (exception.Status == 400
+            && System.Text.RegularExpressions.Regex.IsMatch(
+                exception.Body, @"reasoning|encrypted|thinking|signature|thought", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            && this.StripReasoning() > 0)
+        {
+            this.notes.Add("[harness] 服务拒绝了较早的推理内容（HTTP 400），因此已从会话历史中移除这些内容。错误："
+                           + ClipError(exception.Body, 1000));
+            this.log.Journal("reasoning_strip", new JsonObject { ["error"] = ClipError(exception.Body, 1000) });
+            this.Save();
+            this.SaveMeta();
+            return (null, false);
+        }
+
         if (ContextCompaction.IsContextLength(exception.Code, exception.Body))
         {
             return (new AgentRunResult("context_full", this.ContextFullMessage()), false);
@@ -497,6 +510,38 @@ public sealed partial class Agent
                 {
                     contents.Add(content);
                 }
+            }
+
+            keptMessages.Add(new ChatMessage(message.Role, contents)
+            {
+                AuthorName = message.AuthorName,
+                AdditionalProperties = message.AdditionalProperties,
+            });
+        }
+
+        this.messages = keptMessages;
+        return removed;
+    }
+
+    private int StripReasoning()
+    {
+        var removed = 0;
+        var keptMessages = new List<ChatMessage>(this.messages.Count);
+        foreach (var message in this.messages)
+        {
+            var contents = message.Contents.Where(content =>
+            {
+                var keep = content is not TextReasoningContent;
+                if (!keep)
+                {
+                    removed++;
+                }
+
+                return keep;
+            }).ToList();
+            if (contents.Count == 0 && message.Contents.Count > 0)
+            {
+                continue;
             }
 
             keptMessages.Add(new ChatMessage(message.Role, contents)

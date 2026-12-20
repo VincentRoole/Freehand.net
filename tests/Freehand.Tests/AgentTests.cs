@@ -85,6 +85,46 @@ public sealed class AgentTests : IDisposable
     }
 
     [Fact]
+    public async Task ReasoningRejection_StripsAnthropicThinkingBlocks_AndRetries()
+    {
+        var agent = this.NewAgent();
+        this.model.Script.Enqueue(_ => ReasoningToolCall(agent, new TextReasoningContent("thinking")));
+        this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "invalid thinking signature"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("恢复成功"));
+
+        Assert.Equal("恢复成功", await agent.RunAsync("继续", TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(this.model.Requests[2].Messages.SelectMany(m => m.Contents), c => c is TextReasoningContent);
+        Assert.Contains("reasoning_strip", File.ReadAllText(Path.Combine(this.Session, "log", "journal.jsonl")));
+    }
+
+    [Fact]
+    public async Task ReasoningRejection_StripsOpenAiResponsesEncryptedReasoning_AndRetries()
+    {
+        var agent = this.NewAgent();
+        this.model.Script.Enqueue(_ => ReasoningToolCall(agent, new TextReasoningContent("summary") { ProtectedData = "encrypted" }));
+        this.model.Script.Enqueue(_ => throw new ModelRequestException(400, "encrypted reasoning is invalid"));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("恢复成功"));
+
+        Assert.Equal("恢复成功", await agent.RunAsync("继续", TestContext.Current.CancellationToken));
+        Assert.DoesNotContain(this.model.Requests[2].Messages.SelectMany(m => m.Contents), c => c is TextReasoningContent);
+    }
+
+    private static ChatResponse ReasoningToolCall(Agent agent, TextReasoningContent reasoning)
+    {
+        var callId = Guid.NewGuid().ToString("N");
+        var args = new Dictionary<string, object?>
+        {
+            ["command"] = JsonSerializer.SerializeToElement("echo reasoning"),
+            ["description"] = JsonSerializer.SerializeToElement("检查"),
+        };
+        return new ChatResponse(new ChatMessage(ChatRole.Assistant,
+            [reasoning, new FunctionCallContent(callId, agent.Shell.Name, args)]))
+        {
+            FinishReason = ChatFinishReason.ToolCalls,
+        };
+    }
+
+    [Fact]
     public async Task ContextFileEditedDuringTurn_IsSentOnNextTurn()
     {
         var agent = this.NewAgent();
