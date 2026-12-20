@@ -209,8 +209,9 @@ public sealed partial class Agent
     }
 
     /// <summary>shell 工具的参数模式：<c>command</c>、<c>timeout_s</c> 与 <c>description</c>。</summary>
-    private static JsonElement ShellToolSchema() =>
-        JsonSerializer.SerializeToElement(new JsonObject
+    private static JsonElement ShellToolSchema(bool interactive)
+    {
+        var schema = new JsonObject
         {
             ["type"] = "object",
             ["properties"] = new JsonObject
@@ -228,9 +229,16 @@ public sealed partial class Agent
                                       + "the person's language; the person often reads it without seeing the command.",
                 },
             },
-            ["required"] = new JsonArray("command", "description"),
+            ["required"] = interactive ? new JsonArray("command", "description") : new JsonArray("command"),
             ["additionalProperties"] = false,
-        });
+        };
+        if (!interactive)
+        {
+            schema["properties"]!.AsObject().Remove("description");
+        }
+
+        return JsonSerializer.SerializeToElement(schema);
+    }
 
     /// <summary>向模型描述 shell 工具：运行方式、工作目录、超时，以及应后台运行的任务的写法。</summary>
     private static string ShellToolDescription(Shell shell, string workingDirectory, int defaultTimeoutSeconds)
