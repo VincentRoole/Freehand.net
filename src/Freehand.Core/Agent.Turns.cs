@@ -240,8 +240,7 @@ public sealed partial class Agent
         }
 
         if (exception.Status == 400
-            && System.Text.RegularExpressions.Regex.IsMatch(
-                exception.Body, @"reasoning|encrypted|thinking|signature|thought", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            && ModelErrors.MentionsRejectedReasoning(exception.Body)
             && this.StripReasoning() > 0)
         {
             this.notes.Add("[harness] 服务拒绝了较早的推理内容（HTTP 400），因此已从会话历史中移除这些内容。错误："

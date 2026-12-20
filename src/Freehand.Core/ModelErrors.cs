@@ -90,6 +90,9 @@ internal static class ModelErrors
     private static readonly Regex ImageRejectionBodyRegex = new(
         @"\b(?:image|vision|multimodal)\b", RegexOptions.IgnoreCase);
 
+    private static readonly Regex ReasoningRejectionBodyRegex = new(
+        @"reasoning|encrypted|thinking|signature|thought", RegexOptions.IgnoreCase);
+
     /// <summary>重试不会带来任何改变的错误代码。</summary>
     public static bool IsNonRetryable(ModelRequestException exception) =>
         exception.Code is { } code && NonRetryableCodes.Contains(code);
@@ -108,6 +111,9 @@ internal static class ModelErrors
 
     /// <summary>HTTP 400/422 的正文是否提到图片输入。</summary>
     public static bool MentionsImageInput(string body) => ImageRejectionBodyRegex.IsMatch(body ?? string.Empty);
+
+    /// <summary>HTTP 400 的正文是否提到被拒的推理内容（thinking、签名等）。</summary>
+    public static bool MentionsRejectedReasoning(string body) => ReasoningRejectionBodyRegex.IsMatch(body ?? string.Empty);
 
     /// <summary>JSON 响应体中的错误代码。</summary>
     public static string? ErrorCode(string body)
