@@ -150,6 +150,9 @@ public sealed class CompactionPlanTests
         Assert.Equal(1200, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.User, [new UriContent(new Uri("https://x/y.png"), "image/png")])));
         Assert.Equal(2, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.User, [new TextContent("abcd"), new TextContent("efgh")])));
         Assert.Equal(1, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c", JsonSerializer.SerializeToElement("abcd"))])));
+        // 其他内容类型（例如 ErrorContent）按 ToString() 的长度计。
+        Assert.Equal((("ab" + new ErrorContent("boom").ToString()).Length + 3) / 4,
+            ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.User, [new TextContent("ab"), new ErrorContent("boom")])));
         // 没有 Text 的内容按 0 字符计。
         Assert.Equal(0, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.User, [new TextContent((string?)null)])));
         Assert.Equal(0, ContextCompaction.EstimateMessage(new ChatMessage(ChatRole.Assistant, [new TextReasoningContent(null)])));

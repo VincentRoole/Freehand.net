@@ -294,6 +294,19 @@ public sealed class ModelErrorsTests
 
         // 200 的校验错误里没有“工具调用无结果”的措辞时不算记录编辑。
         Assert.False(ModelErrors.RejectsTranscriptEdit(new ModelRequestException(200, """{"error":{"code":"validation_error","message":"something else"}}""")));
+
+        // 单元素数组同样取第一个元素；嵌入的消息恰好 401 个字符时截到 400。
+        Assert.Equal("solo", ModelErrors.ErrorDetail("""[{"error":{"message":"solo"}}]"""));
+        Assert.Equal(new string('m', 400), ModelErrors.ErrorDetail("{\"error\":{\"message\":\"" + new string('m', 401) + "\"}}"));
+
+        // Retry-After 为 "0" 时等待 0 秒，而不是当成无法解析；默认没有重试时间。
+        Assert.True(ModelErrors.TryParse(new ProviderException(429, "b") { RetryAfter = "0" }, out var zero));
+        Assert.Equal(TimeSpan.Zero, zero.RetryAfter);
+        Assert.Equal(0, new ModelRequestException(0, "x").RetriedSeconds);
+        Assert.DoesNotContain("retrying", ModelErrors.FailureText(new ModelRequestException(0, "x"), Options), StringComparison.Ordinal);
+
+        // 状态 0（连接没有返回响应）时正文原样交给用户，不按 HTML 提取标题。
+        Assert.Contains("<html><title>T</title></html>", ModelErrors.FailureText(new ModelRequestException(0, "<html><title>T</title></html>"), Options), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -242,6 +242,27 @@ public sealed class UserHooksParsingTests : IDisposable
         var reason = WithPreBash(longHook).RunBlocking(UserHooks.PreBash, [], this.root);
         Assert.Equal(1000, reason!.Length);
         Assert.All(reason, c => Assert.Equal('y', c));
+
+        // 恰好 1001 个字符也在截断之列。
+        var boundary = this.Script("boundary", $"echo {new string('z', 1001)}", OperatingSystem.IsWindows() ? "exit /b 1" : "exit 1");
+        var cut = WithPreBash(boundary).RunBlocking(UserHooks.PreBash, [], this.root);
+        Assert.Equal(1000, cut!.Length);
+        Assert.All(cut, c => Assert.Equal('z', c));
+    }
+
+    [Fact]
+    public void RunBlocking_WhenTheHookExceedsItsTimeout_ReportsTheTimeoutWithoutWaiting()
+    {
+        var slow = OperatingSystem.IsWindows()
+            ? this.Script("slow", "ping -n 11 127.0.0.1 >nul", "exit /b 0")
+            : this.Script("slow", "sleep 5", "exit 0");
+        UserHooks WithTimeout(double seconds) =>
+            UserHooks.Parse(JsonSerializer.Serialize(new { hooks = new { pre_bash = new object[] { new { command = slow, timeout_s = seconds } } } }));
+
+        var watch = Stopwatch.StartNew();
+        Assert.Equal("hook timed out after 1s", WithTimeout(1).RunBlocking(UserHooks.PreBash, [], this.root));
+        Assert.Equal("hook timed out after 1.5s", WithTimeout(1.5).RunBlocking(UserHooks.PreBash, [], this.root));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), $"waited {watch.Elapsed}");
     }
 
     [Fact]

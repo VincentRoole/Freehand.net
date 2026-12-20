@@ -103,11 +103,13 @@ public sealed class AgentToolExecutionTests : IDisposable
         [
             new FunctionCallContent("a", "boom", new Dictionary<string, object?> { ["length"] = 10 }),
             new FunctionCallContent("b", "boom", new Dictionary<string, object?> { ["length"] = 3100 }),
+            new FunctionCallContent("c", "boom", new Dictionary<string, object?> { ["length"] = 2983 }),
         ])));
         this.model.Script.Enqueue(_ => FakeChatClient.Reply("done"));
         await agent.RunAsync("q", TestContext.Current.CancellationToken);
 
         var finished = this.events.OfType<ToolFinishedEvent>().ToList();
+        Assert.Equal(3, finished.Count);
         Assert.All(finished, f => Assert.True(f.IsError));
         Assert.Equal("[tool boom error] " + new string('e', 10), finished[0].ModelText);
         Assert.Equal("[tool boom error] " + new string('e', 32) + "\n…[3018 chars truncated]…\n" + new string('e', 50), finished[1].ModelText);
@@ -115,9 +117,11 @@ public sealed class AgentToolExecutionTests : IDisposable
         var errors = File.ReadAllLines(Path.Combine(this.root, "session", "log", "journal.jsonl"))
             .Select(line => JsonNode.Parse(line)!.AsObject()).Where(record => record["kind"]!.GetValue<string>() == "tool_error")
             .Select(record => record["error"]!.GetValue<string>()).ToList();
-        // 日志里的错误文字最多 3000 个字符；模型看到的则是中间截断后的全文。
-        Assert.Equal(["[tool boom error] " + new string('e', 10), "[tool boom error] " + new string('e', 2982)], errors);
-        Assert.Equal(3000, errors[1].Length);
+        // 日志里的错误文字最多 3000 个字符（恰好 3001 个字符时也被截断）；模型看到的则是中间截断后的全文。
+        Assert.Equal(
+            ["[tool boom error] " + new string('e', 10), "[tool boom error] " + new string('e', 2982), "[tool boom error] " + new string('e', 2982)],
+            errors);
+        Assert.All(errors.Skip(1), error => Assert.Equal(3000, error.Length));
     }
 
     [Fact]
@@ -190,6 +194,49 @@ public sealed class AgentToolExecutionTests : IDisposable
         Assert.Equal(["command", "timeout_s", "description"], schema.GetProperty("properties").EnumerateObject().Select(p => p.Name));
         Assert.Equal(["command", "description"], schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
         Assert.Equal("integer", schema.GetProperty("properties").GetProperty("timeout_s").GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task ShellTool_UnknownToolsAndStartupFailures_AreReportedAsToolResults()
+    {
+        var plain = this.NewAgent();
+        var shell = plain.Shell.Name;
+        var callPython = new ChatResponse(new ChatMessage(ChatRole.Assistant,
+            [new FunctionCallContent("a", "python", new Dictionary<string, object?> { ["command"] = "echo hi" })]));
+        this.model.Script.Enqueue(_ => callPython);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("done"));
+        await plain.RunAsync("q", TestContext.Current.CancellationToken);
+        Assert.Equal($"unknown tool python; the only tool is {shell}", Assert.Single(ToolResults(this.model, 1)));
+
+        var echo = AIFunctionFactory.Create((string k) => k, name: "echo_arg", description: "Echo");
+        var extended = this.NewAgent(new AgentOptions
+        {
+            WorkingDirectory = Path.Combine(this.root, "w2"),
+            SessionDirectory = Path.Combine(this.root, "s2"),
+            AdditionalTools = [echo],
+        });
+        this.model.Script.Enqueue(_ => callPython);
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("done"));
+        await extended.RunAsync("q", TestContext.Current.CancellationToken);
+        Assert.Equal($"unknown tool python; available tools: {shell}, echo_arg", Assert.Single(ToolResults(this.model, 3)));
+        Assert.Empty(this.events.OfType<CommandStartedEvent>());
+
+        // shell 可执行文件无法启动：错误文本交给模型并记入日志，而不是让回合崩溃。
+        var broken = this.NewAgent(new AgentOptions
+        {
+            WorkingDirectory = Path.Combine(this.root, "w3"),
+            SessionDirectory = Path.Combine(this.root, "s3"),
+            Shell = new Shell(shell, Path.Combine(this.root, "missing-shell.exe")),
+        });
+        this.model.Script.Enqueue(_ => Call(broken.Shell.Name, new Dictionary<string, object?> { ["command"] = "echo hi" }));
+        this.model.Script.Enqueue(_ => FakeChatClient.Reply("done"));
+        await broken.RunAsync("q", TestContext.Current.CancellationToken);
+        var failure = Assert.Single(ToolResults(this.model, 5));
+        Assert.StartsWith($"{shell}: the tool call failed (", failure, StringComparison.Ordinal);
+        var journaled = File.ReadAllLines(Path.Combine(this.root, "s3", "log", "journal.jsonl"))
+            .Select(line => JsonNode.Parse(line)!.AsObject()).Single(record => record["kind"]!.GetValue<string>() == "tool_error");
+        Assert.Equal(shell, journaled["tool"]!.GetValue<string>());
+        Assert.Equal(failure, journaled["error"]!.GetValue<string>());
     }
 
     [Fact]

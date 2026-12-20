@@ -324,6 +324,7 @@ public sealed class SkillParsingTests : IDisposable
 
         var script = Path.Combine(saved.Directory, "scripts", "convert.py");
         Assert.Equal("print('ok')\n", File.ReadAllText(script));
+        Assert.False(File.ReadAllBytes(script).Take(3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }));
         var text = File.ReadAllText(saved.FilePath).ReplaceLineEndings("\n");
         Assert.Equal("---\nname: pdf-to-markdown\ndescription: \"Converts PDF into markdown\"\ncategory: \"pipeline\"\ntags: [\"a\", \"b\"]\nchain: [\"x\", \"x\"]\nentrypoint: \"python convert.py\"\n---\n\n1. Run\n2. Check\n\n## Saved Script\n- `" + script + "`\n", text);
         Assert.Equal("1. Run\n2. Check\n\n## Saved Script\n- `" + script + "`", SkillRegistry.ReadBody(saved));
@@ -388,6 +389,8 @@ public sealed class SkillParsingTests : IDisposable
             registry.BuildSystemPromptSection()!.ReplaceLineEndings("\n"));
         var one = new SkillRegistry([], null, Path.Combine(this.root, "g")).SaveSkill("one-char", "y", "body");
         Assert.EndsWith("\n- one-char: y", new SkillRegistry([one]).BuildSystemPromptSection()!.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        // 恰好 240 个字符的描述不加省略号。
+        Assert.EndsWith("- exact: " + new string('d', 240), new SkillRegistry([new SkillDefinition("exact", new string('d', 240), "x.md", "x")]).BuildSystemPromptSection()!.ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -395,6 +398,28 @@ public sealed class SkillParsingTests : IDisposable
     {
         Assert.Equal(["a]"], Parse("---\nname: n\ntags: a]\n---\n").Tags);
         Assert.Equal("'it", SkillRegistry.UnquoteYaml("'it"));
+    }
+
+    [Fact]
+    public void Frontmatter_IgnoresIndentedKeys_AndReadsEmptyQuotedValues_AsEmpty()
+    {
+        var skill = Parse("---\n name: indented\ndescription: \"\"\ncategory: ''\n---\n");
+        Assert.Equal("fallback", skill.Name);
+        // 空的带引号值读成空字符串；空的可选字段仍是 null。
+        Assert.Equal("", skill.Description);
+        Assert.Null(skill.Category);
+        Assert.Equal("", SkillRegistry.UnquoteYaml("\"\""));
+        Assert.Equal("", SkillRegistry.UnquoteYaml("''"));
+    }
+
+    [Fact]
+    public void Frontmatter_UnterminatedArraysKeepTheirBracket_AndBlockListsMayEndTheFrontmatter()
+    {
+        Assert.Equal(["[a", "b"], Parse("---\nname: n\ntags: [a, b\n---\n").Tags);
+        Assert.Equal(["x"], Parse("---\nname: a\ntags:\n  - x\n---\n").Tags);
+        Assert.Equal(["y"], Parse("---\nname: a\nchain:\n  - y\n---\n").Chain);
+        // 制表符缩进的块标量同样并入一行。
+        Assert.Equal("first second", Parse("---\nname: tabs\ndescription: |\n\tfirst\n\tsecond\n---\n").Description);
     }
 
     [Fact]
@@ -466,6 +491,7 @@ public sealed class SkillParsingTests : IDisposable
 
         var indexPath = registry.WriteIndex(project);
         Assert.Equal(Path.Combine(project, "index.json"), indexPath);
+        Assert.False(File.ReadAllBytes(indexPath).Take(3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }));
         var entries = JsonSerializer.Deserialize<List<SkillIndexEntry>>(File.ReadAllText(indexPath))!;
         Assert.Equal(["gamma", "alpha"], entries.Select(e => e.Name));
         Assert.Equal([null, "data"], entries.Select(e => e.Category));

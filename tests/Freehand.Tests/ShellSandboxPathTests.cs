@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Freehand.Tests;
 
-/// <summary>CanonicalPath：没有链接时就是去掉末尾分隔符的绝对路径（可写根依赖它做比较）。</summary>
+/// <summary>CanonicalPath 在 Windows 上的行为，以及 LinkedGitDirectories 对读不出来或残缺的 .git 文件的处理。</summary>
 public sealed class ShellSandboxPathTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("freehand-canonical-").FullName;
@@ -18,5 +18,21 @@ public sealed class ShellSandboxPathTests : IDisposable
         Assert.Equal(directory + Path.DirectorySeparatorChar, ShellSandbox.CanonicalPath(directory + Path.DirectorySeparatorChar));
         Assert.Equal(Path.TrimEndingDirectorySeparator(directory), ShellSandbox.CanonicalPath(Path.Combine(this.root, "d", "..", "d", "e")));
         Assert.Equal(Path.GetFullPath(this.root), ShellSandbox.CanonicalPath(this.root));
+    }
+
+    [Fact]
+    public void LinkedGitDirectories_IgnoresUnreadableOrMalformedGitFiles()
+    {
+        var work = Directory.CreateDirectory(Path.Combine(this.root, "work")).FullName;
+        var dotGit = Path.Combine(work, ".git");
+        File.WriteAllText(dotGit, "garbage");
+        Assert.Empty(ShellSandbox.LinkedGitDirectories(work));
+        File.WriteAllText(dotGit, "gitdir: " + Path.Combine(this.root, "missing-gitdir"));
+        Assert.Empty(ShellSandbox.LinkedGitDirectories(work));
+        File.WriteAllText(dotGit, "gitdir: " + Path.Combine(this.root, "repo-git"));
+        using (File.Open(dotGit, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Empty(ShellSandbox.LinkedGitDirectories(work));
+        }
     }
 }
