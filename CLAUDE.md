@@ -2,6 +2,11 @@
 
 A C# / .NET 11 port of the ideas of [microsoft/FreeHand](https://github.com/microsoft/FreeHand) (Python).
 
+Agent rules: `AGENTS.md` is the rules agents work under in this repository, `docs/agent/` holds them
+in detail (code standards, verification, guards, lessons). Read them at the start of a session.
+Change mode: `.agents/skills/ub-mode/SKILL.md` (project copy of the global ub-mode skill) applies to
+every code change; where it and the rules above disagree, the rules above win.
+
 The original's rule: the model gets a shell, its own memory and a counter — and decides the rest. One `bash` tool,
 a descriptive system prompt of about 200 words, context in a file the model edits itself, and a counter line (turn,
 context size, tokens, cost, time) after every turn.
@@ -56,8 +61,10 @@ context size, tokens, cost, time) after every turn.
 - `README.md` — the default Chinese README; `README.en.md` is the English one. `docs/` — English documentation
   (parity report, config, web UI, ACP, security, Copilot, Google Vertex, benchmarks); `docs/zh/` holds Chinese
   translations. Component READMEs are English with `README.zh.md` next to them.
-- `tests/Freehand.Tests/` — xUnit v3 tests on `Microsoft.Testing.Platform` (1422 tests; 1419 pass and 3 skip on a
-  Windows machine with `pwsh` — the symlink test and the Linux/macOS sandbox tests). Tests use fake
+- `tests/Freehand.Tests/` — xUnit v3 tests on `Microsoft.Testing.Platform` (1443 tests; on a Windows
+  machine with `pwsh`: 3 skip — the symlink test and the Linux/macOS sandbox tests; without `pwsh`:
+  5 skip. One machine-dependent failure: `Limits_Report_Codex_Windows_When_Signed_In_And_Codex_Installed`
+  fails where npm's global `codex` sits next to `node` — `docs/agent/LESSONS.md`, 2026-12-21). Tests use fake
   `IChatClient`/HTTP handlers, no network or keys.
 - `Freehand.slnx` — the solution. Package versions are in `Directory.Packages.props` (central package management).
   `global.json` requires .NET SDK 11.0.100 or newer 11.0.x (`rollForward: latestFeature`).

@@ -1,0 +1,12 @@
+# <what changed, imperative, under 72 characters>
+#
+# Why, in a sentence or two, if the summary does not say it.
+#
+# The body every behaviour change carries (docs/agent/verification.md).
+# Keep each field. Write "not run: <why>" where a command was not run.
+# Remove the leading "# " on every line you fill in.
+# Tests:
+# Broken by hand:
+# Real use:
+# Not tried:
+# Full suite:
