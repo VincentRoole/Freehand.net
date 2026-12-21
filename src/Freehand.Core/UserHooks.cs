@@ -12,6 +12,12 @@ namespace Freehand.Core;
 /// <param name="TimeoutSeconds">超时时间为 1 到 120 秒（默认 15 秒）。</param>
 public sealed record HookSpec(string Command, double TimeoutSeconds);
 
+/// <summary>个人状态行命令的配置：命令、超时和空闲时的刷新周期（官方 #739）。</summary>
+/// <param name="Command">命令。</param>
+/// <param name="TimeoutSeconds">超时为 0.1 到 120 秒（默认 5 秒）。</param>
+/// <param name="RefreshSeconds">空闲时的刷新周期，最小 1 秒；<see langword="null"/> 表示只在事件时刷新。</param>
+public sealed record StatusLineSpec(string Command, double TimeoutSeconds, double? RefreshSeconds);
+
 /// <summary>
 /// 用户自定义生命周期钩子（<c>freehand/hooks.py</c> 的移植），只能在个人
 /// <c>~/.freehand/config.json</c> 中配置（绝不能来自仓库）：
@@ -26,6 +32,10 @@ public sealed record HookSpec(string Command, double TimeoutSeconds);
 /// （或 stdout）作为原因返回；其余钩子仅作观察，绝不会导致回合失败。Freehand 只等待钩子命令本身；
 /// 由它启动的后台进程将继续运行。钩子进程的环境按同一个文件中的 <c>shell_environment_policy</c>
 /// 过滤：与模型命令拿到的是同一份规则（见 <see cref="ShellEnvironmentPolicy"/>）。
+/// <para>
+/// 状态行命令（同一文件中的 <c>status_line</c> 或旧名 <c>footer_command</c>）打印的一行显示在
+/// 终端底栏上方；模型永远看不到它的输出。
+/// </para>
 /// </summary>
 public sealed class UserHooks
 {
@@ -46,6 +56,9 @@ public sealed class UserHooks
 
     /// <summary>最大的钩子超时，单位秒。</summary>
     public const double MaxTimeoutSeconds = 120.0;
+
+    /// <summary>状态行命令的默认超时，单位秒。</summary>
+    public const double DefaultFooterTimeoutSeconds = 5.0;
 
     /// <summary>所有已知事件。</summary>
     public static readonly IReadOnlyList<string> Events = [OnSessionStart, PreBash, PostBash, PostTurn];
@@ -153,11 +166,15 @@ public sealed class UserHooks
     }
 
     /// <summary><c>timeout_s</c>（数字或数字文本）夹在 1 到 <see cref="MaxTimeoutSeconds"/> 之间；缺失或读不出来时用默认值。</summary>
-    private static double ReadTimeout(JsonObject entry)
+    private static double ReadTimeout(JsonObject entry) => ReadTimeoutIn(entry, DefaultTimeoutSeconds, 1.0);
+
+    /// <summary>条目的 <c>timeout_s</c>：缺失或读不出来时用 <paramref name="defaultSeconds"/>，并夹在
+    /// <paramref name="minimum"/> 到 <see cref="MaxTimeoutSeconds"/> 之间。</summary>
+    private static double ReadTimeoutIn(JsonObject entry, double defaultSeconds, double minimum)
     {
         if (entry["timeout_s"] is not JsonValue timeoutElement)
         {
-            return DefaultTimeoutSeconds;
+            return defaultSeconds;
         }
 
         var seconds = timeoutElement.TryGetValue<double>(out var number) ? number
@@ -165,7 +182,7 @@ public sealed class UserHooks
               && double.TryParse(timeoutText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
                 ? parsed
                 : double.NaN;
-        return double.IsNaN(seconds) ? DefaultTimeoutSeconds : Math.Clamp(seconds, 1.0, MaxTimeoutSeconds);
+        return double.IsNaN(seconds) ? defaultSeconds : Math.Clamp(seconds, minimum, MaxTimeoutSeconds);
     }
 
     /// <summary>
@@ -253,6 +270,124 @@ public sealed class UserHooks
         }
     }
 
+    /// <summary>
+    /// 个人 config.json 中的状态行命令：顶层 <c>status_line</c>（字符串或对象），读不出来时回退到
+    /// <c>footer_command</c>（#27 给它起的名字）。<c>status_line</c> 在会话自己的 config.json 里另有布尔含义
+    /// （模型每回合后看到的状态提示），这里忽略它：只有字符串或带 <c>command</c> 的对象才算命令。
+    /// </summary>
+    /// <param name="home">Freehand 主目录；<see langword="null"/> 表示使用 <see cref="FreehandPaths.Home"/>。</param>
+    public static StatusLineSpec? StatusLine(string? home = null)
+    {
+        var path = Path.Combine(home ?? FreehandPaths.Home(), "config.json");
+        JsonObject? root;
+        try
+        {
+            root = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) as JsonObject : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+
+        return ReadStatusLineSpec(root?["status_line"]) ?? ReadStatusLineSpec(root?["footer_command"]);
+    }
+
+    /// <summary>一条状态行命令：<c>"命令"</c> 或 <c>{"command": …, "timeout_s": …, "refresh_s": …}</c>；其余形态为 <see langword="null"/>。</summary>
+    private static StatusLineSpec? ReadStatusLineSpec(JsonNode? raw)
+    {
+        if (raw is JsonValue textValue && textValue.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text))
+        {
+            return new StatusLineSpec(text.Trim(), DefaultFooterTimeoutSeconds, null);
+        }
+
+        if (raw is not JsonObject entry
+            || entry["command"] is not JsonValue commandElement
+            || !commandElement.TryGetValue<string>(out var command)
+            || string.IsNullOrWhiteSpace(command))
+        {
+            return null;
+        }
+
+        double? refresh = null;
+        if (entry["refresh_s"] is JsonValue refreshElement)
+        {
+            var seconds = refreshElement.TryGetValue<double>(out var number) ? number
+                : refreshElement.TryGetValue<string>(out var refreshText)
+                  && double.TryParse(refreshText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                    ? parsed
+                    : double.NaN;
+            if (!double.IsNaN(seconds) && seconds > 0)
+            {
+                refresh = Math.Max(1.0, seconds);          // 空闲刷新最少 1 秒；0 表示只在事件时刷新
+            }
+        }
+
+        return new StatusLineSpec(command.Trim(), ReadTimeoutIn(entry, DefaultFooterTimeoutSeconds, 0.1), refresh);
+    }
+
+    /// <summary>
+    /// 运行一次状态行命令：退出码为 0 时返回 stdout 的第一行（保留 ANSI 颜色），否则返回 <see langword="null"/>。
+    /// 非零退出、超时或空输出都只显示为没有状态行，绝不会让回合失败（官方 #739）。
+    /// </summary>
+    public static string? RunStatusLine(StatusLineSpec spec, JsonObject payload, string? cwd)
+    {
+        Process? process = null;
+        try
+        {
+            var stdinBytes = Encoding.UTF8.GetBytes(payload.ToJsonString(Readable) + "\n");
+            var startInfo = ShellStartInfo(ExpandTilde(spec.Command), cwd, new ShellEnvironmentPolicy());
+            process = Process.Start(startInfo);
+            if (process is null)
+            {
+                return null;
+            }
+
+            process.StandardInput.BaseStream.Write(stdinBytes, 0, stdinBytes.Length);
+            process.StandardInput.Close();
+            var stdout = new PipeReader(process.StandardOutput);
+            stdout.Start();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(spec.TimeoutSeconds));
+            try
+            {
+                process.WaitForExitAsync(timeout.Token).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                Kill(process);
+                stdout.Stop();
+                return null;
+            }
+
+            // 后台子进程可能让输出管道迟迟不关：只等一小会儿，已收到的输出照常保留。
+            var deadline = Environment.TickCount64 + 1000;
+            stdout.Join(deadline);
+            if (!stdout.Finished)
+            {
+                Kill(process);
+            }
+
+            var output = stdout.Stop();
+            if (process.ExitCode != 0)
+            {
+                return null;
+            }
+
+            // 与 Claude Code、Copilot CLI 的状态行命令一致：只取第一行。
+            var first = output.Replace("\r", string.Empty);
+            var newline = first.IndexOf('\n');
+            return (newline < 0 ? first : first[..newline]) is { } line && line.Trim().Length > 0 ? line : null;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException
+            or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        finally
+        {
+            process?.Dispose();
+        }
+    }
+
     private static string Reason(string stderr, string stdout)
     {
         foreach (var stream in new[] { stderr, stdout })
@@ -330,7 +465,11 @@ public sealed class UserHooks
     }
 
     /// <summary>钩子进程的启动参数：shell、工作目录（存在时）和按策略过滤的环境——与模型命令拿到的是同一份规则。</summary>
-    internal ProcessStartInfo StartInfo(string command, string? cwd)
+    internal ProcessStartInfo StartInfo(string command, string? cwd) =>
+        ShellStartInfo(command, cwd, this.environmentPolicy);
+
+    /// <summary>shell 进程的启动参数（状态行命令也用它，见 <see cref="RunStatusLine"/>）。</summary>
+    internal static ProcessStartInfo ShellStartInfo(string command, string? cwd, ShellEnvironmentPolicy policy)
     {
         var info = new ProcessStartInfo
         {
@@ -362,7 +501,7 @@ public sealed class UserHooks
         }
 
         // 不继承进程的全部变量（其中可能有 API 密钥）。
-        ShellEnvironmentPolicy.Replace(info, this.environmentPolicy.Apply(ShellEnvironmentPolicy.Capture(info)));
+        ShellEnvironmentPolicy.Replace(info, policy.Apply(ShellEnvironmentPolicy.Capture(info)));
         return info;
     }
 
@@ -489,5 +628,194 @@ public sealed class UserHooks
         }
 
         return command[1] is '/' or '\\' ? Path.Combine(home, command[2..]) : command;
+    }
+}
+
+/// <summary>
+/// 在后台运行个人的状态行命令（官方 #739）：打字永远不会被它阻塞；失败时清空那一行；
+/// 配置了 <c>refresh_s</c> 时在空闲期间按周期刷新（回合进行中则等待）。
+/// </summary>
+public sealed class StatusLineRunner
+{
+    private readonly Func<JsonObject> payloadFn;
+    private readonly string? cwd;
+    private readonly Action onUpdate;
+    private readonly Func<bool> idle;
+    private readonly Lock lineGate = new();
+    private readonly object cond = new();
+    private string? line;
+    private bool pending;
+    private bool closed;
+    private Thread? worker;
+
+    /// <param name="payloadFn">命令在 stdin 收到的 JSON（构造失败时给空对象）。</param>
+    /// <param name="cwd">命令的工作目录。</param>
+    /// <param name="onUpdate">出现新的一行（或被清空）时调用，用于重画。</param>
+    /// <param name="idle">空闲刷新只在它返回 <see langword="true"/> 时进行（通常是「没有回合在跑」）。</param>
+    public StatusLineRunner(Func<JsonObject> payloadFn, string? cwd, Action? onUpdate = null, Func<bool>? idle = null)
+    {
+        this.payloadFn = payloadFn;
+        this.cwd = cwd;
+        this.onUpdate = onUpdate ?? (() => { });
+        this.idle = idle ?? (() => true);
+    }
+
+    /// <summary>命令最近打印的一行（重画时随时可读）。</summary>
+    public string? Line()
+    {
+        lock (this.lineGate)
+        {
+            return this.line;
+        }
+    }
+
+    /// <summary>安排一次后台运行（或唤醒刷新线程）；没有配置状态行命令时清空那一行。</summary>
+    public void Trigger()
+    {
+        if (UserHooks.StatusLine() is null)
+        {
+            this.Set(null);
+            return;
+        }
+
+        lock (this.cond)
+        {
+            if (this.closed)
+            {
+                return;
+            }
+
+            this.pending = true;
+            if (this.worker is null || !this.worker.IsAlive)
+            {
+                this.worker = new Thread(this.Run) { IsBackground = true, Name = "freehand-status-line" };
+                this.worker.Start();
+            }
+            else
+            {
+                Monitor.PulseAll(this.cond);
+            }
+        }
+    }
+
+    /// <summary>停止后台刷新。</summary>
+    public void Close()
+    {
+        lock (this.cond)
+        {
+            this.closed = true;
+            Monitor.PulseAll(this.cond);
+        }
+    }
+
+    private void Set(string? value)
+    {
+        bool changed;
+        lock (this.lineGate)
+        {
+            changed = value != this.line;
+            this.line = value;
+        }
+
+        if (changed)
+        {
+            this.onUpdate();
+        }
+    }
+
+    private void Run()
+    {
+        while (true)
+        {
+            lock (this.cond)
+            {
+                if (this.closed)
+                {
+                    this.worker = null;
+                    return;
+                }
+
+                this.pending = false;
+            }
+
+            var spec = UserHooks.StatusLine();
+            if (spec is null)
+            {
+                this.Set(null);
+                lock (this.cond)
+                {
+                    if (this.pending && !this.closed)
+                    {
+                        continue;
+                    }
+
+                    this.worker = null;
+                    return;
+                }
+            }
+
+            JsonObject payload;
+            try
+            {
+                payload = this.payloadFn();
+            }
+            catch (Exception)
+            {
+                // 坏掉的负载绝不能让回合失败。
+                payload = new JsonObject();
+            }
+
+            this.Set(UserHooks.RunStatusLine(spec, payload, this.cwd));
+            if (!this.WaitNext(spec))
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>等待下一次触发或刷新周期；返回是否还要再跑一次，<see langword="false"/> 表示退出线程。</summary>
+    private bool WaitNext(StatusLineSpec spec)
+    {
+        var refresh = spec.RefreshSeconds;
+        long? deadline = null;
+        while (true)
+        {
+            lock (this.cond)
+            {
+                if (this.closed)
+                {
+                    this.worker = null;
+                    return false;
+                }
+
+                if (this.pending)
+                {
+                    return true;
+                }
+
+                if (refresh is null)
+                {
+                    Monitor.Wait(this.cond);
+                    continue;
+                }
+
+                var now = Environment.TickCount64;
+                deadline ??= now + (long)(refresh.Value * 1000);
+                var remaining = deadline.Value - now;
+                if (remaining <= 0)
+                {
+                    if (this.idle())
+                    {
+                        return true;
+                    }
+
+                    // 回合正在进行：刷新的滴答等会话重新空闲后再说。
+                    Monitor.Wait(this.cond, 500);
+                    continue;
+                }
+
+                Monitor.Wait(this.cond, (int)Math.Min(remaining, 500));
+            }
+        }
     }
 }

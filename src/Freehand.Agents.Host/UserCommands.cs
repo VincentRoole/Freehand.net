@@ -39,6 +39,10 @@ public static partial class UserCommands
     [GeneratedRegex(@"^[a-z0-9][a-z0-9_-]{0,39}\z")]
     private static partial Regex NamePattern();
 
+    // 消息中间点名的技能：词边界上的「/名称」（官方 #772）。前面的 lookbehind 排除 a/deploy，后面的 lookahead 排除 /usr/bin。
+    [GeneratedRegex(@"(?<!\S)/([a-z0-9][a-z0-9_-]{0,39})(?![\w/.-])", RegexOptions.IgnoreCase)]
+    private static partial Regex Inline();
+
     /// <summary>命令目录：先是个人目录，然后（在受信任的项目中）是仓库根目录和工作目录下的目录。</summary>
     /// <param name="cwd">工作目录。</param>
     /// <param name="project">是否考虑项目命令。</param>
@@ -157,17 +161,22 @@ public static partial class UserCommands
         string? home = null)
     {
         var stripped = text.Trim();
-        var space = stripped.IndexOf(' ');
-        var head = space < 0 ? stripped : stripped[..space];
-        var args = space < 0 ? string.Empty : stripped[(space + 1)..].Trim();
-        if (!head.StartsWith('/'))
+        var parts = stripped.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
         {
             return null;
         }
 
-        var name = head[1..].ToLowerInvariant();
-        var command = Available(cwd, project, taken, skills, home)
-            .FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+        if (!parts[0].StartsWith('/'))
+        {
+            // 普通消息：消息中间点名的技能在此展开（官方 #772）；没有点名时原样返回。
+            return ExpandInline(cwd, text, project, taken, skills, home);
+        }
+
+        var name = parts[0][1..].ToLowerInvariant();
+        var args = parts.Length > 1 ? parts[1].Trim() : string.Empty;
+        var commands = Available(cwd, project, taken, skills, home);
+        var command = commands.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
         if (command is null)
         {
             return null;
@@ -180,7 +189,8 @@ public static partial class UserCommands
         }
         else if (command.Kind == "skill")
         {
-            body = $"Use the `{name}` skill: read {command.Path} first and follow it.\n\n$ARGUMENTS";
+            // 开头的技能是消息本身；消息中间点名的其它技能附在末尾（各展开一次）。
+            return WithSkills(args, InlineNames(stripped), commands, leading: name);
         }
         else
         {
@@ -204,6 +214,114 @@ public static partial class UserCommands
         }
 
         return body.Trim();
+    }
+
+    /// <summary>
+    /// 把代码从补全和展开中隐藏起来：成对反引号内的文字、未闭合的行内反引号、以及围栏代码块
+    /// （<c>prose</c>，官方 #772）——输入到一半的代码示例也算。
+    /// </summary>
+    /// <param name="text">原始文本。</param>
+    public static string Prose(string text)
+    {
+        if (!text.Contains('`') && !text.Contains("~~~"))
+        {
+            return text;
+        }
+
+        var lines = new List<string>();
+        var fence = string.Empty;
+        var ticks = string.Empty;
+        foreach (var line in SplitLines(text))
+        {
+            if (fence.Length > 0)
+            {
+                var marker = line.Trim();
+                if (marker.StartsWith(fence, StringComparison.Ordinal) && marker.Trim(fence[0]).Length == 0)
+                {
+                    fence = string.Empty;
+                }
+
+                lines.Add(string.Empty);
+                continue;
+            }
+
+            var opener = Regex.Match(line, """\s*(`{3,}|~{3,})""");
+            if (opener.Success)
+            {
+                fence = opener.Groups[1].Value;
+                ticks = string.Empty;
+                lines.Add(string.Empty);
+                continue;
+            }
+
+            var parts = Regex.Split(line, "(`+)");
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (i % 2 == 1)
+                {
+                    ticks = ticks == parts[i] ? string.Empty : ticks.Length == 0 ? parts[i] : ticks;
+                }
+                else if (ticks.Length > 0)
+                {
+                    parts[i] = string.Empty;
+                }
+            }
+
+            lines.Add(string.Concat(parts));
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>文本中点名的技能（去重、小写）；代码里的不算。</summary>
+    /// <param name="text">原始文本。</param>
+    public static List<string> InlineNames(string text)
+    {
+        var seen = new List<string>();
+        foreach (var name in Inline().Matches(Prose(text)).Select(m => m.Groups[1].Value.ToLowerInvariant()))
+        {
+            if (!seen.Contains(name))
+            {
+                seen.Add(name);
+            }
+        }
+
+        return seen;
+    }
+
+    /// <summary>
+    /// 普通消息中的行内技能（官方 #772）：每个点名的技能在末尾附一行「读它的 SKILL.md」的说明；
+    /// 没有点名时原样返回。返回值永远不为 <see langword="null"/>。
+    /// </summary>
+    public static string ExpandInline(
+        string cwd,
+        string text,
+        bool project = true,
+        IEnumerable<string>? taken = null,
+        IEnumerable<SkillDefinition>? skills = null,
+        string? home = null)
+    {
+        var names = text.Contains('/') ? InlineNames(text) : [];
+        if (names.Count == 0)
+        {
+            return text;
+        }
+
+        return WithSkills(text, names, Available(cwd, project, taken, skills, home));
+    }
+
+    // 技能说明：开头的技能在最前面，其余点名的按出现次序附在末尾。
+    private static string WithSkills(string text, List<string> names, List<UserCommandInfo> commands, string leading = "")
+    {
+        var byName = commands.Where(c => c.Kind == "skill").ToDictionary(c => c.Name, StringComparer.Ordinal);
+        string Note(string name) => $"Use the `{name}` skill: read {byName[name].Path} first and follow it.";
+        var notes = names.Where(n => byName.ContainsKey(n) && n != leading).Select(Note).ToList();
+        if (leading.Length > 0)
+        {
+            text = (Note(leading) + "\n\n" + text).TrimEnd();
+        }
+
+        return notes.Count > 0 ? text.TrimEnd() + "\n\n" + string.Join("\n", notes) : text;
     }
 
     /// <summary>位于文件开头两条 <c>---</c> 行之间的 <c>key: value</c> 行（类似 SKILL.md）。</summary>

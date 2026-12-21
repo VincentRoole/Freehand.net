@@ -116,6 +116,7 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
 | `mcp_servers` | `{ "<name>": { "command", "args", "env" } \| { "url", "headers" } }` | Web 用户 MCP 服务器 |
 | `projects` | `{ "<key>": "trusted" \| "untrusted" }` | 文件夹信任（`ProjectContext.Trust`/`SessionStore.Trust`） |
 | `hooks` | `{ "on_session_start"\|"pre_bash"\|"post_bash"\|"post_turn": "command" \| { "command", "timeout_s" } \| [...] }` | Host 与 Web 的用户钩子（`Freehand.Core/UserHooks.cs`），超时 1..120 秒（默认 15）；`pre_bash` 非零退出会在命令执行前阻止它 |
+| `status_line` | `"命令"` 或 `{ "command", "timeout_s", "refresh_s" }` | 仅用户自己的 shell 命令：它在 Host 终端底栏上方显示一行 stdout 首行输出（保留 ANSI 颜色，按终端宽度截断）；在会话开始、每回合结束、`/model` 和 `/thinking` 之后于后台运行，空闲期间每 `refresh_s` 秒刷新一次（`footer_command` 是它的别名）。命令在 stdin 收到 JSON 对象：`session`、`cwd`、`model`、`provider`、`effort`、`last_context_tokens`、`context_window`、`input_tokens`、`output_tokens`、`cost_usd`、`elapsed_s`、`status`。非零退出、超时或空输出都不显示，绝不会让回合失败；`timeout_s` 为 0.1..120 秒（默认 5），`refresh_s` 至少 1 秒（省略或 0 表示只在事件时刷新）。与 `hooks` 一样只从你自己的 `config.json` 读取，绝不由仓库提供，模型永远看不到它的输出。会话自己的 `config.json` 里的布尔 `status_line` 是另一个设置，保持不变（`UserHooks.StatusLine`） |
 | `instruction_fallbacks` | 文件名列表 | 项目指令后备文件：已信任的文件夹里，没有 `AGENTS.md` 的目录改为读其中第一个存在的后备文件，两者从不并用（默认 `["CLAUDE.md"]`；`[]` 关闭后备）。只收普通的可见文件名：不带路径分隔符、不以点开头、不重复；不是数组的值回退到默认。只从主目录 `config.json` 读取（`ProjectContext.InstructionFileNames`） |
 
 在新会话页面，模型选择器按连接逐个浏览已保存的连接。搜索可以跨连接进行，收藏也分别保存在各自连接中。

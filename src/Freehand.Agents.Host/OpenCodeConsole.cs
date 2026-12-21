@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using Freehand.Agents;
 using Freehand.Core;
+using System.Text.Json.Nodes;
 using Freehand.Voice;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -68,6 +69,10 @@ public sealed partial class OpenCodeConsole
     private readonly Func<Task>? afterTask;
     private int width;
     private int height;
+    private readonly StatusLineRunner? statusLine;
+    private volatile bool statusLineDirty;
+    private bool statusLineShown;
+    private DateTime? turnStartedAt;
 
     /// <summary>创建 OpenCode 交互式控制台。</summary>
     public OpenCodeConsole(
@@ -107,7 +112,38 @@ public sealed partial class OpenCodeConsole
         this.preBashFor = preBashFor;
         this.palette = ThemePalette.Resolve(this.runtime.Theme);
         this.showThinking = this.runtime.ShowThinking != "off";
+        this.statusLine = new StatusLineRunner(
+            this.StatusPayload,
+            workingDirectory,
+            onUpdate: () => this.statusLineDirty = true,
+            idle: () => !this.busy);
     }
+
+    /// <summary>状态行命令在 stdin 收到的 JSON：会话已知的自身信息（官方 #739）。模型看不到它。</summary>
+    private JsonObject StatusPayload()
+    {
+        var usage = this.lastUsage ?? this.GetAgentUsage();
+        return new JsonObject
+        {
+            ["session"] = (JsonNode?)(this.session is FreehandSession fs ? Path.GetFileName(fs.Directory) : string.Empty),
+            ["cwd"] = this.workingDirectory,
+            ["model"] = (JsonNode?)this.currentSelection.Connection.Model,
+            ["provider"] = (JsonNode?)this.currentSelection.Name,
+            ["effort"] = (JsonNode?)this.settings.ReasoningEffort,
+            ["last_context_tokens"] = usage?.ContextTokens ?? 0,
+            ["context_window"] = usage?.ContextWindow ?? this.currentSelection.ContextLimit,
+            ["input_tokens"] = usage?.InputTokens ?? 0,
+            ["output_tokens"] = usage?.OutputTokens ?? 0,
+            ["cost_usd"] = usage?.Cost ?? 0.0m,
+            ["elapsed_s"] = this.busy && this.turnStartedAt is { } t0
+                ? Math.Round((DateTime.UtcNow - t0).TotalSeconds, 1)
+                : null,
+            ["status"] = (JsonNode?)(this.busy ? "busy" : "idle"),
+        };
+    }
+
+    /// <summary>状态行命令最近打印的一行（底栏上方那一行的内容）。</summary>
+    private string? StatusLineText() => this.statusLine?.Line();
 
     /// <summary>
     /// 将钩子占位符行放入消息流。钩子也会在核心线程中触发，因此该行在队列中等待，
@@ -141,6 +177,7 @@ public sealed partial class OpenCodeConsole
 
         this.WriteBanner();
         this.RenderEmptyFooter();
+        this.statusLine?.Trigger();          // 会话开始时先跑一次状态行命令（官方 #739）
 
         try
         {
@@ -180,7 +217,10 @@ public sealed partial class OpenCodeConsole
                         this.HandleBusyUserMessage(input, line.Trimmed);
                         break;
                     case PromptKind.Message:
-                        await this.ExecuteTaskAsync(line.Trimmed);
+                        // 消息中间点名的技能在此展开（官方 #772）；没有点名时原样发送。
+                        await this.ExecuteTaskAsync(UserCommands.ExpandInline(
+                            this.workingDirectory, line.Trimmed, project: true, taken: SlashCommand.Known,
+                            skills: this.skills.Skills, home: FreehandPaths.Home()));
                         break;
                 }
 

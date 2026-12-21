@@ -57,6 +57,37 @@ public sealed class CompletionTests : IDisposable
     }
 
     [Fact]
+    public void Mid_Message_Menu_Offers_Skills_Only_And_Skips_Named_Ones()
+    {
+        var skills = new List<string> { "/deploy", "/debug" };
+        var menu = new Dictionary<string, string>(this.commands, StringComparer.Ordinal)
+        {
+            ["/model"] = "m", ["/deploy"] = "ship", ["/debug"] = "inspect",
+        };
+
+        // 消息中间只有技能补全；已点名的技能不再出现
+        Assert.Equal(["/deploy", "/debug"], Inputs.Complete("run /de", menu, null, skills: skills).Select(m => m.Insert).ToList());
+        Assert.Equal(["/debug"], Inputs.Complete("use /deploy then /de", menu, null, skills: skills).Select(m => m.Insert).ToList());
+        Assert.Empty(Inputs.Complete("run /mo", menu, null, skills: skills));
+        Assert.Equal(["/model"], Inputs.Complete("/mo", menu, null, skills: skills).Select(m => m.Insert).ToList());
+        Assert.Equal(["/debug"], Inputs.Complete("/deploy then /de", menu, null, skills: skills).Select(m => m.Insert).ToList());
+
+        // 代码里的 /词不提示
+        Assert.Empty(Inputs.Complete("example `run /de", menu, null, skills: skills));
+        Assert.Empty(Inputs.Complete("example\n```sh\nrun /de", menu, null, skills: skills));
+        Assert.Equal(["/deploy", "/debug"],
+            Inputs.Complete("`run /deploy` then /de", menu, null, skills: skills).Select(m => m.Insert).ToList());
+
+        // 提示行与 Tab 也认得消息中间的技能
+        Assert.Equal(" 命令（Tab）：/deploy  /debug", Completion.Hint("run /de", menu, null, skills));
+        var editor = new InputEditor();
+        editor.Load("please /dep staging");
+        editor.MoveTo(11);
+        Assert.True(Completion.Tab(editor, menu, null, skills));
+        Assert.Equal(("please /deploy staging", 14), (editor.Text, editor.Cursor));
+    }
+
+    [Fact]
     public void Tab_ReplacesAtWordUpToCursor()
     {
         Directory.CreateDirectory(Path.Combine(this.root, "src"));

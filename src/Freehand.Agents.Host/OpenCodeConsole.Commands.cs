@@ -24,6 +24,7 @@ public sealed partial class OpenCodeConsole
                     this.SwitchModelByQuery(command.Argument);
                 }
 
+                this.statusLine?.Trigger();          // 模型变了，状态行的负载随之变化（官方 #739）
                 break;
             case "/models":
                 if (string.IsNullOrWhiteSpace(command.Argument))
@@ -172,7 +173,10 @@ public sealed partial class OpenCodeConsole
         catch (ArgumentException ex)
         {
             this.WriteTranscript($"{Yellow}{ex.Message}{Reset}");
+            return;
         }
+
+        this.statusLine?.Trigger();          // 推理强度变了，状态行的负载随之变化（官方 #739）
     }
 
     /// <summary><c>/mcp [reload]</c>：重新连接或列出 MCP 服务器及其工具。</summary>

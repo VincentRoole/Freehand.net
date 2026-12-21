@@ -94,7 +94,10 @@ public sealed partial class OpenCodeConsole
             return;
         }
 
-        this.QueueWhileBusy(trimmed, trimmed);
+        // 消息中间点名的技能在入队前展开（官方 #772）。
+        this.QueueWhileBusy(trimmed, UserCommands.ExpandInline(
+            this.workingDirectory, trimmed, project: true, taken: SlashCommand.Known,
+            skills: this.skills.Skills, home: FreehandPaths.Home()));
     }
 
     private void QueueWhileBusy(string originalText, string modelText)
@@ -186,6 +189,7 @@ public sealed partial class OpenCodeConsole
         }
 
         this.busy = true;
+        this.turnStartedAt = DateTime.UtcNow;
         var started = Task.Run(() => this.RunTurnLoopAsync(outgoing, images, cts));
         lock (this.cancelGate)
         {
@@ -297,6 +301,7 @@ public sealed partial class OpenCodeConsole
             this.FinishTurnSnapshot();
             this.activity = "就绪";
             this.RenderStatusOnly();
+            this.statusLine?.Trigger();          // 回合结束后刷新状态行（官方 #739）
             this.NotifyTaskCompleted();
             this.SaveCurrentSessionDetails();
 

@@ -39,8 +39,49 @@ public sealed class UserCommandsTests : IDisposable
         Assert.EndsWith("Do not change any file.\n\ncheck only tests", withArgs);
 
         Assert.Null(UserCommands.Expand(this.work, "/unknown-command", home: this.home));
-        Assert.Null(UserCommands.Expand(this.work, "just text", home: this.home));
+        Assert.Equal("just text", UserCommands.Expand(this.work, "just text", home: this.home));
         Assert.Null(UserCommands.Expand(this.work, "/", home: this.home));
+    }
+
+    [Fact]
+    public void A_Skill_Named_In_The_Middle_Of_A_Message_Is_Expanded()
+    {
+        var skill = new SkillDefinition("deploy", "ship it", Path.Combine(this.home, "skills", "deploy", "SKILL.md"), Path.Combine(this.home, "skills", "deploy"));
+
+        var out_ = UserCommands.Expand(this.work, "please /deploy staging", project: false, skills: [skill], home: this.home);
+        Assert.NotNull(out_);
+        Assert.StartsWith("please /deploy staging", out_);
+        Assert.Contains("Use the `deploy` skill", out_);
+
+        // 不是技能的 /词、路径片段与代码里的名字都不展开
+        Assert.Equal("see /nothing and a/deploy and /usr/bin",
+            UserCommands.ExpandInline(this.work, "see /nothing and a/deploy and /usr/bin", project: false, skills: [skill], home: this.home));
+        Assert.Equal("x\n```\n/deploy\n```",
+            UserCommands.ExpandInline(this.work, "x\n```\n/deploy\n```", project: false, skills: [skill], home: this.home));
+        Assert.Equal(["deploy", "x-y"], UserCommands.InlineNames("a /deploy /Deploy\n`b` /x-y"));
+    }
+
+    [Fact]
+    public void Skill_Combinations_And_Code_Examples()
+    {
+        var skills = new List<SkillDefinition>();
+        foreach (var name in new[] { "audit", "deploy" })
+        {
+            skills.Add(new SkillDefinition(name, "demo", Path.Combine(this.home, "skills", name, "SKILL.md"), Path.Combine(this.home, "skills", name)));
+        }
+
+        foreach (var text in new[] { "/audit then /deploy and /audit", "/audit\n/deploy", "check /audit\n/deploy" })
+        {
+            var out_ = UserCommands.Expand(this.work, text, skills: skills, home: this.home);
+            Assert.NotNull(out_);
+            Assert.Equal(1, out_.Split("Use the `audit` skill").Length - 1);
+            Assert.Equal(1, out_.Split("Use the `deploy` skill").Length - 1);
+        }
+
+        foreach (var text in new[] { "show `run /deploy now`", "``code ` /deploy ` ``", "example\n~~~~\n```\n /deploy\n~~~~" })
+        {
+            Assert.Empty(UserCommands.InlineNames(text));
+        }
     }
 
     [Fact]

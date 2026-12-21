@@ -184,8 +184,13 @@ public static partial class Inputs
     /// <param name="commands">带描述的命令（键带斜杠）。</param>
     /// <param name="files">项目文件索引；<see langword="null"/> 表示仅命令。</param>
     /// <param name="limit">显示多少个文件。</param>
+    /// <param name="skills">消息中间可补全的技能（「/名称」）；<see langword="null"/> 表示不提示。</param>
     public static List<InputCompletion> Complete(
-        string textBeforeCursor, IReadOnlyDictionary<string, string> commands, FileIndex? files, int limit = 30)
+        string textBeforeCursor,
+        IReadOnlyDictionary<string, string> commands,
+        FileIndex? files,
+        int limit = 30,
+        IReadOnlyList<string>? skills = null)
     {
         if (textBeforeCursor.StartsWith('/') && !textBeforeCursor.Contains(' '))
         {
@@ -198,6 +203,26 @@ public static partial class Inputs
         var word = textBeforeCursor.Length == 0 || char.IsWhiteSpace(textBeforeCursor[^1])
             ? string.Empty
             : textBeforeCursor.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1];
+
+        // 消息中间只有技能补全，已点名的技能不再出现；代码里的词不提示（官方 #772）。
+        if (word.StartsWith('/') && skills is not null
+            && textBeforeCursor.Length > word.Length && !textBeforeCursor.StartsWith('!'))
+        {
+            var visible = UserCommands.Prose(textBeforeCursor);
+            if (!visible.EndsWith(word, StringComparison.Ordinal))
+            {
+                return [];
+            }
+
+            var named = UserCommands.InlineNames(visible[..^word.Length]).Select(n => "/" + n).ToHashSet(StringComparer.Ordinal);
+            var starts = skills.Where(c => c.StartsWith(word, StringComparison.OrdinalIgnoreCase) && !named.Contains(c)).ToList();
+            var inside = skills.Where(c => word.Length > 1
+                && c[1..].Contains(word[1..], StringComparison.OrdinalIgnoreCase)
+                && !starts.Contains(c) && !named.Contains(c)).ToList();
+            return [.. starts.Concat(inside)
+                .Select(c => new InputCompletion(c, c, commands.GetValueOrDefault(c, string.Empty)))];
+        }
+
         if (word.StartsWith('@') && files is not null)
         {
             return [.. files.Matches(word[1..], limit).Select(path =>

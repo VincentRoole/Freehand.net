@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Text;
+using System.Text.RegularExpressions;
 using Freehand.Core;
 
 namespace Freehand.Agents.Host;
@@ -8,12 +9,15 @@ namespace Freehand.Agents.Host;
 // 画屏幕：记录带、页脚（分隔线、输入行、状态栏）、模型选择器区域、滚动区、主题与上下文条动画。
 public sealed partial class OpenCodeConsole
 {
+    // OSC 转义序列（如终端超链接）：状态行命令的输出里不显示它们。
+    private static readonly Regex OscPattern = new("\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)", RegexOptions.Compiled);
+
     private void WriteTranscript(string text)
     {
         lock (this.renderGate)
         {
             this.RefreshDimensions();
-            var scrollBottom = Math.Max(1, this.height - 4);
+            var scrollBottom = Math.Max(1, this.height - (this.statusLineShown ? 5 : 4));
             var sb = new StringBuilder();
             sb.Append("\x1b[?25l");
             sb.Append($"\x1b[1;{scrollBottom}r");
@@ -57,8 +61,12 @@ public sealed partial class OpenCodeConsole
             var sb = new StringBuilder();
             sb.Append("\x1b[?25l");
 
+            this.DrawUserStatusLine(sb);
+
             // 分隔符或补全提示：命令「/」和文件「@」（自定义命令和技能也在菜单中）。
-            var sepText = Completion.Hint(editor.BeforeCursor, this.MenuCommands(), this.Files) ?? new string('─', Math.Max(1, this.width));
+            var menuSkills = new List<string>();
+            var sepText = Completion.Hint(editor.BeforeCursor, this.MenuCommands(menuSkills), this.Files, menuSkills)
+                ?? new string('─', Math.Max(1, this.width));
 
             sb.Append($"\x1b[{sepRow};1H\x1b[2K{Dim}{TextWidth.Fit(sepText, this.width)}{Reset}");
 
@@ -86,10 +94,38 @@ public sealed partial class OpenCodeConsole
         {
             var statusRow = Math.Max(1, this.height - 1);
             var hintsRow = Math.Max(1, this.height);
+            var sb = new StringBuilder();
+            sb.Append("\x1b[?25l");
+            this.DrawUserStatusLine(sb);
             var state = this.BuildStatusState();
-            Console.Write(
-                $"\x1b[?25l\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}"
-                + $"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
+            sb.Append($"\x1b[{statusRow};1H{StatusBar.FormatStatusAnsi(state, this.width, this.palette)}");
+            sb.Append($"\x1b[{hintsRow};1H{StatusBar.FormatFooterAnsi(state, this.width, this.runtime.ContextBar, this.palette)}");
+            Console.Write(sb.ToString());
+        }
+    }
+
+    /// <summary>
+    /// 个人状态行（官方 #739）：有内容时画在底栏上方的那一行（保留 ANSI 颜色、截到终端宽度），
+    /// 没有内容时把该行擦掉；出现或消失时滚动区随之让出一行或收回。
+    /// </summary>
+    private void DrawUserStatusLine(StringBuilder sb)
+    {
+        var line = this.StatusLineText();
+        var shown = !string.IsNullOrEmpty(line);
+        if (shown != this.statusLineShown)
+        {
+            this.statusLineShown = shown;
+            this.ApplyScrollRegion();
+        }
+
+        var row = Math.Max(1, this.height - 4);
+        sb.Append($"\x1b[{row};1H\x1b[2K");
+        if (line is not null)
+        {
+            // OSC 转义去掉，\r 之后的部分算最新的一行，制表符展开为 4 列；宽度按终端截断（官方 _status_row）。
+            var text = OscPattern.Replace(line.Replace("\t", "    "), string.Empty);
+            text = text[(text.LastIndexOf('\r') + 1)..];
+            sb.Append(TextWidth.Truncate(text, this.width));
         }
     }
 
@@ -107,7 +143,7 @@ public sealed partial class OpenCodeConsole
     {
         lock (this.renderGate)
         {
-            var scrollBottom = Math.Max(1, this.height - 4);
+            var scrollBottom = Math.Max(1, this.height - (this.statusLineShown ? 5 : 4));
             Console.Write($"\x1b[1;{scrollBottom}r\x1b[{scrollBottom};1H");
         }
     }

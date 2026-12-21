@@ -10,7 +10,8 @@ public sealed partial class OpenCodeConsole
     private FileIndex Files => this.fileIndex ??= new FileIndex(this.workingDirectory);
 
     // 菜单 «/» 命令：先是内置 TUI 命令，然后是用户命令（文件、/init、/review、技能）。
-    private Dictionary<string, string> MenuCommands()
+    /// <paramref name="skills"/> 收集其中的技能名（「/名称」），供消息中间的补全使用（官方 #772）。
+    private Dictionary<string, string> MenuCommands(List<string>? skills = null)
     {
         var menu = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -50,6 +51,7 @@ public sealed partial class OpenCodeConsole
             this.workingDirectory, project: true, taken: SlashCommand.Known, skills: this.skills.Skills, home: FreehandPaths.Home()))
         {
             menu["/" + command.Name] = command.Description;
+            skills?.Add("/" + command.Name);
         }
 
         return menu;
@@ -83,6 +85,12 @@ public sealed partial class OpenCodeConsole
                 }
 
                 this.DrainNotices();
+                if (this.statusLineDirty)
+                {
+                    this.statusLineDirty = false;
+                    this.RenderStatusOnly();         // 状态行命令打出了新的一行
+                }
+
                 this.RenderFooter(editor);
 
                 var key = Console.ReadKey(intercept: true);
@@ -201,7 +209,8 @@ public sealed partial class OpenCodeConsole
 
                 if (key.Key == ConsoleKey.Tab)
                 {
-                    Completion.Tab(editor, this.MenuCommands(), this.Files);
+                    var menuSkills = new List<string>();
+                    Completion.Tab(editor, this.MenuCommands(menuSkills), this.Files, menuSkills);
                     continue;
                 }
 
