@@ -240,7 +240,7 @@ public static class SessionContext
             }
         }
 
-        static List<string> ProjectFiles(string cwd, string? root)
+        static List<string> ProjectFiles(string home, string cwd, string? root)
         {
             var full = Path.GetFullPath(cwd);
             var top = Path.GetFullPath(root ?? full);
@@ -259,9 +259,10 @@ public static class SessionContext
 
             dirs.Reverse();
             var found = new List<string>();
+            var names = Freehand.Core.ProjectContext.InstructionFileNames(home);
             foreach (var dir in dirs)
             {
-                foreach (var name in new[] { "AGENTS.md", "CLAUDE.md" })
+                foreach (var name in names)
                 {
                     var candidate = Path.Combine(dir, name);
                     if (File.Exists(candidate))
@@ -298,7 +299,7 @@ public static class SessionContext
 
         if (project)
         {
-            foreach (var file in ProjectFiles(cwd, root))
+            foreach (var file in ProjectFiles(home, cwd, root))
             {
                 parts.Add($"<project_instructions path=\"{file}\">\n{ReadCapped(file, 40000).Trim()}\n</project_instructions>");
             }

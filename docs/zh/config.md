@@ -116,6 +116,7 @@ freehand-agents login|logout|status|models|limits|...   账号与模型命令
 | `mcp_servers` | `{ "<name>": { "command", "args", "env" } \| { "url", "headers" } }` | Web 用户 MCP 服务器 |
 | `projects` | `{ "<key>": "trusted" \| "untrusted" }` | 文件夹信任（`ProjectContext.Trust`/`SessionStore.Trust`） |
 | `hooks` | `{ "on_session_start"\|"pre_bash"\|"post_bash"\|"post_turn": "command" \| { "command", "timeout_s" } \| [...] }` | Host 与 Web 的用户钩子（`Freehand.Core/UserHooks.cs`），超时 1..120 秒（默认 15）；`pre_bash` 非零退出会在命令执行前阻止它 |
+| `instruction_fallbacks` | 文件名列表 | 项目指令后备文件：已信任的文件夹里，没有 `AGENTS.md` 的目录改为读其中第一个存在的后备文件，两者从不并用（默认 `["CLAUDE.md"]`；`[]` 关闭后备）。只收普通的可见文件名：不带路径分隔符、不以点开头、不重复；不是数组的值回退到默认。只从主目录 `config.json` 读取（`ProjectContext.InstructionFileNames`） |
 
 在新会话页面，模型选择器按连接逐个浏览已保存的连接。搜索可以跨连接进行，收藏也分别保存在各自连接中。
 浏览不会改变默认连接。从其他连接选择模型后，该连接会成为新会话的默认连接，并将所选模型作为本次新会话的模型。

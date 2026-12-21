@@ -619,6 +619,19 @@ User shell hooks are a separate mechanism: entries under `"hooks"` in `~/.freeha
   container, the Python shim keeps the original Harbor flow. See [docs/benchmarks.md](docs/benchmarks.md) and
   [integrations/harbor/README.md](integrations/harbor/README.md).
 
+### Running benchmarks
+
+**To evaluate Freehand, use its headless runtime** — the same agent loop and base system prompt as the interactive
+version, but it does not ask the model to describe commands to the user; progress updates and follow-up question
+suggestions are off by default.
+
+- **Harbor-based benchmarks:** use the built-in [Harbor adapter](docs/benchmarks.md).
+- **Other evaluation frameworks:** run the [`freehand-harbor` runtime](src/Freehand.Harbor/) directly in the task
+  environment (it reads `config.json` and `task.md` under `$FREEHAND_SESSION`).
+- **Simple automation:** `freehand-agents -p "task"` runs non-interactively with your local configuration.
+
+For installation and configuration see [the benchmark docs](docs/benchmarks.md).
+
 ---
 
 ## Using as a Library

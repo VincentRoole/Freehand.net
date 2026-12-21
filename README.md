@@ -491,6 +491,18 @@ freehand-agents kv del notes/plan --scope global
 - **Freehand.Preview** —— 回环 HTML 预览库（按文件夹授权、允许的内容类型、大小限制、sandbox CSP）；已接入 `Freehand.Web`（`preview_url`），尚未接入 ACP。
 - **Freehand.Harbor / integrations/harbor** —— Harbor 基准适配器：`freehand-harbor` 在任务容器内运行，Python 适配器维持原版 Harbor 流程。见 [docs/zh/benchmarks.md](docs/zh/benchmarks.md) 与 [integrations/harbor/README.zh.md](integrations/harbor/README.zh.md)。
 
+### 运行基准测试
+
+**评测 Freehand 请使用它的无界面（headless）运行时**：与交互版相同的智能体回路和系统提示，只是不要求模型
+向用户描述命令；进度提示与后续问题建议默认关闭。
+
+- **Harbor 类基准**：使用内置的 [Harbor 适配器](docs/zh/benchmarks.md)。
+- **其他评测框架**：在任务环境里直接运行 [`freehand-harbor` 运行时](src/Freehand.Harbor/)（读取
+  `$FREEHAND_SESSION` 下的 `config.json` 与 `task.md`）。
+- **简单自动化**：`freehand-agents -p "任务"` 用本地配置直接无交互运行。
+
+安装与配置见[基准测试说明](docs/zh/benchmarks.md)。
+
 ---
 
 ## 作为库使用

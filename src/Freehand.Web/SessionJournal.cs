@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Freehand.Web;
 
@@ -66,6 +67,102 @@ public static class SessionJournal
         }
 
         return result;
+    }
+
+    /// <summary>日志记录行：按字节读取，只把 LF 当作记录分隔符（消息里的 Unicode 行分隔符不拆行）。</summary>
+    private static IEnumerable<string> JournalLines(string dir)
+    {
+        var path = Path.Combine(dir, "log", "journal.jsonl");
+        if (!File.Exists(path))
+        {
+            yield break;
+        }
+
+        byte[] bytes;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var target = new MemoryStream();
+            stream.CopyTo(target);
+            bytes = target.ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            yield break;
+        }
+
+        var start = 0;
+        for (var i = 0; i <= bytes.Length; i++)
+        {
+            if (i == bytes.Length || bytes[i] == (byte)'\n')
+            {
+                if (i > start)
+                {
+                    yield return Encoding.UTF8.GetString(bytes, start, i - start);
+                }
+
+                start = i + 1;
+            }
+        }
+    }
+
+    /// <summary>kind 写在行首的记录：<c>\{"ts": …, ["turn": …, ]"kind": "…"</c> 或 <c>\{"kind": "…"</c>。</summary>
+    private static readonly Regex KindJournal = new(
+        "\\A\\s*\\{\\s*\"ts\"\\s*:\\s*[^,}\\s]+\\s*,\\s*(?:\"turn\"\\s*:\\s*[^,}\\s]+\\s*,\\s*)?\"kind\"\\s*:\\s*\"([^\"\\\\]*)\"",
+        RegexOptions.Compiled);
+
+    private static readonly Regex KindFirst = new(
+        "\\A\\s*\\{\\s*\"kind\"\\s*:\\s*\"([^\"\\\\]*)\"",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// 人类以回合发送的消息数量：直接扫描日志，不重建时间线。kind 写在行首、又不是
+    /// <c>user</c>/<c>rewind</c> 的记录（工具输出、长回复）不再整体解析（官方 #824）。
+    /// </summary>
+    public static int AskedCount(string dir)
+    {
+        var count = 0;
+        foreach (var raw in JournalLines(dir))
+        {
+            var fast = KindJournal.Match(raw) is { Success: true } journal
+                ? journal.Groups[1].Value
+                : KindFirst.Match(raw) is { Success: true } first ? first.Groups[1].Value : null;
+            if (fast is not null && fast is not ("user" or "rewind"))
+            {
+                continue;
+            }
+
+            JsonObject? entry;
+            try
+            {
+                entry = JsonNode.Parse(raw) as JsonObject;
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+
+            if (entry is null)
+            {
+                continue;
+            }
+
+            var kind = WebJson.GetString(entry, "kind");
+            if (kind == "user")
+            {
+                if (!WebJson.IsTrue(entry, "context_only") && !WebJson.IsTrue(entry, "queued"))
+                {
+                    count++;
+                }
+            }
+            else if (kind == "rewind")
+            {
+                // 回退把提问计数钳到它保留的第 n 个提问（缺席或 0 都清零）。
+                count = Math.Min(count, Math.Max(0, WebJson.GetInt(entry, "users")));
+            }
+        }
+
+        return count;
     }
 
     /// <summary>Freehand 放在第一条消息之前的上下文块之外的人类文本。</summary>

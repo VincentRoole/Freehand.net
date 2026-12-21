@@ -117,15 +117,19 @@ class FreehandAgent(BaseAgent):
     # ------------------------------------------------------------------ #
     def _config(self) -> dict[str, Any]:
         cfg = json.loads(json.dumps(DEFAULT_CONFIG))
-        # Benchmark 运行使用固定的传输方式和价格：仅一个不含 prompt_cache_key 的 JSON 响应
-        #（注：端口核心仍会发送会话缓存键），密钥仅来自环境变量，扁平价格——
-        # 以便计数器行中的成本与 benchmark 记录一致。
+        # Benchmark 运行保持固定的传输方式：仅一个不含 prompt_cache_key 的 JSON 响应
+        #（注：端口核心仍会发送会话缓存键），密钥仅来自环境变量。
         cfg.update(stream=False, prompt_cache_key=False, auth="api_key")
-        cfg.update(pricing_per_token={"input": 1e-5, "cached_input": 1e-6, "output": 5e-5})
         if self.model_name:
             cfg["model"] = self.model_name.split("/", 1)[-1]
         for key, raw in self.overrides.items():
-            if key in cfg and key != "_doc":
+            if key == "pricing_per_token":
+                # 运行时默认是 None，_coerce 无法据此推断出 JSON 对象，这里单独解析。
+                prices = json.loads(raw) if isinstance(raw, str) else raw
+                if prices is not None and not isinstance(prices, dict):
+                    raise ValueError("pricing_per_token must be a JSON object or null")
+                cfg[key] = prices
+            elif key in cfg and key != "_doc":
                 cfg[key] = _coerce(raw if isinstance(raw, (dict, list)) else str(raw), cfg[key])
             else:
                 self.logger.warning("freehand: ignoring unknown agent kwarg %s", key)
@@ -238,6 +242,10 @@ class FreehandAgent(BaseAgent):
         ctx.n_input_tokens = int(meta.get("input_tokens") or 0)
         ctx.n_cache_tokens = int(meta.get("cached_tokens") or 0)
         ctx.n_output_tokens = int(meta.get("output_tokens") or 0)
-        ctx.cost_usd = float(meta.get("cost_usd") or 0.0)
-        ctx.metadata = {"harness": "freehand", "version": VERSION, **{k: v for k, v in meta.items() if k not in ("t0",)},
+        # 未定价的调用会让运行时的累计费用停留在零或部分和上：把它们报成未知，而不是零。
+        if not meta.get("cost_known", True):
+            meta["cost_usd"] = None
+        ctx.cost_usd = meta.get("cost_usd")
+        meta.pop("t0", None)
+        ctx.metadata = {"harness": "freehand", "version": VERSION, **meta,
                         "run_elapsed_s": round(time.time() - self._t0, 1), "logs": str(self.logs_dir / "harness")}

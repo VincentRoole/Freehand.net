@@ -11,10 +11,8 @@ public sealed partial class SessionController
 {
     private int bashCount;
 
-    /// <summary>会话中已有的人类消息数量（未排入队列的）。</summary>
-    public int AskedCount() =>
-        SessionJournal.Timeline(this.Dir).Count(e =>
-            WebJson.GetString(e, "kind") == "user" && !WebJson.IsTrue(e, "queued"));
+    /// <summary>会话中已有的人类消息数量（未排入队列的）：直接扫描日志，不重建时间线（官方 #824）。</summary>
+    public int AskedCount() => SessionJournal.AskedCount(this.Dir);
 
     /// <summary>开始一个轮次、将消息排入队列或推迟单独的轮次（类似 Controller.send）。</summary>
     public string Send(string text, List<(string Name, byte[] Data)> images, string mode = "steer")

@@ -644,7 +644,7 @@ public sealed partial class SessionController
     public JsonObject RewindPreview(int n)
     {
         this.Idle();
-        var shown = this.ShownAsks().Count;
+        var shown = SessionJournal.AskedCount(this.Dir);
         if (n < 0 || n >= shown)
         {
             throw new ControlException("There is no such message to go back to.");

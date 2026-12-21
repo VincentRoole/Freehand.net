@@ -17,7 +17,7 @@ public static class ProjectContext
     /// <summary>项目指令文件的名称，最先被读取。</summary>
     public const string AgentsFileName = "AGENTS.md";
 
-    /// <summary>项目指令文件的名称，在没有 <c>AGENTS.md</c> 时读取。</summary>
+    /// <summary>项目指令文件的名称，在没有 <c>AGENTS.md</c> 时读取（设置 <c>instruction_fallbacks</c> 的默认值）。</summary>
     public const string ClaudeFileName = "CLAUDE.md";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -130,10 +130,58 @@ public static class ProjectContext
     }
 
     /// <summary>
-    /// 从仓库根目录到 <paramref name="directory"/>（含）范围内的 <c>AGENTS.md</c>（或 <c>CLAUDE.md</c>），
-    /// 由外向内；每个目录取第一个存在的文件。
+    /// 项目指令文件的查找名单：先是 <c>AGENTS.md</c>，然后是主目录设置 <c>instruction_fallbacks</c>
+    /// 中的后备文件名（默认 <c>CLAUDE.md</c>）。只收普通的可见文件名：不带路径分隔符、不以点开头、
+    /// 不重复；设置不是字符串数组时回到默认值，空数组则关闭后备。
     /// </summary>
-    public static IReadOnlyList<string> ProjectFiles(string directory)
+    /// <param name="home">Freehand 主目录；<see langword="null"/> 表示使用 <see cref="FreehandPaths.Home"/>。</param>
+    public static IReadOnlyList<string> InstructionFileNames(string? home = null)
+    {
+        JsonNode? raw = null;
+        try
+        {
+            var path = Path.Combine(home ?? FreehandPaths.Home(), "config.json");
+            if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject root)
+            {
+                raw = root["instruction_fallbacks"];
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+        }
+
+        var names = new List<string> { AgentsFileName };
+        if (raw is not JsonArray fallbacks)
+        {
+            // 设置缺失或不是字符串数组：回到默认的后备名单。
+            names.Add(ClaudeFileName);
+            return names;
+        }
+
+        foreach (var entry in fallbacks)
+        {
+            if (entry is not JsonValue value || !value.TryGetValue<string>(out var name))
+            {
+                continue;
+            }
+
+            // 只收普通的可见文件名：不带路径分隔符、不以点开头、不重复。
+            if (name.Length > 0 && !name.StartsWith('.', StringComparison.Ordinal)
+                && !name.Contains('/', StringComparison.Ordinal) && !name.Contains('\\', StringComparison.Ordinal)
+                && !names.Contains(name, StringComparer.Ordinal))
+            {
+                names.Add(name);
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// 从仓库根目录到 <paramref name="directory"/>（含）范围内的项目指令文件（<see cref="InstructionFileNames"/>
+    /// 名单里第一个存在的文件），由外向内；每个目录只取一个。
+    /// </summary>
+    public static IReadOnlyList<string> ProjectFiles(string directory, string? home = null)
     {
         // 去掉末尾分隔符：否则 Directory.GetParent 会把同一个目录当成自己的父目录，文件被列出两次。
         var cwd = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
@@ -157,9 +205,10 @@ public static class ProjectContext
         }
 
         var found = new List<string>();
+        var names = InstructionFileNames(home);
         for (var i = dirs.Count - 1; i >= 0; i--)
         {
-            foreach (var name in new[] { AgentsFileName, ClaudeFileName })
+            foreach (var name in names)
             {
                 var candidate = Path.Combine(dirs[i], name);
                 if (File.Exists(candidate))

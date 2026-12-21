@@ -151,6 +151,7 @@ Top-level keys:
 | `mcp_servers` | `{ "<name>": { "command", "args", "env" } \| { "url", "headers" } }` | user MCP servers for Web |
 | `projects` | `{ "<key>": "trusted" \| "untrusted" }` | folder trust (`ProjectContext.Trust`/`SessionStore.Trust`) |
 | `hooks` | `{ "on_session_start"\|"pre_bash"\|"post_bash"\|"post_turn": "command" \| { "command", "timeout_s" } \| [...] }` | user hooks for Host and Web (`Freehand.Core/UserHooks.cs`), timeout 1..120 s (default 15); a non-zero `pre_bash` blocks the command before it runs |
+| `instruction_fallbacks` | list of file names | project instruction fallbacks: in a trusted folder, a directory with no `AGENTS.md` reads the first of these that exists instead, never both (default `["CLAUDE.md"]`; `[]` turns it off). Only plain, visible file names count: no separators, no leading dot, no duplicates; a non-list value falls back to the default. Read from the home `config.json` only (`ProjectContext.InstructionFileNames`) |
 
 On the new-session page, the model picker browses saved connections one at a time. Search can span connections,
 and favourites stay with their connection. Browsing does not change the default connection. Picking a model from

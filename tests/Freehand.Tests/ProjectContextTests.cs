@@ -195,6 +195,62 @@ public sealed class ProjectContextTests : IDisposable
     }
 
     [Fact]
+    public void InstructionFallbacks_SettingChoosesFallbackAndTurnsOff()
+    {
+        var home = Path.Combine(this.root, "home");
+        var work = Path.Combine(this.root, "work");
+        Directory.CreateDirectory(home);
+        Directory.CreateDirectory(work);
+        File.WriteAllText(Path.Combine(work, "CLAUDE.md"), "claude rules");
+        // 没有 config.json：默认后备
+        Assert.Equal(["CLAUDE.md"], ProjectContext.ProjectFiles(work, home).Select(Path.GetFileName));
+
+        // 空数组：关闭后备
+        File.WriteAllText(Path.Combine(home, "config.json"), "{\"instruction_fallbacks\":[]}");
+        Assert.Empty(ProjectContext.ProjectFiles(work, home));
+
+        // 自定义后备
+        File.WriteAllText(Path.Combine(home, "config.json"), "{\"instruction_fallbacks\":[\"RULES.md\"]}");
+        File.WriteAllText(Path.Combine(work, "RULES.md"), "r");
+        Assert.Equal(["RULES.md"], ProjectContext.ProjectFiles(work, home).Select(Path.GetFileName));
+
+        // 有 AGENTS.md 时只用 AGENTS.md
+        File.WriteAllText(Path.Combine(work, "AGENTS.md"), "a");
+        Assert.Equal(["AGENTS.md"], ProjectContext.ProjectFiles(work, home).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void InstructionFallbacks_IgnorePathsHiddenNamesAndDuplicates()
+    {
+        var home = Path.Combine(this.root, "home");
+        var work = Path.Combine(this.root, "work");
+        var sub = Path.Combine(work, "sub");
+        Directory.CreateDirectory(home);
+        Directory.CreateDirectory(work);
+        Directory.CreateDirectory(sub);
+        File.WriteAllText(Path.Combine(work, "OUTSIDE.md"), "x");
+        File.WriteAllText(Path.Combine(sub, "INSIDE.md"), "x");
+        File.WriteAllText(Path.Combine(work, ".hidden.md"), "x");
+        File.WriteAllText(Path.Combine(work, "RULES.md"), "x");
+
+        // 路径、隐藏名、重复、非字符串都被忽略；合法的名字按顺序追加
+        File.WriteAllText(Path.Combine(home, "config.json"), JsonNode.Parse("""
+            {"instruction_fallbacks":["sub/INSIDE.md","..","OUT\\\\SLASH",".hidden.md","RULES.md","RULES.md",42,null,"NOTES.md"]}
+            """)!.ToJsonString());
+        Assert.Equal(
+            new[] { "AGENTS.md", "RULES.md", "NOTES.md" },
+            ProjectContext.InstructionFileNames(home));
+
+        // 不是数组：回到默认的后备名单
+        File.WriteAllText(Path.Combine(home, "config.json"), "{\"instruction_fallbacks\":\"RULES.md\"}");
+        Assert.Equal(new[] { "AGENTS.md", "CLAUDE.md" }, ProjectContext.InstructionFileNames(home));
+
+        // config.json 损坏：回到默认的后备名单
+        File.WriteAllText(Path.Combine(home, "config.json"), "{oops");
+        Assert.Equal(new[] { "AGENTS.md", "CLAUDE.md" }, ProjectContext.InstructionFileNames(home));
+    }
+
+    [Fact]
     public void ProjectKey_WithoutGit_IsResolvedDirectory()
     {
         var work = Path.Combine(this.root, "a", "..", "b");
