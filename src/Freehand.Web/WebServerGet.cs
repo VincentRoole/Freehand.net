@@ -210,7 +210,7 @@ public sealed partial class WebServer
     private async Task SessionPage(HttpContext ctx, string sid, Dictionary<string, string> query)
     {
         var controller = this.hub.Controller(sid);
-        JsonObject page;
+        JsonObject? page;
         var mode = query.GetValueOrDefault("history", string.Empty);
         if (mode is "recent" or "sent")
         {
@@ -222,17 +222,27 @@ public sealed partial class WebServer
                 throw new WebException(400, "Invalid history cursor.");
             }
 
-            page = controller.HistoryIndex.Page(controller.Dir, before, sentOnly)
-                ?? throw new WebException(409, "Conversation changed. Reopen it to see earlier messages.", "history_changed");
             if (before.Length > 0)
             {
+                page = controller.HistoryIndex.Page(controller.Dir, before, sentOnly)
+                    ?? throw new WebException(409, "Conversation changed. Reopen it to see earlier messages.", "history_changed");
                 await ReplyJson(ctx, page);            // 更早的一页：状态和票据由打开会话时的首页给出
                 return;
             }
+
+            // 首页带完整快照（官方 #856）：历史 + 正在写出的回复 + 事件序号。
+            page = sentOnly
+                ? controller.HistoryIndex.Page(controller.Dir, string.Empty, sentOnly: true)
+                : controller.OpeningHistory(recent: true);
         }
         else
         {
-            page = WebJson.Obj(("history", SessionJournal.History(controller.Dir)));
+            page = controller.OpeningHistory(recent: false);
+        }
+
+        if (page is null)
+        {
+            throw new WebException(409, "Conversation changed. Reopen it to see earlier messages.", "history_changed");
         }
 
         await ReplyJson(ctx, this.FirstPage(controller.State(), page, sid));
@@ -402,6 +412,19 @@ public sealed partial class WebServer
     private async Task EventsAsync(HttpContext ctx, SessionController controller, int? after)
     {
         var (inbox, missed, helloSeq) = controller.Subscribe(after);
+        JsonObject? snapshot = null;
+        if (after is not null && missed is null)
+        {
+            // 先订阅再取快照：即便读取期间来了超过一个缓冲的事件，也不会漏掉（官方 #856）。
+            var opening = controller.OpeningHistory(recent: true)
+                ?? throw new WebException(409, "Conversation changed. Reopen it to see new messages.", "history_changed");
+            helloSeq = WebJson.GetInt(opening, "seq");
+            snapshot = new JsonObject(opening.Where(item => item.Key is not "said" and not "seq")
+                .Select(item => new KeyValuePair<string, JsonNode?>(item.Key, item.Value?.DeepClone())));
+            snapshot["said"] = WebJson.GetString(opening, "said");
+            snapshot["seq"] = helloSeq;
+        }
+
         try
         {
             ctx.Response.StatusCode = 200;
@@ -409,8 +432,8 @@ public sealed partial class WebServer
             ctx.Response.Headers.CacheControl = "no-store";
             ctx.Response.Headers.Connection = "close";
             await ctx.Response.StartAsync(ctx.RequestAborted);
-            var pending = new Queue<JsonObject>(EventStream.Opening(controller.State(), missed, helloSeq));
-            while (!ctx.RequestAborted.IsCancellationRequested && await this.NextFrameAsync(ctx, inbox.Reader, pending) is { } frame)
+            var pending = new Queue<JsonObject>(EventStream.Opening(controller.State(), missed, helloSeq, snapshot));
+            while (!ctx.RequestAborted.IsCancellationRequested && await this.NextFrameAsync(ctx, inbox.Reader, pending, helloSeq) is { } frame)
             {
                 await ctx.Response.WriteAsync(frame, ctx.RequestAborted);
                 await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
@@ -425,8 +448,9 @@ public sealed partial class WebServer
         }
     }
 
-    // 下一条要写的帧：先排队的 hello 与错过的事件；否则等待新事件，等到心跳周期就发心跳；流结束时为 null。
-    private async Task<string?> NextFrameAsync(HttpContext ctx, ChannelReader<JsonObject> inbox, Queue<JsonObject> pending)
+    // 下一条要写的帧：先排队的 hello 与错过的事件；否则等待新事件（快照已含的 seq 不再重发），
+    // 等到心跳周期就发心跳；流结束时为 null。
+    private async Task<string?> NextFrameAsync(HttpContext ctx, ChannelReader<JsonObject> inbox, Queue<JsonObject> pending, int helloSeq)
     {
         if (pending.Count > 0)
         {
@@ -435,11 +459,27 @@ public sealed partial class WebServer
 
         var wait = inbox.WaitToReadAsync(ctx.RequestAborted).AsTask();
         var heartbeat = Task.Delay(TimeSpan.FromSeconds(this.options.PingSeconds), ctx.RequestAborted);
-        if (await Task.WhenAny(wait, heartbeat) == heartbeat)
+        while (true)
         {
-            return ctx.RequestAborted.IsCancellationRequested ? null : EventStream.Ping;
-        }
+            if (await Task.WhenAny(wait, heartbeat) == heartbeat)
+            {
+                return ctx.RequestAborted.IsCancellationRequested ? null : EventStream.Ping;
+            }
 
-        return await wait && inbox.TryRead(out var ev) ? EventStream.Frame(ev) : null;
+            if (await wait && inbox.TryRead(out var ev))
+            {
+                if (WebJson.GetInt(ev, "seq") <= helloSeq)
+                {
+                    // 已包含在替代快照里：重设等待后继续读下一条。
+                    wait = inbox.WaitToReadAsync(ctx.RequestAborted).AsTask();
+                    heartbeat = Task.Delay(TimeSpan.FromSeconds(this.options.PingSeconds), ctx.RequestAborted);
+                    continue;
+                }
+
+                return EventStream.Frame(ev);
+            }
+
+            return null;
+        }
     }
 }

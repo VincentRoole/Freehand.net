@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Freehand.Core;
@@ -29,6 +31,8 @@ public sealed partial class SessionController
     private bool stopping;
     private bool fresh;
     private int seq;
+    private string said = string.Empty;               // 正在流式输出的回复（对应 control._said）
+    private long replyStart;                          // 当前调用开始时的日志偏移（control._reply_start）
     private double askedAt;
     private int baseTurn;
     private int baseCalls;
@@ -219,6 +223,21 @@ public sealed partial class SessionController
         lock (this.gate)
         {
             var type = WebJson.GetString(copy, "type");
+            // 正在写出的回复：text 记下内容；model_call/turn_end 结束它（official #856）。
+            if (type == "text")
+            {
+                this.said += WebJson.GetString(copy, "delta");
+            }
+            else if (type == "model_call")
+            {
+                this.replyStart = this.JournalSize();
+                this.said = string.Empty;
+            }
+            else if (type == "turn_end")
+            {
+                this.said = string.Empty;
+            }
+
             if (type == "turn_end")
             {
                 var status = WebJson.GetString(copy, "status");
@@ -276,6 +295,113 @@ public sealed partial class SessionController
 
             return this.buffer.Where(ev => WebJson.GetInt(ev, "seq") > lastSeq).ToList();
         }
+    }
+
+    /// <summary>会话日志文件的当前字节数；读不到时为 0。</summary>
+    private long JournalSize()
+    {
+        try
+        {
+            var path = Path.Combine(this.Dir, "log", "journal.jsonl");
+            return File.Exists(path) ? new FileInfo(path).Length : 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>日志在 [start, size) 之间是否已出现 assistant 记录：回复从内存挪进了日志（control._reply_written）。</summary>
+    private bool ReplyWritten(long start, long size)
+    {
+        // 内核（此处为控制器）先追加条目、后写 assistant 记录；只有后者对历史可见。
+        if (size <= start)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var stream = new FileStream(
+                Path.Combine(this.Dir, "log", "journal.jsonl"), FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            stream.Seek(start, SeekOrigin.Begin);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            while (stream.Position < size)
+            {
+                var line = reader.ReadLine();
+                if (line is null)
+                {
+                    break;
+                }
+
+                try
+                {
+                    if (JsonNode.Parse(line) is JsonObject entry && WebJson.GetString(entry, "kind") == "assistant")
+                    {
+                        return true;
+                    }
+                }
+                catch (JsonException)
+                {
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 打开会话时的历史快照：历史页 + 正在写出的回复 + 事件序号（control.opening_history）。
+    /// 回复可能在读取历史页时从事件缓冲挪进日志：只重试这次交接，而不是每个增量；
+    /// 磁盘 I/O 期间不持有会话锁。页读不出（日志被替换）时返回 <see langword="null"/>。
+    /// </summary>
+    public JsonObject? OpeningHistory(bool recent)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var size = this.JournalSize();
+            var page = recent
+                ? this.HistoryIndex.Page(this.Dir, string.Empty, sentOnly: false)
+                : WebJson.Obj(("history", SessionJournal.History(this.Dir)));
+            if (page is null)
+            {
+                return null;
+            }
+
+            string saidCopy;
+            long start;
+            int seqCopy;
+            lock (this.gate)
+            {
+                saidCopy = this.said;
+                start = this.replyStart;
+                seqCopy = this.seq;
+            }
+
+            if (saidCopy.Length > 0 && this.ReplyWritten(start, size))
+            {
+                saidCopy = string.Empty;
+            }
+
+            if (size == this.JournalSize())
+            {
+                var snapshot = new JsonObject();
+                foreach (var item in page)
+                {
+                    snapshot[item.Key] = item.Value?.DeepClone();
+                }
+
+                snapshot["said"] = saidCopy;
+                snapshot["seq"] = seqCopy;
+                return snapshot;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>订阅事件流：状态（hello）、遗漏的事件和实时事件。</summary>

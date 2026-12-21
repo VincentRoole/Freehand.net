@@ -15,10 +15,24 @@ internal static class EventStream
         return raw.Length > 0 && raw.All(char.IsDigit) && int.TryParse(raw, out var seq) ? seq : null;
     }
 
-    /// <summary>连接建立后先写的帧：hello（带当前状态和续传标志），然后是错过的事件。</summary>
-    public static IEnumerable<JsonObject> Opening(JsonObject state, List<JsonObject>? missed, int seq)
+    /// <summary>
+    /// 连接建立后先写的帧：hello（带当前状态和续传标志），然后是错过的事件。snapshot 是
+    /// <c>after</c> 连接的替代快照（历史 + 正在写出的回复）：过期的重放由它整体替换。
+    /// </summary>
+    public static IEnumerable<JsonObject> Opening(JsonObject state, List<JsonObject>? missed, int seq, JsonObject? snapshot = null)
     {
-        yield return WebJson.Obj(("type", "hello"), ("state", state), ("resumed", missed is not null), ("seq", seq));
+        JsonObject hello;
+        if (snapshot is not null)
+        {
+            hello = WebJson.Obj(("type", "hello"), ("state", state), ("resumed", missed is not null),
+                ("snapshot", snapshot), ("seq", WebJson.GetInt(snapshot, "seq")));
+        }
+        else
+        {
+            hello = WebJson.Obj(("type", "hello"), ("state", state), ("resumed", missed is not null), ("seq", seq));
+        }
+
+        yield return hello;
         if (missed is not null)
         {
             foreach (var ev in missed)

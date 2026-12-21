@@ -99,7 +99,7 @@ public sealed class SessionHistoryTests
         var (status, page) = await host.GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal(
-            new[] { "state", "history", "previews", "older", "asset_ticket", "asset_ticket_expires_in" },
+            new[] { "state", "history", "previews", "older", "said", "seq", "asset_ticket", "asset_ticket_expires_in" },
             page.Select(item => item.Key).ToArray());
         Assert.Equal(sid, WebJson.GetString(page["state"] as JsonObject, "id"));
         var first = page["history"]!.AsArray();
