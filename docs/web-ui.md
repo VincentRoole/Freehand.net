@@ -63,9 +63,11 @@ See [security.md](security.md) for the threat model.
 
 ## What the page and server can do
 
-The page matches the original frontend: sidebar (New conversation, Quick switcher `Cmd/Ctrl-K`, Activity, Pinned,
-Conversations, Projects, session/content search, archived), session header with workspace overview and sidebar,
-conversation feed with streaming output over SSE, collapsed model "work" with bash steps and descriptions,
+The page matches the original frontend: sidebar (New conversation, Quick switcher `Cmd/Ctrl-K`, Activity with
+separate running/review badges and manual "Mark as unread", Pinned, Conversations, Projects, session/content
+search, archived), session header with workspace overview and sidebar, conversation feed with streaming output
+over SSE and an opening snapshot that carries `said`+`seq` so nothing between the page load and the event stream
+is lost or doubled (official #856), collapsed model "work" with bash steps and descriptions,
 composer (Enter — send/steer, `Cmd/Ctrl-Enter` — queue, Shift+Enter — newline), queue and message recall,
 attachments (up to 8 images PNG/JPEG/GIF/WebP, 20 MB input, 4 MB send budget, client-side optimisation), local
 file links, a model picker that browses one connection at a time with per-connection favourites, settings (General, Appearance, Shortcuts, Models, Context,
